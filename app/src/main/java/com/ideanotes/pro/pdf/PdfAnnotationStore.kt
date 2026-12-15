@@ -244,6 +244,18 @@ object PdfAnnotationStore {
 
     internal fun <T> enqueue(operation: () -> T) = io.async { operation() }
 
+    // JSONObject.getInt and opt* coerce strings, truncate fractions and supply
+    // defaults. Check the original JSON values before accepting an editable file.
+    private fun JSONObject.checkInteger(name: String, expected: Number) {
+        val value = get(name)
+        require((value is Int || value is Long) && (value as Number).toLong() == expected.toLong())
+    }
+
+    private fun JSONObject.checkFloat(name: String, expected: Float) {
+        val value = get(name)
+        require(value is Number && expected.isFinite() && value.toFloat() == expected)
+    }
+
     // decodeJson is intentionally tolerant for recovery. Editable files must
     // preserve every annotation, including entries the recovery API skips.
     fun load(pdfFile: File): PdfDocumentAnnotations {
@@ -253,8 +265,9 @@ object PdfAnnotationStore {
         val tokens = JSONTokener(raw)
         val root = tokens.nextValue() as JSONObject
         require(tokens.nextClean().code == 0)
-        require(root.getInt("version") == 1 && root.getInt("lastOpenedPage") >= 0)
+        root.checkInteger("version", 1)
         val result = decode(root)
+        root.checkInteger("lastOpenedPage", result.lastOpenedPage)
         val strokes = root.getJSONObject("strokesByPage")
         for (key in strokes.keys()) {
             val page = key.toInt()
@@ -264,9 +277,21 @@ object PdfAnnotationStore {
             require(entries.length() == decoded.size)
             decoded.forEachIndexed { index, stroke ->
                 val entry = entries.getJSONObject(index)
-                require(entry.get("id") is String && stroke.pageIndex == page)
-                require(entry.getJSONArray("points").length() == stroke.points.size)
-                require(stroke.points.all { it.nx.isFinite() && it.ny.isFinite() && it.pressure.isFinite() })
+                require(entry.get("id") is String)
+                entry.checkInteger("pageIndex", page)
+                entry.checkInteger("colorArgb", stroke.colorArgb)
+                entry.checkFloat("widthNorm", stroke.widthNorm)
+                require(entry.get("isHighlighter") is Boolean)
+                require(entry.get("isShape") is Boolean)
+                require(entry.get("shapeType") is String)
+                val points = entry.getJSONArray("points")
+                require(points.length() == stroke.points.size)
+                stroke.points.forEachIndexed { pointIndex, point ->
+                    val source = points.getJSONObject(pointIndex)
+                    source.checkFloat("nx", point.nx)
+                    source.checkFloat("ny", point.ny)
+                    source.checkFloat("pressure", point.pressure)
+                }
             }
         }
         val notes = root.getJSONObject("stickyNotesByPage")
@@ -279,10 +304,24 @@ object PdfAnnotationStore {
             decoded.forEachIndexed { index, note ->
                 val entry = entries.getJSONObject(index)
                 require(entry.get("id") is String && entry.get("text") is String)
-                require(note.pageIndex == page && note.nx.isFinite() && note.ny.isFinite())
+                entry.checkInteger("pageIndex", page)
+                entry.checkInteger("colorArgb", note.colorArgb)
+                entry.checkFloat("nx", note.nx)
+                entry.checkFloat("ny", note.ny)
+                // v3.2.0 sticky notes predate these three inline text fields.
+                if (entry.has("isInlineBox")) require(entry.get("isInlineBox") is Boolean)
+                if (entry.has("widthNorm")) entry.checkFloat("widthNorm", note.widthNorm)
+                if (entry.has("fontSizeSp")) entry.checkFloat("fontSizeSp", note.fontSizeSp)
             }
         }
-        require(root.getJSONArray("bookmarks").length() == result.bookmarks.size)
+        val bookmarks = root.getJSONArray("bookmarks")
+        require(bookmarks.length() == result.bookmarks.size)
+        result.bookmarks.forEachIndexed { index, bookmark ->
+            val entry = bookmarks.getJSONObject(index)
+            entry.checkInteger("pageIndex", bookmark.pageIndex)
+            entry.checkInteger("createdAt", bookmark.createdAt)
+            require(entry.get("label") is String)
+        }
         return result
     }
 

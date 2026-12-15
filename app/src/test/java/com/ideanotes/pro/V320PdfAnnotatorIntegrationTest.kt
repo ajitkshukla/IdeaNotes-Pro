@@ -192,6 +192,27 @@ class V320PdfAnnotatorIntegrationTest {
     }
 
     @Test
+    fun editableLoadRejectsCoercedFieldsEvenWhenAllEntryCountsMatch() {
+        val pdf = tempFolder.newFile("coercion.pdf")
+        val sidecar = PdfAnnotationStore.sidecarFileForPdf(pdf)
+        val valid = PdfAnnotationStore.encodeJson(sampleMultiPageAnnotations())
+        val corruptions = listOf<(org.json.JSONObject) -> Unit>(
+            { it.put("version", 1.5) },
+            { it.getJSONArray("bookmarks").getJSONObject(0).put("label", org.json.JSONObject()) },
+            { it.getJSONArray("bookmarks").getJSONObject(0).put("label", org.json.JSONObject.NULL) },
+            { it.getJSONArray("bookmarks").getJSONObject(0).remove("label") },
+            { it.getJSONObject("strokesByPage").getJSONArray("0").getJSONObject(0).put("colorArgb", "red") },
+            { it.getJSONObject("stickyNotesByPage").getJSONArray("0").getJSONObject(0).put("widthNorm", 5) }
+        )
+        for (corrupt in corruptions) {
+            val raw = org.json.JSONObject(valid).also(corrupt).toString()
+            sidecar.writeText(raw)
+            assertTrue(runCatching { PdfAnnotationStore.load(pdf) }.isFailure)
+            assertEquals(raw, sidecar.readText())
+        }
+    }
+
+    @Test
     fun queuedReopenWaitsForDelayedWriteAndFinalSnapshot() = kotlinx.coroutines.runBlocking {
         val pdf = tempFolder.newFile("delayed.pdf")
         val old = sampleMultiPageAnnotations()
@@ -367,6 +388,9 @@ class V320PdfAnnotatorIntegrationTest {
         """.trimIndent()
 
         val legacyDecoded = PdfAnnotationStore.decodeJson(legacyV320Json)
+        val legacyPdf = tempFolder.newFile("legacy.pdf")
+        PdfAnnotationStore.sidecarFileForPdf(legacyPdf).writeText(legacyV320Json)
+        assertEquals(legacyDecoded, PdfAnnotationStore.load(legacyPdf))
         val legacyNote = legacyDecoded.stickyNotesByPage[9]?.single()
 
         assertNotNull(legacyNote)
