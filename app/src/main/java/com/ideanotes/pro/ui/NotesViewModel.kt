@@ -326,6 +326,33 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    // Keep the operation across rotation and leave the saved UI draft intact until success.
+    data class ReplySave(val reply: String, val completed: Boolean = false)
+    private val _replySave = MutableStateFlow<ReplySave?>(null)
+    val replySave = _replySave.asStateFlow()
+
+    fun consumeReplySave(saved: ReplySave) {
+        if (saved.completed) _replySave.compareAndSet(saved, null)
+    }
+
+    fun createNoteFromAiReply(reply: String) {
+        if (reply.isBlank() || !_replySave.compareAndSet(null, ReplySave(reply))) return
+        cancelNoteScopedJobs()
+        stopActiveRecordingIfNeeded()
+        viewModelScope.launch {
+            try {
+                // createNewNote reserves selection before suspending and drains pending edits.
+                coordinator.createNoteFromAiReply(reply)
+                _replySave.value = ReplySave(reply, completed = true)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                _replySave.value = null
+                coordinator.showStatus("Could not confirm save. Check your notes before retrying.")
+            }
+        }
+    }
+
     fun createNewNote() {
         cancelNoteScopedJobs()
         stopActiveRecordingIfNeeded()

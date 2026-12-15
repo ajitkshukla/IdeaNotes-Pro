@@ -109,6 +109,33 @@ class SaveCancellationRegressionTest {
     ).apply { selectNote(a) }
 
     @Test
+    fun aiReply_isInsertedOnceEvenWhenSelectionChangesDuringInsert() = runTest {
+        val insert = Gate()
+        val editor = editor(object : NoteRepository by stored {
+            override suspend fun insertNote(note: NoteEntity): Long {
+                insert.pause()
+                return stored.insertNote(note)
+            }
+        })
+        val reply = "first line\nsecond line"
+        editor.updateBodyInMemory("draft A")
+        val saving = launch { editor.createNoteFromAiReply(reply) }
+        insert.entered.await()
+        assertNull(editor.uiState.value.statusMessage)
+        editor.selectNoteByIdAsync(b.id)
+        insert.release.complete(Unit)
+        saving.join()
+
+        assertEquals(b.id, editor.uiState.value.activeNoteId)
+        assertEquals(b.body, editor.uiState.value.body)
+        assertEquals("draft A", stored.getNoteById(a.id)?.body)
+        assertEquals(b, stored.getNoteById(b.id))
+        val created = stored.getAllNotesSnapshot().single { it.id != a.id && it.id != b.id }
+        assertEquals(reply, created.body)
+        assertEquals("Created new note with AI reply.", editor.uiState.value.statusMessage)
+    }
+
+    @Test
     fun cancelledDebounce_keepsDraftForLifecycleFlush() = runTest {
         val editor = editor()
         editor.updateTitleInMemory("Draft")

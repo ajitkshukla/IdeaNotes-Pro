@@ -65,7 +65,6 @@ import com.ideanotes.pro.voice.VoiceDictationHelper
 import java.io.File
 import java.io.OutputStream
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -276,6 +275,17 @@ class MainActivity : ComponentActivity() {
                 var lastDismissedClipboardText by rememberSaveable { mutableStateOf<String?>(null) }
                 var pendingAiReply by rememberSaveable { mutableStateOf<String?>(null) }
                 var awaitingWebAiReturn by rememberSaveable { mutableStateOf(false) }
+                val replySave by viewModel.replySave.collectAsState()
+                LaunchedEffect(replySave) {
+                    val saved = replySave ?: return@LaunchedEffect
+                    if (saved.completed) {
+                        if (pendingAiReply == saved.reply) {
+                            lastDismissedClipboardText = saved.reply
+                            pendingAiReply = null
+                        }
+                        viewModel.consumeReplySave(saved)
+                    }
+                }
                 val toolbarColorInt = MaterialTheme.colorScheme.surface.toArgb()
 
                 fun launchWebAiWithOptionalPayload(
@@ -811,7 +821,7 @@ class MainActivity : ComponentActivity() {
                         }
                         launchWebAiWithOptionalPayload(selectedWebAi, payload.ifBlank { null }, statusMsg)
                     },
-                    pendingAiReply = pendingAiReply,
+                    pendingAiReply = pendingAiReply.takeIf { replySave == null },
                     onApplyAiReplyAppend = {
                         val reply = pendingAiReply
                         if (!reply.isNullOrBlank()) {
@@ -825,15 +835,8 @@ class MainActivity : ComponentActivity() {
                     onApplyAiReplyNewNote = {
                         val reply = pendingAiReply
                         if (!reply.isNullOrBlank()) {
-                            viewModel.createNewNote()
-                            lifecycleScope.launch {
-                                delay(150L)
-                                viewModel.appendToBody(reply)
-                            }
-                            lastDismissedClipboardText = reply
-                            pendingAiReply = null
                             awaitingWebAiReturn = false
-                            viewModel.showStatus("Created new note with AI reply.")
+                            viewModel.createNoteFromAiReply(reply)
                         }
                     },
                     onApplyAiReplyReplace = {
