@@ -1,6 +1,7 @@
 package com.ideanotes.pro
 
 import com.ideanotes.pro.ai.AiAssistantService
+import com.ideanotes.pro.cloud.BackupCodec
 import com.ideanotes.pro.data.AttachmentEntity
 import com.ideanotes.pro.data.InMemoryNoteRepository
 import com.ideanotes.pro.data.NoteEntity
@@ -107,6 +108,46 @@ class SaveCancellationRegressionTest {
         },
         computeDispatcher = StandardTestDispatcher(testScheduler)
     ).apply { selectNote(a) }
+
+    @Test
+    fun backupIncludesPendingEditsBeforeDebounce() = runTest {
+        val editor = editor()
+        editor.updateBodyInMemory("last words before export")
+        val payload = BackupCodec.decode(editor.createBackupJson())
+        assertEquals("last words before export", payload.notes.single { it.id == a.id }.body)
+        assertEquals(b, payload.notes.single { it.id == b.id })
+        assertFalse(editor.hasPendingAutosave)
+    }
+
+    @Test
+    fun backupAbortsOnWriteFailureAndCanRetry() = runTest {
+        val editor = editor()
+        editor.updateTitleInMemory("recover me")
+        repository.failNextWrite = true
+        val failure = runCatching { editor.createBackupJson() }.exceptionOrNull()
+        assertTrue(failure is IOException)
+        assertTrue(editor.hasPendingAutosave)
+        assertEquals(a, stored.getNoteById(a.id))
+        val retry = BackupCodec.decode(editor.createBackupJson())
+        assertEquals("recover me", retry.notes.single { it.id == a.id }.title)
+    }
+
+    @Test
+    fun backupNeverPairsPreDeleteNoteWithPostCascadeAttachments() = runTest {
+        val memo = AttachmentEntity(10, b.id, "AUDIO", "content://memo", "Memo")
+        stored.insertAttachment(memo)
+        val editor = editor(object : NoteRepository by stored {
+            // Force a delete into the gap if export reads the two tables separately.
+            override suspend fun getAllNotesSnapshot(): List<NoteEntity> {
+                val notes = stored.getAllNotesSnapshot()
+                stored.deleteNote(b)
+                return notes
+            }
+        })
+        val payload = BackupCodec.decode(editor.createBackupJson())
+        assertEquals(b, payload.notes.single { it.id == b.id })
+        assertEquals(listOf(memo), payload.attachments)
+    }
 
     @Test
     fun aiReply_isInsertedOnceEvenWhenSelectionChangesDuringInsert() = runTest {
