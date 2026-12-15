@@ -355,4 +355,57 @@ class SaveCancellationRegressionTest {
         assertEquals(a.body, stored.getNoteById(a.id)?.body)
         assertFalse(editor.uiState.value.isConvertingHandwriting)
     }
+
+    @Test
+    fun commitAfterNewStroke_recognizesBothInsteadOfDeletingUnpreviewedInk() = runTest {
+        val editor = editor(recognition = { Result.success("count ${it.size}") })
+        editor.addStroke(sampleStroke(1f, 10L))
+        assertEquals("count 1", editor.refreshHandwritingPreview().getOrThrow())
+        editor.addStroke(sampleStroke(50f, 30L))
+
+        assertEquals("count 2", editor.commitHandwritingPreview().getOrThrow())
+        val saved = requireNotNull(stored.getNoteById(a.id))
+        assertEquals("original\ncount 2", saved.body)
+        assertTrue(StrokeJsonCodec.decode(saved.inkStrokesJson).isEmpty())
+    }
+
+    @Test
+    fun polishAfterEqualLookingReplacement_requiresNewRecognition() = runTest {
+        var calls = 0
+        val editor = editor(recognition = { Result.success("pass ${++calls}") })
+        val first = sampleStroke(1f, 10L)
+        editor.addStroke(first)
+        editor.refreshHandwritingPreview().getOrThrow()
+        editor.deleteSelectedStrokes(setOf(0))
+        editor.addStroke(first.copy())
+
+        assertEquals("pass 2", editor.polishAndInsertHandwriting().getOrThrow())
+        assertEquals(2, calls)
+    }
+
+    @Test
+    fun latePreviewFromPreviousNote_cannotReplaceNewerPreview() = runTest {
+        val gate = Gate()
+        var calls = 0
+        val editor = editor(recognition = {
+            if (++calls == 1) {
+                gate.pause()
+                Result.success("stale")
+            } else {
+                Result.success("current")
+            }
+        })
+        editor.addStroke(sampleStroke(1f, 10L))
+        val stale = async { editor.refreshHandwritingPreview() }
+        gate.entered.await()
+        editor.selectNoteByIdAsync(b.id)
+        editor.addStroke(sampleStroke(1f, 10L))
+        editor.refreshHandwritingPreview().getOrThrow()
+        gate.release.complete(Unit)
+        stale.await().getOrThrow()
+
+        assertEquals("current", editor.uiState.value.liveHandwritingPreview)
+        assertEquals("current", editor.commitHandwritingPreview().getOrThrow())
+        assertEquals(2, calls)
+    }
 }
