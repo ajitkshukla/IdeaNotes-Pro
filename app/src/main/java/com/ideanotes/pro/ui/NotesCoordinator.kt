@@ -201,6 +201,7 @@ class NotesCoordinator(
             detectedTable = null,
             isPreviewLoading = false,
             isPolishingHandwriting = false,
+            isConvertingHandwriting = false,
             aiLoading = false,
             aiResponse = "",
             aiError = null,
@@ -1568,29 +1569,55 @@ class NotesCoordinator(
     }
 
     suspend fun convertHandwritingToText(clearCanvasAfter: Boolean = false): Result<String> {
+        val originNoteId = _uiState.value.activeNoteId ?: return Result.success("")
+        val originVersion = selectionVersion.get()
         val strokes = inkEngine.ocrStrokes()
         if (strokes.isEmpty()) {
             showStatus("Write something with the pen first.")
             return Result.success("")
         }
-        _uiState.value = _uiState.value.copy(
-            isConvertingHandwriting = true,
-            statusMessage = "Recognizing handwriting on-device..."
-        )
-        val result = recognizer.recognize(strokes)
-        result.onSuccess { recognized ->
-            if (recognized.isBlank()) {
-                showStatus("No text detected in the current strokes.")
-            } else {
-                appendToBody(recognized)
-                if (clearCanvasAfter) clearStrokes()
-                showStatus("Converted handwriting to text.")
-            }
-        }.onFailure { err ->
-            showStatus("Handwriting error: ${err.message}")
+        _uiState.update {
+            it.copy(isConvertingHandwriting = true, statusMessage = "Recognizing handwriting on-device...")
         }
-        _uiState.value = _uiState.value.copy(isConvertingHandwriting = false)
-        return result
+        try {
+            val result = recognizer.recognize(strokes)
+            if (_uiState.value.activeNoteId != originNoteId || selectionVersion.get() != originVersion) {
+                return Result.success("")
+            }
+            result.onSuccess { recognized ->
+                if (recognized.isBlank()) {
+                    showStatus("No text detected in the current strokes.")
+                } else {
+                    // Apply text and ink changes before the first suspension. Only
+                    // remove strokes submitted to OCR, not strokes drawn meanwhile.
+                    val current = _uiState.value.body
+                    val separator = if (current.isBlank() || current.endsWith("\n")) "" else "\n"
+                    if (clearCanvasAfter) inkEngine.deleteStrokeReferences(strokes)
+                    _uiState.update {
+                        it.copy(
+                            body = current + separator + recognized.trim(),
+                            strokes = inkEngine.strokes,
+                            canUndo = inkEngine.canUndo,
+                            canRedo = inkEngine.canRedo,
+                            detectedTable = null,
+                            liveHandwritingPreview = "",
+                            mathSolutionPreview = ""
+                        )
+                    }
+                    persistActiveNote(expectedNoteId = originNoteId)
+                    if (_uiState.value.activeNoteId == originNoteId && selectionVersion.get() == originVersion) {
+                        showStatus("Converted handwriting to text.")
+                    }
+                }
+            }.onFailure { err ->
+                showStatus("Handwriting error: ${err.message}")
+            }
+            return result
+        } finally {
+            if (_uiState.value.activeNoteId == originNoteId && selectionVersion.get() == originVersion) {
+                _uiState.update { it.copy(isConvertingHandwriting = false) }
+            }
+        }
     }
 
     suspend fun addAttachment(
