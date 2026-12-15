@@ -124,6 +124,35 @@ class V320PdfAnnotatorIntegrationTest {
     // -------------------------------------------------------------------------
 
     @Test
+    fun editorExcludesAliasesUntilFinalSaveIsQueued() = kotlinx.coroutines.runBlocking {
+        val pdf = tempFolder.newFile("session.pdf")
+        val alias = File(pdf.parentFile, "./session.pdf")
+        val document = sampleMultiPageAnnotations()
+        val owner = checkNotNull(PdfAnnotationStore.tryOpenEditor(pdf))
+        owner.use {
+            assertNull(PdfAnnotationStore.tryOpenEditor(alias))
+            checkNotNull(PdfAnnotationStore.tryOpenEditor(tempFolder.newFile("other.pdf"))).close()
+            PdfAnnotationStore.enqueue { PdfAnnotationStore.saveAtomic(pdf, document) }
+        }
+        checkNotNull(PdfAnnotationStore.tryOpenEditor(alias)).use {
+            owner.close() // A stale close must not release the successor.
+            assertNull(PdfAnnotationStore.tryOpenEditor(pdf))
+            assertEquals(document, PdfAnnotationStore.enqueue { PdfAnnotationStore.load(alias) }.await())
+        }
+    }
+
+    @Test
+    fun editorCanReopenAfterFailedLoadWithoutReplacingSidecar() {
+        val pdf = tempFolder.newFile("broken.pdf")
+        val sidecar = PdfAnnotationStore.sidecarFileForPdf(pdf)
+        sidecar.writeText("invalid")
+        val owner = checkNotNull(PdfAnnotationStore.tryOpenEditor(pdf))
+        assertTrue(runCatching { owner.use { PdfAnnotationStore.load(pdf) } }.isFailure)
+        checkNotNull(PdfAnnotationStore.tryOpenEditor(pdf)).close()
+        assertEquals("invalid", sidecar.readText())
+    }
+
+    @Test
     fun pdfAnnotationStore_encodeDecodeJson_roundTripsMultiPageStrokesNotesBookmarksAndLastPage() {
         val original = sampleMultiPageAnnotations()
         val encoded = PdfAnnotationStore.encodeJson(original)
