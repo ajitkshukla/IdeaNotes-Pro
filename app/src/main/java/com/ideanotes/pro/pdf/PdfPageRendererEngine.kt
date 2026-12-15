@@ -9,7 +9,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -19,6 +20,20 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+
+internal fun pdfCacheWidthSufficient(width: Int, height: Int, requestedWidth: Int): Boolean =
+    maxOf(width, height) >= PdfViewportCachePolicy.MAX_BITMAP_LONG_EDGE_PX ||
+        width >= (requestedWidth * 0.9f).toInt().coerceAtLeast(1)
+
+internal fun <T> MutableMap<Int, T>.trimPdfCache(center: Int, limit: Int, newest: Int) {
+    // A distant new page can itself be the first eviction candidate. Reserve its slot.
+    PdfViewportCachePolicy.computeEvictionCandidates(keys - newest, center, limit - 1)
+        .forEach { remove(it) }
+}
+
+// Outlive the composable, even if a native render still holds the lock on exit.
+internal fun closePdfAfterRender(mutex: Mutex, cleanup: () -> Unit) =
+    CoroutineScope(Dispatchers.IO).launch { mutex.withLock { cleanup() } }
 
 /**
  * Thread-safe, memory-bounded native Android [PdfRenderer] engine for 500+ page PDF documents.
@@ -98,11 +113,10 @@ class PdfPageRendererEngine(val pdfFile: File) : Closeable {
     ): Bitmap? {
         if (isClosed || pageIndex !in 0 until pageCount) return null
         val safeRequestedWidth = requestedWidthPx.coerceAtLeast(1)
-        val minAcceptableWidth = (safeRequestedWidth * 0.9f).toInt().coerceAtLeast(1)
 
         synchronized(cacheLock) {
             val cached = renderCache[pageIndex]
-            if (cached != null && !cached.bitmap.isRecycled && cached.widthPx >= minAcceptableWidth) {
+            if (cached != null && !cached.bitmap.isRecycled && pdfCacheWidthSufficient(cached.widthPx, cached.bitmap.height, safeRequestedWidth)) {
                 return cached.bitmap
             }
         }
@@ -113,7 +127,7 @@ class PdfPageRendererEngine(val pdfFile: File) : Closeable {
 
                 synchronized(cacheLock) {
                     val cached = renderCache[pageIndex]
-                    if (cached != null && !cached.bitmap.isRecycled && cached.widthPx >= minAcceptableWidth) {
+                    if (cached != null && !cached.bitmap.isRecycled && pdfCacheWidthSufficient(cached.widthPx, cached.bitmap.height, safeRequestedWidth)) {
                         return@withLock cached.bitmap
                     }
                 }
@@ -136,16 +150,9 @@ class PdfPageRendererEngine(val pdfFile: File) : Closeable {
                         synchronized(cacheLock) {
                             if (!isClosed) {
                                 renderCache[pageIndex] = CachedPageBitmap(bitmap = bitmap, widthPx = targetW)
-                                val evictKeys = PdfViewportCachePolicy.computeEvictionCandidates(
-                                    cachedPages = renderCache.keys.toSet(),
-                                    currentPage = currentCenterPage,
-                                    maxCached = PdfViewportCachePolicy.MAX_RENDER_CACHE_PAGES
+                                renderCache.trimPdfCache(
+                                    currentCenterPage, PdfViewportCachePolicy.MAX_RENDER_CACHE_PAGES, pageIndex
                                 )
-                                for (key in evictKeys) {
-                                    if (key != pageIndex) {
-                                        renderCache.remove(key)
-                                    }
-                                }
                             }
                         }
                         bitmap
@@ -198,16 +205,9 @@ class PdfPageRendererEngine(val pdfFile: File) : Closeable {
                         synchronized(cacheLock) {
                             if (!isClosed) {
                                 thumbnailCache[pageIndex] = bitmap
-                                val evictKeys = PdfViewportCachePolicy.computeEvictionCandidates(
-                                    cachedPages = thumbnailCache.keys.toSet(),
-                                    currentPage = currentCenterPage,
-                                    maxCached = PdfViewportCachePolicy.MAX_THUMBNAIL_CACHE_PAGES
+                                thumbnailCache.trimPdfCache(
+                                    currentCenterPage, PdfViewportCachePolicy.MAX_THUMBNAIL_CACHE_PAGES, pageIndex
                                 )
-                                for (key in evictKeys) {
-                                    if (key != pageIndex) {
-                                        thumbnailCache.remove(key)
-                                    }
-                                }
                             }
                         }
                         bitmap
@@ -358,14 +358,10 @@ class PdfPageRendererEngine(val pdfFile: File) : Closeable {
             renderCache.clear()
             thumbnailCache.clear()
         }
-        aspectRatioCache.clear()
-        runCatching {
-            runBlocking {
-                mutex.withLock {
-                    runCatching { pdfRenderer.close() }
-                    runCatching { parcelFileDescriptor.close() }
-                }
-            }
+        closePdfAfterRender(mutex) {
+            aspectRatioCache.clear()
+            runCatching { pdfRenderer.close() }
+            runCatching { parcelFileDescriptor.close() }
         }
     }
 

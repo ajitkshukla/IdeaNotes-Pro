@@ -111,6 +111,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
@@ -200,6 +201,19 @@ private data class SnipSelection(
     val endNx: Float,
     val endNy: Float
 )
+
+private fun PointerType.isPen() = this == PointerType.Stylus || this == PointerType.Eraser
+
+internal enum class PdfGesture { PEN, PINCH, SINGLE }
+
+internal fun pdfGesture(pressed: List<PointerType>): PdfGesture = when {
+    pressed.any { it.isPen() } -> PdfGesture.PEN
+    pressed.size >= 2 && pressed.all { it == PointerType.Touch } -> PdfGesture.PINCH
+    else -> PdfGesture.SINGLE
+}
+
+private fun PointerEvent.pdfGesture(): PdfGesture =
+    pdfGesture(changes.mapNotNull { if (it.pressed) it.type else null })
 
 @Composable
 fun PdfDocumentAnnotatorPane(
@@ -1758,10 +1772,12 @@ private fun PdfAnnotatablePageItem(
                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(4.dp))
                 .pointerInput(pageIndex) {
                     awaitPointerEventScope {
+                        var pending: PointerEvent? = null
                         while (true) {
-                            val event = awaitPointerEvent()
-                            val pressedChanges = event.changes.filter { it.pressed }
-                            if (pressedChanges.size >= 2) {
+                            val event = pending ?: awaitPointerEvent()
+                            pending = null
+                            val gesture = event.pdfGesture()
+                            if (gesture == PdfGesture.PINCH) {
                                 liveStroke = null
                                 liveSnip = null
                                 val zoomChange = event.calculateZoom()
@@ -1774,11 +1790,22 @@ private fun PdfAnnotatablePageItem(
                                 continue
                             }
 
-                            val down = event.changes.firstOrNull { it.pressed && !it.previousPressed }
-                                ?: continue
+                            val down = event.changes.firstOrNull {
+                                it.pressed && !it.previousPressed && (gesture != PdfGesture.PEN || it.type.isPen())
+                            } ?: continue
                             val pointerType = down.type
-                            val isStylusOrEraser = pointerType == PointerType.Stylus ||
-                                pointerType == PointerType.Eraser
+                            val isStylusOrEraser = pointerType.isPen()
+                            fun interruptTouch(move: PointerEvent): Boolean {
+                                if (isStylusOrEraser) {
+                                    // Prevent the parent list from scrolling under the pen.
+                                    move.changes.forEach { if (it.type == PointerType.Touch) it.consume() }
+                                    return false
+                                }
+                                if (move.pdfGesture() == PdfGesture.SINGLE) return false
+                                // Replay this event so the outer loop sees the initial pen down.
+                                pending = move
+                                return true
+                            }
                             val currentTool = latestTool
                             val isEffectiveEraser = pointerType == PointerType.Eraser ||
                                 currentTool == PdfMarkupTool.ERASER
@@ -1797,6 +1824,9 @@ private fun PdfAnnotatablePageItem(
                             val startNx = (down.position.x / pageW).coerceIn(0f, 1f)
                             val startNy = (down.position.y / pageH).coerceIn(0f, 1f)
                             val startPressure = down.pressure.takeIf { it.isFinite() && it > 0f } ?: 0.5f
+                            if (isStylusOrEraser) {
+                                event.changes.forEach { if (it.type == PointerType.Touch) it.consume() }
+                            }
                             down.consume()
 
                             val pointerId = down.id
@@ -1805,7 +1835,7 @@ private fun PdfAnnotatablePageItem(
                                 latestErase(startNx, startNy)
                                 while (true) {
                                     val moveEvent = awaitPointerEvent()
-                                    if (moveEvent.changes.count { it.pressed } >= 2) break
+                                    if (interruptTouch(moveEvent)) break
                                     val change = moveEvent.changes.firstOrNull { it.id == pointerId } ?: break
                                     if (!change.pressed) {
                                         change.consume()
@@ -1826,7 +1856,7 @@ private fun PdfAnnotatablePageItem(
                                 var aborted = false
                                 while (true) {
                                     val moveEvent = awaitPointerEvent()
-                                    if (moveEvent.changes.count { it.pressed } >= 2) {
+                                    if (interruptTouch(moveEvent)) {
                                         aborted = true
                                         liveSnip = null
                                         break
@@ -1851,7 +1881,7 @@ private fun PdfAnnotatablePageItem(
                                 var cancelled = false
                                 while (true) {
                                     val moveEvent = awaitPointerEvent()
-                                    if (moveEvent.changes.count { it.pressed } >= 2) {
+                                    if (interruptTouch(moveEvent)) {
                                         cancelled = true
                                         break
                                     }
@@ -1899,11 +1929,11 @@ private fun PdfAnnotatablePageItem(
                                 shapeType = shapeType
                             )
 
-                            var abortedForPinch = false
+                            var strokeInterrupted = false
                             while (true) {
                                 val moveEvent = awaitPointerEvent()
-                                if (moveEvent.changes.count { it.pressed } >= 2) {
-                                    abortedForPinch = true
+                                if (interruptTouch(moveEvent)) {
+                                    strokeInterrupted = true
                                     liveStroke = null
                                     break
                                 }
@@ -1944,7 +1974,7 @@ private fun PdfAnnotatablePageItem(
 
                             val finished = liveStroke
                             liveStroke = null
-                            if (!abortedForPinch && finished != null && finished.points.isNotEmpty()) {
+                            if (!strokeInterrupted && finished != null && finished.points.isNotEmpty()) {
                                 latestCommit(finished)
                             }
                         }
