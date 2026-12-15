@@ -1286,7 +1286,12 @@ class MainActivity : ComponentActivity() {
             viewModel.toggleAudioPlayback(playingUri)
         }
         val startAction = {
-            if (viewModel.isDictationRequestCurrent()) startRecognizer()
+            if (viewModel.isDictationRequestCurrent()) {
+                continuousDictation.start()
+                if (continuousDictation.isActive) {
+                    viewModel.showStatus("Dictating live — tap Done when finished.")
+                }
+            }
         }
         if (wasRecording) {
             pendingDictationStart = true
@@ -1298,13 +1303,6 @@ class MainActivity : ComponentActivity() {
             }, 300L)
         } else {
             startAction()
-        }
-    }
-
-    private fun startRecognizer() {
-        continuousDictation.start()
-        if (continuousDictation.isActive) {
-            viewModel.showStatus("Dictating live — tap Done when finished.")
         }
     }
 
