@@ -6726,7 +6726,10 @@ class IdeaNotesProUatSuiteTest {
                 mainActivitySrc.contains("clipText != lastSentAiClipboardText") &&
                 mainActivitySrc.contains("clipText != lastDismissedClipboardText") &&
                 mainActivitySrc.contains("pendingAiReply = clipText") &&
-                mainActivitySrc.contains("awaitingWebAiReturn = false")
+                mainActivitySrc.contains("webAiReturn.resume(System.currentTimeMillis())") &&
+                mainActivitySrc.contains("webAiReturn.consume(trip)") &&
+                mainActivitySrc.contains("trip.accepts(description.timestamp") &&
+                mainActivitySrc.contains("webAiReturn.cancel()")
         )
     }
 }

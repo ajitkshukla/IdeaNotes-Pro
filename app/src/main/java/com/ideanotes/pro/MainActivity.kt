@@ -40,6 +40,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.lifecycleScope
+import com.ideanotes.pro.ai.WebAiReturn
 import com.ideanotes.pro.ai.WebAiService
 import com.ideanotes.pro.ai.WebAiSideSheetLauncher
 import com.ideanotes.pro.ai.WebAiSideSheetPolicy
@@ -271,7 +272,7 @@ class MainActivity : ComponentActivity() {
                 var lastSentAiClipboardText by rememberSaveable { mutableStateOf<String?>(null) }
                 var lastDismissedClipboardText by rememberSaveable { mutableStateOf<String?>(null) }
                 var pendingAiReply by rememberSaveable { mutableStateOf<String?>(null) }
-                var awaitingWebAiReturn by rememberSaveable { mutableStateOf(false) }
+                val webAiReturn = remember { WebAiReturn() }
                 val replySave by viewModel.replySave.collectAsState()
                 LaunchedEffect(replySave) {
                     val saved = replySave ?: return@LaunchedEffect
@@ -300,7 +301,7 @@ class MainActivity : ComponentActivity() {
                             lastSentAiClipboardText = payload.trim()
                         }
                     }
-                    awaitingWebAiReturn = true
+                    webAiReturn.start(System.currentTimeMillis())
                     val result = WebAiSideSheetLauncher.launchSideSheet(
                         context = this@MainActivity,
                         service = service,
@@ -309,7 +310,7 @@ class MainActivity : ComponentActivity() {
                     result.onSuccess {
                         viewModel.showStatus(statusMsg)
                     }.onFailure { err ->
-                        awaitingWebAiReturn = false
+                        webAiReturn.cancel()
                         viewModel.showStatus(
                             "Unable to open ${service.displayName}: ${err.message ?: "No browser available"}"
                         )
@@ -319,27 +320,43 @@ class MainActivity : ComponentActivity() {
                 val lifecycleOwner = LocalLifecycleOwner.current
                 DisposableEffect(lifecycleOwner) {
                     val observer = LifecycleEventObserver { _, event ->
+                        if (event == Lifecycle.Event.ON_PAUSE) {
+                            // A second departure invalidates a deferred read from the first return.
+                            if (!webAiReturn.awaiting) webAiReturn.cancel()
+                        }
+                        val awaitingWebAiReturn = webAiReturn.awaiting
                         if (event == Lifecycle.Event.ON_RESUME && awaitingWebAiReturn) {
+                            val trip = webAiReturn.resume(System.currentTimeMillis())
+                                ?: return@LifecycleEventObserver
                             window.decorView.post {
-                                val clipboard = getSystemService(CLIPBOARD_SERVICE) as? ClipboardManager
-                                val clipText = clipboard?.primaryClip
-                                    ?.takeIf { it.itemCount > 0 }
-                                    ?.getItemAt(0)
-                                    ?.coerceToText(this@MainActivity)
-                                    ?.toString()
-                                    ?.trim()
+                                if (!webAiReturn.consume(trip) || !hasWindowFocus()) return@post
+                                val clipText = try {
+                                    val clipboard = getSystemService(ClipboardManager::class.java) ?: return@post
+                                    val description = clipboard.primaryClipDescription ?: return@post
+                                    if (!trip.accepts(description.timestamp,
+                                            description.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true)
+                                    ) return@post
+                                    val clip = clipboard.primaryClip ?: return@post
+                                    if (clip.description.timestamp != description.timestamp || clip.itemCount != 1 ||
+                                        clip.description.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true
+                                    ) return@post
+                                    // Do not open a URI or resolve an intent to guess at a reply.
+                                    clip.getItemAt(0).text?.toString()?.trim()
+                                } catch (_: SecurityException) {
+                                    null
+                                }
                                 if (!clipText.isNullOrBlank() &&
                                     clipText != lastSentAiClipboardText &&
                                     clipText != lastDismissedClipboardText
                                 ) {
                                     pendingAiReply = clipText
-                                    awaitingWebAiReturn = false
                                 }
                             }
                         }
                     }
                     lifecycleOwner.lifecycle.addObserver(observer)
                     onDispose {
+                        webAiReturn.cancel()
                         lifecycleOwner.lifecycle.removeObserver(observer)
                     }
                 }
@@ -828,14 +845,14 @@ class MainActivity : ComponentActivity() {
                             viewModel.appendToBody("\n$reply\n")
                             lastDismissedClipboardText = reply
                             pendingAiReply = null
-                            awaitingWebAiReturn = false
+                            webAiReturn.cancel()
                             viewModel.showStatus("Appended AI reply to note.")
                         }
                     },
                     onApplyAiReplyNewNote = {
                         val reply = pendingAiReply
                         if (!reply.isNullOrBlank()) {
-                            awaitingWebAiReturn = false
+                            webAiReturn.cancel()
                             viewModel.createNoteFromAiReply(reply)
                         }
                     },
@@ -845,14 +862,14 @@ class MainActivity : ComponentActivity() {
                             viewModel.updateBody(reply)
                             lastDismissedClipboardText = reply
                             pendingAiReply = null
-                            awaitingWebAiReturn = false
+                            webAiReturn.cancel()
                             viewModel.showStatus("Replaced note body with AI reply.")
                         }
                     },
                     onDismissAiReply = {
                         lastDismissedClipboardText = pendingAiReply
                         pendingAiReply = null
-                        awaitingWebAiReturn = false
+                        webAiReturn.cancel()
                     }
                 )
             }
