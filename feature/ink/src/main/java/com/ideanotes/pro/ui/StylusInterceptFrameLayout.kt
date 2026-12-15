@@ -204,6 +204,7 @@ class StylusInterceptFrameLayout(context: Context) : FrameLayout(context) {
                     val synthetic = obtainSinglePointerEvent(ev, pointerIdx, MotionEvent.ACTION_DOWN)
                     try {
                         if (shouldInterceptMotionEvent(synthetic)) {
+                            if (pinching) endPinchPan(emitFling = false)
                             capturing = true
                             activePointerId = ev.getPointerId(pointerIdx)
                             activeToolType = ev.getToolType(pointerIdx)
@@ -283,6 +284,7 @@ class StylusInterceptFrameLayout(context: Context) : FrameLayout(context) {
                     val synthetic = obtainSinglePointerEvent(event, pointerIdx, MotionEvent.ACTION_DOWN)
                     try {
                         if (shouldInterceptMotionEvent(synthetic)) {
+                            if (pinching) endPinchPan(emitFling = false)
                             capturing = true
                             activePointerId = event.getPointerId(pointerIdx)
                             activeToolType = event.getToolType(pointerIdx)

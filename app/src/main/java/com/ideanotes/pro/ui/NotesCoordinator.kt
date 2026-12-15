@@ -947,14 +947,12 @@ class NotesCoordinator(
                     return convertDetectedTableToCanvasTable(
                         table = tableInSelection,
                         indexedPending = indexedSelected,
-                        fallbackDeleteIndices = validIndices,
                         density = density
                     )
                 }
                 val fullIndexedPending = inkEngine.ocrStrokesWithIndices()
                 val fullPendingStrokes = fullIndexedPending.map { it.second }
                 val fullDetectedTable = HandDrawnTableDetector.detectTable(fullPendingStrokes)
-                    ?: _uiState.value.detectedTable
                 if (fullDetectedTable != null) {
                     val clusterCenter = computeStrokesCenter(selectedStrokes)
                     val hitsDetectedTable = clusterCenter != null &&
@@ -963,7 +961,6 @@ class NotesCoordinator(
                         return convertDetectedTableToCanvasTable(
                             table = fullDetectedTable,
                             indexedPending = fullIndexedPending,
-                            fallbackDeleteIndices = fullIndexedPending.map { it.first }.toSet(),
                             density = density
                         )
                     }
@@ -1029,12 +1026,11 @@ class NotesCoordinator(
         val existingPreview = _uiState.value.liveHandwritingPreview.trim()
         val indexedPending = inkEngine.ocrStrokesWithIndices()
         val strokes = indexedPending.map { it.second }
-        val detectedTable = HandDrawnTableDetector.detectTable(strokes) ?: _uiState.value.detectedTable
+        val detectedTable = HandDrawnTableDetector.detectTable(strokes)
         if (detectedTable != null && strokes.isNotEmpty()) {
             return convertDetectedTableToCanvasTable(
                 table = detectedTable,
                 indexedPending = indexedPending,
-                fallbackDeleteIndices = indexedPending.map { it.first }.toSet(),
                 density = density
             )
         }
@@ -1119,12 +1115,11 @@ class NotesCoordinator(
     suspend fun convertDetectedTableToCanvasTable(density: Float = 1f): Result<String> {
         val indexedPending = inkEngine.ocrStrokesWithIndices()
         val strokes = indexedPending.map { it.second }
-        val table = HandDrawnTableDetector.detectTable(strokes) ?: _uiState.value.detectedTable
+        val table = HandDrawnTableDetector.detectTable(strokes)
             ?: return Result.success("")
         return convertDetectedTableToCanvasTable(
             table = table,
             indexedPending = indexedPending,
-            fallbackDeleteIndices = indexedPending.map { it.first }.toSet(),
             density = density
         )
     }
@@ -1132,7 +1127,6 @@ class NotesCoordinator(
     private suspend fun convertDetectedTableToCanvasTable(
         table: DetectedTable,
         indexedPending: List<Pair<Int, InkStroke>>,
-        fallbackDeleteIndices: Set<Int>,
         density: Float = 1f
     ): Result<String> {
         val noteId = _uiState.value.activeNoteId
@@ -1175,15 +1169,7 @@ class NotesCoordinator(
         )
         if (_uiState.value.activeNoteId != originNoteId) return Result.success("")
 
-        val gridStrokes = table.gridStrokeIndices
-            .mapNotNull { indexedPending.getOrNull(it)?.second }
-        val cellStrokes = table.cellStrokeIndices.values
-            .flatten()
-            .mapNotNull { indexedPending.getOrNull(it)?.second }
-        val strokesToDelete = (gridStrokes + cellStrokes).ifEmpty { pendingStrokes }
-        if (strokesToDelete.isNotEmpty()) {
-            inkEngine.deleteStrokeReferences(strokesToDelete)
-        }
+        consumeConvertedTableInk(table, pendingStrokes, cellTexts, tableData.rows, tableData.cols)
 
         _uiState.value = _uiState.value.copy(
             detectedTable = null,
@@ -1194,6 +1180,27 @@ class NotesCoordinator(
         syncInkStateAndPersist()
         showStatus("Converted to ${table.rows}×${table.cols} interactive table")
         return Result.success("Table (${table.rows} × ${table.cols})")
+    }
+
+    // Detector indices belong to the submitted snapshot. Keep failed cells, cells
+    // outside the output dimensions, unrelated ink and strokes added while awaiting OCR.
+    private fun consumeConvertedTableInk(
+        table: DetectedTable,
+        submitted: List<InkStroke>,
+        cellTexts: Map<Pair<Int, Int>, String>,
+        rows: Int = table.rows,
+        cols: Int = table.cols
+    ) {
+        val consumed = table.gridStrokeIndices.toMutableSet()
+        for ((cell, indices) in table.cellStrokeIndices) {
+            if (cell.first in 0 until rows && cell.second in 0 until cols && !cellTexts[cell].isNullOrBlank()) {
+                consumed.addAll(indices)
+            }
+        }
+        inkEngine.deleteStrokeReferences(consumed.mapNotNull { submitted.getOrNull(it) })
+    }
+
+ble.rows} × ${table.cols})")
     }
 
     private fun computeStrokesCenter(strokes: List<InkStroke>): Pair<Float, Float>? {
@@ -1402,7 +1409,7 @@ class NotesCoordinator(
     suspend fun insertDetectedTableAsMarkdown() {
         val originNoteId = _uiState.value.activeNoteId
         val strokes = inkEngine.ocrStrokes()
-        val table = HandDrawnTableDetector.detectTable(strokes) ?: _uiState.value.detectedTable ?: return
+        val table = HandDrawnTableDetector.detectTable(strokes) ?: return
         val cellTexts = if (table.cellStrokeIndices.isNotEmpty() && strokes.isNotEmpty()) {
             _uiState.update {
                 it.copy(
@@ -1421,7 +1428,8 @@ class NotesCoordinator(
         if (_uiState.value.activeNoteId != originNoteId) return
         val md = HandDrawnTableDetector.buildMarkdownTable(table.rows, table.cols, cellTexts)
         appendToBody(md)
-        inkEngine.deleteStrokeReferences(strokes)
+        if (_uiState.value.activeNoteId != originNoteId) return
+        consumeConvertedTableInk(table, strokes, cellTexts)
         _uiState.update {
             it.copy(
                 liveHandwritingPreview = "",
@@ -1442,7 +1450,7 @@ class NotesCoordinator(
         val originNoteId = _uiState.value.activeNoteId
         val indexedPending = inkEngine.ocrStrokesWithIndices()
         val strokes = indexedPending.map { it.second }
-        val table = HandDrawnTableDetector.detectTable(strokes) ?: _uiState.value.detectedTable
+        val table = HandDrawnTableDetector.detectTable(strokes)
         val existingPreview = _uiState.value.liveHandwritingPreview.trim()
 
         if (table != null) {
@@ -1463,7 +1471,8 @@ class NotesCoordinator(
                 val usedAi = polished.isNotBlank() && polished.contains('|')
                 val finalMarkdown = if (usedAi) polished else rawMarkdown
                 appendToBody(finalMarkdown)
-                inkEngine.deleteStrokeReferences(strokes)
+                if (_uiState.value.activeNoteId != originNoteId) return Result.success("")
+                consumeConvertedTableInk(table, strokes, cellTexts)
                 _uiState.update {
                     it.copy(
                         liveHandwritingPreview = "",
