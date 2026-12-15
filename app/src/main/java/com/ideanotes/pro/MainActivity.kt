@@ -12,6 +12,7 @@ import android.os.Bundle
 import android.provider.OpenableColumns
 import android.speech.SpeechRecognizer
 import android.view.KeyEvent
+import android.view.ViewTreeObserver
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -319,27 +320,36 @@ class MainActivity : ComponentActivity() {
 
                 val lifecycleOwner = LocalLifecycleOwner.current
                 DisposableEffect(lifecycleOwner) {
+                    // ON_RESUME can precede window focus. Keep the original return timestamp
+                    // so waiting for focus cannot admit a later clipboard change.
+                    var onFocus: Runnable? = null
+                    val focusListener = ViewTreeObserver.OnWindowFocusChangeListener { focused ->
+                        if (focused) onFocus?.run()
+                    }
+                    window.decorView.viewTreeObserver.addOnWindowFocusChangeListener(focusListener)
                     val observer = LifecycleEventObserver { _, event ->
                         if (event == Lifecycle.Event.ON_PAUSE) {
                             // A second departure invalidates a deferred read from the first return.
+                            onFocus = null
                             if (!webAiReturn.awaiting) webAiReturn.cancel()
                         }
                         val awaitingWebAiReturn = webAiReturn.awaiting
                         if (event == Lifecycle.Event.ON_RESUME && awaitingWebAiReturn) {
                             val trip = webAiReturn.resume(System.currentTimeMillis())
                                 ?: return@LifecycleEventObserver
-                            window.decorView.post {
-                                if (!webAiReturn.consume(trip) || !hasWindowFocus()) return@post
+                            val checkReply = Runnable {
+                                if (!hasWindowFocus() || !webAiReturn.consume(trip)) return@Runnable
+                                onFocus = null
                                 val clipText = try {
-                                    val clipboard = getSystemService(ClipboardManager::class.java) ?: return@post
-                                    val description = clipboard.primaryClipDescription ?: return@post
+                                    val clipboard = getSystemService(ClipboardManager::class.java) ?: return@Runnable
+                                    val description = clipboard.primaryClipDescription ?: return@Runnable
                                     if (!trip.accepts(description.timestamp,
                                             description.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true)
-                                    ) return@post
-                                    val clip = clipboard.primaryClip ?: return@post
+                                    ) return@Runnable
+                                    val clip = clipboard.primaryClip ?: return@Runnable
                                     if (clip.description.timestamp != description.timestamp || clip.itemCount != 1 ||
                                         clip.description.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true
-                                    ) return@post
+                                    ) return@Runnable
                                     // Do not open a URI or resolve an intent to guess at a reply.
                                     clip.getItemAt(0).text?.toString()?.trim()
                                 } catch (_: SecurityException) {
@@ -352,10 +362,14 @@ class MainActivity : ComponentActivity() {
                                     pendingAiReply = clipText
                                 }
                             }
+                            onFocus = checkReply
+                            window.decorView.post(checkReply)
                         }
                     }
                     lifecycleOwner.lifecycle.addObserver(observer)
                     onDispose {
+                        onFocus = null
+                        window.decorView.viewTreeObserver.removeOnWindowFocusChangeListener(focusListener)
                         webAiReturn.cancel()
                         lifecycleOwner.lifecycle.removeObserver(observer)
                     }
