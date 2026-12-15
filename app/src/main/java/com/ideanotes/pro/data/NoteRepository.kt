@@ -50,6 +50,9 @@ interface NoteRepository {
         uriOrUrl: String,
         label: String
     )
+    /** Consume ink only if the exact table used for hit testing still accepts the text. */
+    suspend fun commitTableRecognition(expected: AttachmentEntity, updated: CanvasTableData): Boolean
+
     suspend fun deleteAttachment(attachment: AttachmentEntity)
 
     suspend fun addCanvasTable(
@@ -135,6 +138,12 @@ class RoomNoteRepository(
         uriOrUrl: String,
         label: String
     ) = dao.updateAttachmentContent(attachmentId, uriOrUrl, label)
+    override suspend fun commitTableRecognition(expected: AttachmentEntity, updated: CanvasTableData): Boolean =
+        dao.commitTableRecognition(
+            expected.id, expected.noteId, expected.createdAt, expected.uriOrUrl,
+            CanvasTableData.encode(updated), expected.posX, expected.posY, expected.widthDp, expected.heightDp
+        ) == 1
+
     override suspend fun deleteAttachment(attachment: AttachmentEntity) =
         dao.deleteAttachment(attachment)
 
@@ -290,6 +299,18 @@ class InMemoryNoteRepository(
         )
         attachmentsFlow.value = attachmentsFlow.value.toMutableMap().apply { put(attachmentId, updated) }
     }
+
+    override suspend fun commitTableRecognition(expected: AttachmentEntity, updated: CanvasTableData): Boolean =
+        mutex.withLock {
+            val current = attachmentsFlow.value[expected.id] ?: return@withLock false
+            if (current.type != AttachmentType.TABLE.name || current.noteId != expected.noteId ||
+                current.createdAt != expected.createdAt || current.uriOrUrl != expected.uriOrUrl ||
+                current.posX != expected.posX || current.posY != expected.posY ||
+                current.widthDp != expected.widthDp || current.heightDp != expected.heightDp
+            ) return@withLock false
+            attachmentsFlow.value = attachmentsFlow.value + (current.id to current.copy(uriOrUrl = CanvasTableData.encode(updated)))
+            true
+        }
 
     override suspend fun deleteAttachment(attachment: AttachmentEntity) = mutex.withLock {
         if (!attachmentsFlow.value.containsKey(attachment.id)) return@withLock

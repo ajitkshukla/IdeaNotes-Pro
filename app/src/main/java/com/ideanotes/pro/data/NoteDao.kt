@@ -57,6 +57,17 @@ interface NoteDao {
     @Query("UPDATE attachments SET uriOrUrl = :uriOrUrl, label = :label WHERE id = :id")
     suspend fun updateAttachmentContent(id: Long, uriOrUrl: String, label: String)
 
+    @Query("""
+        UPDATE attachments SET uriOrUrl = :replacement
+        WHERE id = :id AND noteId = :noteId AND type = 'TABLE'
+          AND createdAt = :createdAt AND uriOrUrl = :original
+          AND posX = :x AND posY = :y AND widthDp = :width AND heightDp = :height
+    """)
+    suspend fun commitTableRecognition(
+        id: Long, noteId: Long, createdAt: Long, original: String, replacement: String,
+        x: Float, y: Float, width: Float, height: Float
+    ): Int
+
     @Delete
     suspend fun deleteAttachment(attachment: AttachmentEntity)
 

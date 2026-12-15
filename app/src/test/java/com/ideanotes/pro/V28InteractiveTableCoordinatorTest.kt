@@ -9,6 +9,8 @@ import com.ideanotes.pro.ink.HandwritingRecognitionService
 import com.ideanotes.pro.ink.InkPoint
 import com.ideanotes.pro.ink.InkStroke
 import com.ideanotes.pro.ui.NotesCoordinator
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -71,6 +73,65 @@ class V28InteractiveTableCoordinatorTest {
                 InkPoint(cx + 12f, cy - 6f, 2020L)
             )
         )
+    }
+
+    @Test
+    fun editDuringOcrPreservesNewerTableAndInkAfterReopen() = runTest {
+        val repo = InMemoryNoteRepository()
+        val started = CompletableDeferred<Unit>()
+        val resume = CompletableDeferred<Unit>()
+        val recognizer = object : HandwritingRecognitionService by StubRecognizer() {
+            override suspend fun recognize(strokes: List<InkStroke>): Result<String> {
+                started.complete(Unit)
+                resume.await()
+                return Result.success("old OCR")
+            }
+        }
+        val coordinator = NotesCoordinator(repo, recognizer, FakeAiService())
+        val note = coordinator.createNewNote(initialTitle = "Race")
+        val initial = CanvasTableData.create(2, 3)
+        coordinator.addCanvasTable(note.id, initial, 100f, 200f, 300f, 200f)
+        val stroke = wordStroke(350f, 350f)
+        coordinator.addStroke(stroke)
+        val conversion = async {
+            coordinator.commitHandwritingPreview(targetStrokeIndices = setOf(0), density = 1f)
+        }
+        started.await()
+        val newer = initial.withCellText(0, 0, "typed while waiting")
+        coordinator.updateCanvasTableData(repo.getAllAttachmentsSnapshot().single(), newer)
+        resume.complete(Unit)
+        assertEquals("", conversion.await().getOrThrow())
+        assertEquals(newer, CanvasTableData.decode(repo.getAllAttachmentsSnapshot().single().uriOrUrl))
+        assertEquals(listOf(stroke), coordinator.uiState.value.strokes)
+        val reopened = NotesCoordinator(repo, StubRecognizer(), FakeAiService())
+        reopened.selectNoteByIdAsync(note.id)
+        assertEquals(stroke.points, reopened.uiState.value.strokes.single().points)
+    }
+
+    @Test
+    fun deletionDuringPolishKeepsInkAndDoesNotResurrectTable() = runTest {
+        val repo = InMemoryNoteRepository()
+        val started = CompletableDeferred<Unit>()
+        val resume = CompletableDeferred<Unit>()
+        val ai = object : AiAssistantService by FakeAiService() {
+            override suspend fun polishHandwriting(rawOcrText: String, isMarkdownTable: Boolean): Result<String> {
+                started.complete(Unit)
+                resume.await()
+                return Result.success("polished")
+            }
+        }
+        val coordinator = NotesCoordinator(repo, StubRecognizer(), ai)
+        val note = coordinator.createNewNote(initialTitle = "Race")
+        coordinator.addCanvasTable(note.id, CanvasTableData.create(2, 3), 100f, 200f, 300f, 200f)
+        val stroke = wordStroke(350f, 350f)
+        coordinator.addStroke(stroke)
+        val conversion = async { coordinator.polishAndInsertHandwriting() }
+        started.await()
+        repo.deleteAttachment(repo.getAllAttachmentsSnapshot().single())
+        resume.complete(Unit)
+        assertEquals("", conversion.await().getOrThrow())
+        assertTrue(repo.getAllAttachmentsSnapshot().isEmpty())
+        assertEquals(listOf(stroke), coordinator.uiState.value.strokes)
     }
 
     @Test

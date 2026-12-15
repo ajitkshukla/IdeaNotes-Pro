@@ -1243,6 +1243,7 @@ class NotesCoordinator(
         var updatedCellCount = 0
         var lastUpdatedCell: Pair<Int, Int>? = null
         val committedTexts = mutableListOf<String>()
+        var tableConflict = false
         val strokesToDelete = mutableListOf<InkStroke>()
 
         _uiState.update { it.copy(isConvertingHandwriting = true) }
@@ -1252,7 +1253,9 @@ class NotesCoordinator(
                     compareBy<Map.Entry<Pair<Int, Int>, List<Int>>>({ it.key.first }, { it.key.second })
                 )
                 var updatedTable = initialTableData
-                var tableChanged = false
+                val tableTexts = mutableListOf<String>()
+                val tableStrokes = mutableListOf<InkStroke>()
+                var tableLastCell: Pair<Int, Int>? = null
                 for ((cell, strokeIndices) in sortedBuckets) {
                     val cellStrokes = strokeIndices.sorted().mapNotNull { strokeLookup[it] }
                     if (cellStrokes.isEmpty()) continue
@@ -1272,14 +1275,19 @@ class NotesCoordinator(
                     }
                     val textToCommit = solvedEquation ?: recognized
                     updatedTable = updatedTable.appendCellText(cell.first, cell.second, textToCommit)
-                    tableChanged = true
-                    updatedCellCount++
-                    lastUpdatedCell = cell
-                    committedTexts.add(textToCommit)
-                    strokesToDelete.addAll(cellStrokes)
+                    tableLastCell = cell
+                    tableTexts.add(textToCommit)
+                    tableStrokes.addAll(cellStrokes)
                 }
-                if (tableChanged) {
-                    updateCanvasTableData(att, updatedTable)
+                if (tableTexts.isNotEmpty()) {
+                    if (repository.commitTableRecognition(att, updatedTable)) {
+                        committedTexts.addAll(tableTexts)
+                        strokesToDelete.addAll(tableStrokes)
+                        updatedCellCount += tableTexts.size
+                        lastUpdatedCell = tableLastCell
+                    } else {
+                        tableConflict = true
+                    }
                     if (_uiState.value.activeNoteId != originNoteId) return Result.success("")
                 }
             }
@@ -1289,7 +1297,7 @@ class NotesCoordinator(
         if (_uiState.value.activeNoteId != originNoteId) return Result.success("")
 
         if (updatedCellCount == 0) {
-            showStatus("No text detected in table handwriting.")
+            showStatus(if (tableConflict) TABLE_CONFLICT else "No text detected in table handwriting.")
             return Result.success("")
         }
 
@@ -1303,7 +1311,9 @@ class NotesCoordinator(
             isPreviewLoading = false
         )
         syncInkStateAndPersist()
-        if (updatedCellCount == 1 && lastUpdatedCell != null) {
+        if (tableConflict) {
+            showStatus(TABLE_CONFLICT)
+        } else if (updatedCellCount == 1 && lastUpdatedCell != null) {
             showStatus("Added to table cell (${lastUpdatedCell.first + 1}, ${lastUpdatedCell.second + 1})")
         } else {
             showStatus("Filled $updatedCellCount table cells")
@@ -1478,6 +1488,7 @@ class NotesCoordinator(
                 if (matchedTablePlans.isNotEmpty()) {
                     _uiState.update { it.copy(isPolishingHandwriting = true) }
                     return try {
+                        var tableConflict = false
                         var polishedCellCount = 0
                         var aiPolishedAny = false
                         val committedTexts = mutableListOf<String>()
@@ -1488,7 +1499,9 @@ class NotesCoordinator(
                                 compareBy<Map.Entry<Pair<Int, Int>, List<Int>>>({ it.key.first }, { it.key.second })
                             )
                             var updatedTable = initialTableData
-                            var tableChanged = false
+                            val tableTexts = mutableListOf<String>()
+                            val tableStrokes = mutableListOf<InkStroke>()
+                            var tableUsedAi = false
                             for ((cell, strokeIndices) in sortedBuckets) {
                                 val cellStrokes = strokeIndices.sorted().mapNotNull { strokeLookup[it] }
                                 if (cellStrokes.isEmpty()) continue
@@ -1505,23 +1518,28 @@ class NotesCoordinator(
                                 if (_uiState.value.activeNoteId != originNoteId) return Result.success("")
                                 val polishedCellText = polishResult.getOrNull()?.trim().orEmpty()
                                 if (polishResult.isSuccess && polishedCellText.isNotBlank()) {
-                                    aiPolishedAny = true
+                                    tableUsedAi = true
                                 }
                                 val finalCellText = polishedCellText.ifBlank { rawCellText }
                                 updatedTable = updatedTable.appendCellText(cell.first, cell.second, finalCellText)
-                                tableChanged = true
-                                polishedCellCount++
-                                committedTexts.add(finalCellText)
-                                strokesToDelete.addAll(cellStrokes)
+                                tableTexts.add(finalCellText)
+                                tableStrokes.addAll(cellStrokes)
                             }
-                            if (tableChanged) {
-                                updateCanvasTableData(att, updatedTable)
+                            if (tableTexts.isNotEmpty()) {
+                                if (repository.commitTableRecognition(att, updatedTable)) {
+                                    committedTexts.addAll(tableTexts)
+                                    strokesToDelete.addAll(tableStrokes)
+                                    polishedCellCount += tableTexts.size
+                                    aiPolishedAny = aiPolishedAny || tableUsedAi
+                                } else {
+                                    tableConflict = true
+                                }
                                 if (_uiState.value.activeNoteId != originNoteId) return Result.success("")
                             }
                         }
 
                         if (polishedCellCount == 0) {
-                            showStatus("No text detected in table handwriting.")
+                            showStatus(if (tableConflict) TABLE_CONFLICT else "No text detected in table handwriting.")
                             Result.success("")
                         } else {
                             if (strokesToDelete.isNotEmpty()) {
@@ -1538,7 +1556,9 @@ class NotesCoordinator(
                             syncInkStateAndPersist()
                             val aiLabel = if (isLocalAiActive) "Local AI" else "AI"
                             showStatus(
-                                if (aiPolishedAny) {
+                                if (tableConflict) {
+                                    TABLE_CONFLICT
+                                } else if (aiPolishedAny) {
                                     "Polished $polishedCellCount table cell(s) with $aiLabel"
                                 } else {
                                     "Filled $polishedCellCount table cell(s) (OCR fallback)"
@@ -2096,3 +2116,5 @@ class NotesCoordinator(
         return note
     }
 }
+
+private const val TABLE_CONFLICT = "Table changed during recognition. Ink for that table was kept."
