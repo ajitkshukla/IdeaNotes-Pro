@@ -1150,7 +1150,6 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
                         try {
                             coordinator.restoreBackupPayload(payload.notes, payload.attachments)
                             scheduleLivePreview(immediate = true)
-                            coordinator.showStatus("Restored ${payload.notes.size} notes from backup.")
                         } catch (ce: CancellationException) {
                             throw ce
                         } catch (err: Throwable) {

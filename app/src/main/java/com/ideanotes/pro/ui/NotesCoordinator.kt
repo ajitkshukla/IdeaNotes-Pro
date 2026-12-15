@@ -28,6 +28,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -88,8 +89,11 @@ class NotesCoordinator(
     private val selectionVersion = AtomicLong(0L)
     private val initializedDeferred = CompletableDeferred<Unit>()
 
-    @Volatile
-    internal var hasPendingAutosave: Boolean = false
+    // A background save may acknowledge only the exact edit it captured.
+    private val pendingEdit = AtomicReference<Any?>(null)
+    // A failed or cancelled recovery insert must also retry as an insert.
+    private var recoverySourceId: Long? = null
+    internal val hasPendingAutosave: Boolean get() = pendingEdit.get() != null
 
     private val _uiState = MutableStateFlow(EditorUiState())
     val uiState: StateFlow<EditorUiState> = _uiState.asStateFlow()
@@ -137,35 +141,47 @@ class NotesCoordinator(
     }
 
     suspend fun selectNoteAsync(note: NoteEntity) {
+        selectAsync(note.id, note)
+    }
+
+    suspend fun selectNoteByIdAsync(noteId: Long): NoteEntity? = selectAsync(noteId, null)
+
+    private suspend fun selectAsync(noteId: Long, supplied: NoteEntity?): NoteEntity? {
         val targetVersion = selectionVersion.incrementAndGet()
-        val decoded = withContext(computeDispatcher) {
-            StrokeJsonCodec.decode(note.inkStrokesJson)
-        }
-        persistenceMutex.withLock {
-            if (selectionVersion.get() != targetVersion) return@withLock
-            applySelectedNote(note, decoded)
+        return persistenceMutex.withLock {
+            if (selectionVersion.get() != targetVersion) return@withLock null
+            // A caller's snapshot of the current note may predate a completed flush.
+            val note = if (supplied == null || noteId == _uiState.value.activeNoteId) {
+                repository.getNoteById(noteId) ?: supplied ?: return@withLock null
+            } else supplied
+            val decoded = withContext(computeDispatcher) {
+                StrokeJsonCodec.decode(note.inkStrokesJson)
+            }
+            applyAfterSaveLocked(targetVersion, note, decoded)
         }
     }
 
-    suspend fun selectNoteByIdAsync(noteId: Long): NoteEntity? {
-        val targetVersion = selectionVersion.incrementAndGet()
-        val note = persistenceMutex.withLock {
-            repository.getNoteById(noteId)
-        } ?: return null
+    // The editor remains writable while loading, decoding and saving. Drain any
+    // edits made during those suspensions before replacing its state.
+    private suspend fun applyAfterSaveLocked(
+        targetVersion: Long,
+        note: NoteEntity,
+        decoded: List<InkStroke>
+    ): NoteEntity? {
+        var saved: NoteEntity? = null
+        while (selectionVersion.get() == targetVersion && hasPendingAutosave) {
+            saved = savePendingLocked() ?: break
+        }
         if (selectionVersion.get() != targetVersion) return null
-        val decoded = withContext(computeDispatcher) {
-            StrokeJsonCodec.decode(note.inkStrokesJson)
-        }
-        return persistenceMutex.withLock {
-            if (selectionVersion.get() != targetVersion) return@withLock null
-            applySelectedNote(note, decoded)
-            note
-        }
+        if (saved != null && saved.id == note.id) return saved
+        applySelectedNote(note, decoded)
+        return note
     }
 
     private fun applySelectedNote(note: NoteEntity, decodedStrokes: List<InkStroke>) {
         inkEngine.load(decodedStrokes)
-        hasPendingAutosave = false
+        recoverySourceId = null
+        pendingEdit.set(null)
         dictationAnchorOffset = null
         dictationLiveSpanLength = 0
         _activeNoteId.value = note.id
@@ -199,6 +215,15 @@ class NotesCoordinator(
         initialBody: String = "",
         folder: String? = null
     ): NoteEntity {
+        val targetVersion = selectionVersion.incrementAndGet()
+        val created = insertNewNote(initialTitle, initialBody, folder)
+        persistenceMutex.withLock {
+            applyAfterSaveLocked(targetVersion, created, emptyList())
+        }
+        return created
+    }
+
+    private suspend fun insertNewNote(initialTitle: String, initialBody: String, folder: String?): NoteEntity {
         val resolvedFolder = folder?.trim()?.ifEmpty { null }
             ?: _uiState.value.selectedFolder.takeUnless { it == "All" }
             ?: "General"
@@ -214,42 +239,48 @@ class NotesCoordinator(
                 isPaged = false
             )
         )
-        val created = repository.getNoteById(id) ?: NoteEntity(
+        return repository.getNoteById(id) ?: NoteEntity(
             id = id,
             title = initialTitle,
             body = initialBody,
             folder = resolvedFolder,
             isPaged = false
         )
-        val targetVersion = selectionVersion.incrementAndGet()
-        persistenceMutex.withLock {
-            if (selectionVersion.get() == targetVersion) {
-                applySelectedNote(created, emptyList())
-            }
-        }
-        return created
     }
 
     suspend fun deleteNote(note: NoteEntity) {
-        repository.deleteNote(note)
-        if (_uiState.value.splitReferenceNoteId == note.id) {
-            _uiState.value = _uiState.value.copy(splitReferenceNoteId = null)
-        }
-        if (_uiState.value.activeNoteId == note.id) {
+        persistenceMutex.withLock {
+            repository.deleteNote(note)
+            if (_uiState.value.splitReferenceNoteId == note.id) {
+                _uiState.value = _uiState.value.copy(splitReferenceNoteId = null)
+            }
+            if (_uiState.value.activeNoteId != note.id) return
+            // No later flush may write back a deleted note.
+            _activeNoteId.value = null
+            _uiState.value = _uiState.value.copy(activeNoteId = null)
+            pendingEdit.set(null)
             dictationAnchorOffset = null
             dictationLiveSpanLength = 0
-            val remaining = repository.getAllNotesSnapshot()
-            if (remaining.isNotEmpty()) {
-                selectNoteAsync(remaining.first())
-            } else {
-                createNewNote()
+            recoverySourceId = null
+        }
+        val candidate = repository.getAllNotesSnapshot().firstOrNull()
+        persistenceMutex.withLock {
+            // A successful concurrent selection wins. A missing target must
+            // not suppress fallback, and the candidate may since have gone.
+            if (_uiState.value.activeNoteId != null) return
+            val replacement = candidate?.let { repository.getNoteById(it.id) }
+                ?: repository.getAllNotesSnapshot().firstOrNull()
+                ?: insertNewNote("", "", null)
+            val decoded = withContext(computeDispatcher) {
+                StrokeJsonCodec.decode(replacement.inkStrokesJson)
             }
+            if (_uiState.value.activeNoteId == null) applySelectedNote(replacement, decoded)
         }
     }
 
     fun updateTitleInMemory(newTitle: String) {
         _uiState.value = _uiState.value.copy(title = newTitle)
-        hasPendingAutosave = true
+        pendingEdit.set(Any())
     }
 
     fun updateBodyInMemory(newBody: String) {
@@ -258,13 +289,11 @@ class NotesCoordinator(
             dictationLiveSpanLength = 0
         }
         _uiState.value = _uiState.value.copy(body = newBody)
-        hasPendingAutosave = true
+        pendingEdit.set(Any())
     }
 
     suspend fun flushPendingAutosave() {
-        if (hasPendingAutosave) {
-            persistActiveNote()
-        }
+        persistenceMutex.withLock { savePendingLocked() }
     }
 
     suspend fun updateTitle(newTitle: String) {
@@ -302,7 +331,7 @@ class NotesCoordinator(
         val newBody = currentBody.substring(0, anchor) + inserted + currentBody.substring(spanEnd)
         dictationLiveSpanLength = inserted.length
         _uiState.value = _uiState.value.copy(body = newBody)
-        hasPendingAutosave = true
+        pendingEdit.set(Any())
     }
 
     suspend fun commitDictationSegment(segment: String) = dictationMutex.withLock {
@@ -1876,17 +1905,28 @@ class NotesCoordinator(
         notes: List<NoteEntity>,
         attachments: List<AttachmentEntity>
     ) {
-        // Enforce atomic FK validation in repository before mutating in-memory UI caches.
-        repository.restoreSnapshot(notes, attachments)
-        initialTextBoxContent.clear()
-        supersededTextBoxContent.clear()
-        _uiState.update { it.copy(splitReferenceNoteId = null) }
         val firstNote = notes.firstOrNull()
-        if (firstNote != null) {
-            selectNoteAsync(firstNote)
-        } else {
-            createNewNote()
+        val recovered = persistenceMutex.withLock {
+            // Decode before committing so no stale editor state can be saved
+            // between a successful import and displaying the restored note.
+            val decoded = if (firstNote == null) emptyList() else withContext(computeDispatcher) {
+                StrokeJsonCodec.decode(firstNote.inkStrokesJson)
+            }
+            repository.restoreSnapshot(notes, attachments)
+            initialTextBoxContent.clear()
+            supersededTextBoxContent.clear()
+            _uiState.update { it.copy(splitReferenceNoteId = null) }
+            if (firstNote == null) return@withLock false
+            val activeId = _uiState.value.activeNoteId
+            // Edits may already be pending after reading the backup file.
+            val conflict = activeId != null && hasPendingAutosave && notes.any { it.id == activeId }
+            if (conflict) recoverySourceId = activeId
+            applyAfterSaveLocked(selectionVersion.incrementAndGet(), firstNote, decoded)
+            conflict
         }
+        if (firstNote == null) createNewNote()
+        val summary = "Restored ${notes.size} notes and ${attachments.size} attachments."
+        showStatus(if (recovered) "$summary Recovered edits in a separate note." else summary)
     }
 
     suspend fun restoreFromBackupJson(rawJson: String): Result<BackupPayload> {
@@ -1895,7 +1935,6 @@ class NotesCoordinator(
                 BackupCodec.decode(rawJson)
             }
             restoreBackupPayload(payload.notes, payload.attachments)
-            showStatus("Restored ${payload.notes.size} notes and ${payload.attachments.size} attachments.")
             payload
         }.onFailure { err ->
             showStatus("Restore failed: ${err.message}")
@@ -1933,28 +1972,47 @@ class NotesCoordinator(
     }
 
     private suspend fun persistActiveNote(expectedNoteId: Long? = null) {
+        val id = _uiState.value.activeNoteId ?: return
+        if (expectedNoteId != null && id != expectedNoteId) return
+        pendingEdit.set(Any())
         persistenceMutex.withLock {
-            val state = _uiState.value
-            val id = state.activeNoteId ?: return@withLock
-            if (expectedNoteId != null && id != expectedNoteId) return@withLock
-            hasPendingAutosave = false
-            val encodedStrokes = withContext(computeDispatcher) {
-                StrokeJsonCodec.encode(state.strokes)
-            }
-            if (_uiState.value.activeNoteId != id) return@withLock
-            repository.updateNote(
-                NoteEntity(
-                    id = id,
-                    title = state.title,
-                    body = state.body,
-                    inkStrokesJson = encodedStrokes,
-                    updatedAt = System.currentTimeMillis(),
-                    folder = state.folder,
-                    isPinned = state.isPinned,
-                    paperTemplate = state.paperTemplate.name,
-                    isPaged = state.isPaged
-                )
-            )
+            if (_uiState.value.activeNoteId == id) savePendingLocked()
         }
+    }
+
+    private suspend fun savePendingLocked(): NoteEntity? {
+        val revision = pendingEdit.get() ?: return null
+        val state = _uiState.value
+        val id = state.activeNoteId ?: return null
+        val encodedStrokes = withContext(computeDispatcher) {
+            StrokeJsonCodec.encode(state.strokes)
+        }
+        if (_uiState.value.activeNoteId != id) return null
+        val note = NoteEntity(
+            id = id,
+            title = state.title,
+            body = state.body,
+            inkStrokesJson = encodedStrokes,
+            updatedAt = System.currentTimeMillis(),
+            folder = state.folder,
+            isPinned = state.isPinned,
+            paperTemplate = state.paperTemplate.name,
+            isPaged = state.isPaged
+        )
+        if (recoverySourceId == id) {
+            // Reserve the restored ID for the backup. Any edits made during
+            // insertion will be drained to the newly assigned ID instead.
+            val recoveredId = repository.insertNote(note.copy(id = 0L))
+            if (_uiState.value.activeNoteId == id) {
+                recoverySourceId = null
+                _activeNoteId.value = recoveredId
+                _uiState.update { it.copy(activeNoteId = recoveredId) }
+                pendingEdit.compareAndSet(revision, null)
+            }
+            return note.copy(id = recoveredId)
+        }
+        repository.updateNote(note)
+        if (_uiState.value.activeNoteId == id) pendingEdit.compareAndSet(revision, null)
+        return note
     }
 }

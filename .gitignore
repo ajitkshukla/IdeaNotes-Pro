@@ -18,3 +18,10 @@ captures/
 
 # Kotlin compiler caches and diagnostics
 .kotlin/
+
+# Signing files belong outside the checkout.
+*.keystore
+*.jks
+*.p12
+keystore.properties
+signing.properties

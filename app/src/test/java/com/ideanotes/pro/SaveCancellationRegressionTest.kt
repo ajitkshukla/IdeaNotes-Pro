@@ -1,0 +1,276 @@
+package com.ideanotes.pro
+
+import com.ideanotes.pro.ai.AiAssistantService
+import com.ideanotes.pro.data.AttachmentEntity
+import com.ideanotes.pro.data.InMemoryNoteRepository
+import com.ideanotes.pro.data.NoteEntity
+import com.ideanotes.pro.data.NoteRepository
+import com.ideanotes.pro.ink.HandwritingRecognitionService
+import com.ideanotes.pro.ink.InkPoint
+import com.ideanotes.pro.ink.InkStroke
+import com.ideanotes.pro.ink.StrokeJsonCodec
+import com.ideanotes.pro.ui.NotesCoordinator
+import java.io.IOException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SaveCancellationRegressionTest {
+    private val a = NoteEntity(id = 1L, title = "A", body = "original")
+    private val b = NoteEntity(id = 2L, title = "B", body = "untouched")
+    private val stored = InMemoryNoteRepository(listOf(a, b))
+    private val repository = GatedRepository(stored)
+
+    private class Gate {
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+
+        suspend fun pause() {
+            entered.complete(Unit)
+            release.await()
+        }
+    }
+
+    // Intercept only the next operation. Retries go through to the actual in-memory store.
+    private class GatedRepository(private val stored: InMemoryNoteRepository) : NoteRepository by stored {
+        var nextRead: Gate? = null
+        var nextWrite: Gate? = null
+        var nextSnapshot: Gate? = null
+        var nextRestore: Gate? = null
+        var failNextWrite = false
+
+        override suspend fun getAllNotesSnapshot(): List<NoteEntity> {
+            val snapshot = stored.getAllNotesSnapshot()
+            nextSnapshot?.let {
+                nextSnapshot = null
+                it.pause()
+            }
+            return snapshot
+        }
+
+        override suspend fun restoreSnapshot(
+            notes: List<NoteEntity>,
+            attachments: List<AttachmentEntity>
+        ) {
+            nextRestore?.let {
+                nextRestore = null
+                it.pause()
+            }
+            stored.restoreSnapshot(notes, attachments)
+        }
+
+        override suspend fun getNoteById(id: Long): NoteEntity? {
+            val snapshot = stored.getNoteById(id)
+            nextRead?.let {
+                nextRead = null
+                it.pause()
+            }
+            return snapshot
+        }
+
+        override suspend fun updateNote(note: NoteEntity) {
+            nextWrite?.let {
+                nextWrite = null
+                it.pause()
+            }
+            if (failNextWrite) {
+                failNextWrite = false
+                throw IOException("Simulated failed write")
+            }
+            stored.updateNote(note)
+        }
+    }
+
+    private fun TestScope.editor(source: NoteRepository = repository) = NotesCoordinator(
+        repository = source,
+        recognizer = object : HandwritingRecognitionService {
+            override val languageTag = "en-US"
+            override suspend fun ensureModelDownloaded() = Result.success(Unit)
+            override suspend fun recognize(strokes: List<InkStroke>) = Result.success("")
+        },
+        aiService = object : AiAssistantService {
+            override suspend fun askAboutNote(
+                noteTitle: String, noteBody: String, userPrompt: String
+            ) = Result.success("")
+        },
+        computeDispatcher = StandardTestDispatcher(testScheduler)
+    ).apply { selectNote(a) }
+
+    @Test
+    fun cancelledDebounce_keepsDraftForLifecycleFlush() = runTest {
+        val editor = editor()
+        editor.updateTitleInMemory("Draft")
+        editor.updateBodyInMemory("last words")
+        val write = Gate()
+        repository.nextWrite = write
+        val debounce = launch { editor.flushPendingAutosave() }
+        write.entered.await()
+        debounce.cancelAndJoin()
+
+        assertEquals(a, stored.getNoteById(a.id))
+        assertTrue(editor.hasPendingAutosave)
+        editor.flushPendingAutosave()
+        val saved = requireNotNull(stored.getNoteById(a.id))
+        assertEquals("Draft", saved.title)
+        assertEquals("last words", saved.body)
+        assertFalse(editor.hasPendingAutosave)
+    }
+
+    @Test
+    fun failedWrite_keepsDraftUntilSuccessfulRetry() = runTest {
+        val editor = editor()
+        editor.updateBodyInMemory("retry me")
+        repository.failNextWrite = true
+        try {
+            editor.flushPendingAutosave()
+        } catch (_: IOException) {
+            // A caller may receive the failure. The draft still has to be retryable.
+        }
+        assertFalse(repository.failNextWrite)
+        assertEquals(a, stored.getNoteById(a.id))
+        assertTrue(editor.hasPendingAutosave)
+        editor.flushPendingAutosave()
+        assertEquals("retry me", stored.getNoteById(a.id)?.body)
+        assertFalse(editor.hasPendingAutosave)
+    }
+
+    @Test
+    fun olderWriteCompletion_cannotAcknowledgeANewerEdit() = runTest {
+        val editor = editor()
+        editor.updateBodyInMemory("first")
+        val write = Gate()
+        repository.nextWrite = write
+        val save = launch { editor.flushPendingAutosave() }
+        write.entered.await()
+        editor.updateBodyInMemory("second")
+        write.release.complete(Unit)
+        save.join()
+
+        if (stored.getNoteById(a.id)?.body != "second") {
+            assertTrue(editor.hasPendingAutosave)
+        }
+        editor.flushPendingAutosave()
+        assertEquals("second", stored.getNoteById(a.id)?.body)
+        assertFalse(editor.hasPendingAutosave)
+    }
+
+    @Test
+    fun editWhileDestinationLoads_isSavedOnlyToTheOutgoingNote() = runTest {
+        val editor = editor()
+        val read = Gate()
+        repository.nextRead = read
+        val switch = async { editor.selectNoteByIdAsync(b.id) }
+        read.entered.await()
+        editor.updateBodyInMemory("A before switch")
+        read.release.complete(Unit)
+
+        assertEquals(b, switch.await())
+        assertEquals(b.id, editor.uiState.value.activeNoteId)
+        assertEquals(b.body, editor.uiState.value.body)
+        assertEquals("A before switch", stored.getNoteById(a.id)?.body)
+        assertEquals(b, stored.getNoteById(b.id))
+        assertFalse(editor.hasPendingAutosave)
+    }
+
+    @Test
+    fun reselectingStaleSnapshotOfActiveNote_doesNotRollBackEditorOrStorage() = runTest {
+        val editor = editor()
+        editor.updateBodyInMemory("still editing")
+        editor.selectNoteAsync(a)
+        assertEquals("still editing", editor.uiState.value.body)
+        editor.flushPendingAutosave()
+        assertEquals("still editing", stored.getNoteById(a.id)?.body)
+        assertFalse(editor.hasPendingAutosave)
+    }
+
+    @Test
+    fun titleEditedDuringRestore_recoversDraftWithoutOverwritingImportedTextOrInk() = runTest {
+        verifyRestoreRace(editBeforeImport = true)
+        verifyRestoreRace(editBeforeImport = false)
+    }
+
+    private suspend fun TestScope.verifyRestoreRace(editBeforeImport: Boolean) {
+        val store = InMemoryNoteRepository(listOf(a, b))
+        val source = GatedRepository(store)
+        val editor = editor(source)
+        val ink = listOf(
+            InkStroke(
+                colorArgb = 0xFF112233L,
+                strokeWidth = 4f,
+                points = listOf(InkPoint(1f, 2f, 10L), InkPoint(9f, 7f, 20L))
+            )
+        )
+        val imported = a.copy(title = "Backup", body = "restored", inkStrokesJson = StrokeJsonCodec.encode(ink))
+        val restore = Gate()
+        source.nextRestore = restore
+        // A Drive download may leave a new edit pending before the import even begins.
+        if (editBeforeImport) editor.updateTitleInMemory("Late title")
+        val job = launch { editor.restoreBackupPayload(listOf(imported), emptyList()) }
+        restore.entered.await()
+        if (!editBeforeImport) editor.updateTitleInMemory("Late title")
+        restore.release.complete(Unit)
+        job.join()
+        editor.flushPendingAutosave()
+
+        val restored = requireNotNull(store.getNoteById(a.id))
+        assertEquals(imported.body, restored.body)
+        assertEquals(ink, StrokeJsonCodec.decode(restored.inkStrokesJson))
+        val recovered = store.getAllNotesSnapshot().single { it.id != a.id && it.id != b.id }
+        assertTrue(recovered.title.contains("Late title"))
+        assertEquals(a.body, recovered.body)
+        assertEquals(b, store.getNoteById(b.id))
+        assertTrue(editor.uiState.value.statusMessage.orEmpty().contains("Recovered", ignoreCase = true))
+    }
+
+    @Test
+    fun selectingDeletedNoteWhileReplacementLoads_leavesAValidEditableNote() = runTest {
+        verifyDeleteRace(selectDeleted = true)
+    }
+
+    @Test
+    fun selectingAnotherSurvivorWhileReplacementLoads_keepsTheExplicitSelection() = runTest {
+        verifyDeleteRace(selectDeleted = false)
+    }
+
+    private suspend fun TestScope.verifyDeleteRace(selectDeleted: Boolean) {
+        val editor = editor()
+        // B sorts first, so selecting C must override the default replacement.
+        val c = NoteEntity(id = 3L, title = "C", body = "other note", updatedAt = 1L)
+        stored.insertNote(c)
+        val snapshot = Gate()
+        repository.nextSnapshot = snapshot
+        val deletion = launch { editor.deleteNote(a) }
+        snapshot.entered.await()
+        assertNull(stored.getNoteById(a.id))
+        val selection = async { editor.selectNoteByIdAsync(if (selectDeleted) a.id else c.id) }
+        testScheduler.runCurrent()
+        snapshot.release.complete(Unit)
+        deletion.join()
+        val selected = selection.await()
+
+        val activeId = requireNotNull(editor.uiState.value.activeNoteId)
+        assertEquals(activeId, editor.activeNoteId.value)
+        if (selectDeleted) {
+            assertNull(selected)
+        } else {
+            assertEquals(c.id, selected?.id)
+            assertEquals(c.id, activeId)
+        }
+        val survivor = requireNotNull(stored.getNoteById(activeId))
+        assertEquals(survivor.body, editor.uiState.value.body)
+        editor.updateBodyInMemory("next edit")
+        editor.flushPendingAutosave()
+        assertEquals("next edit", stored.getNoteById(activeId)?.body)
+        assertFalse(editor.hasPendingAutosave)
+        assertNull(stored.getNoteById(a.id))
+    }
+}

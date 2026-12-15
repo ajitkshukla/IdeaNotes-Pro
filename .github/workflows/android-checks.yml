@@ -1,0 +1,43 @@
+name: Android verification
+on:
+  push:
+    branches: ['fix/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Install Android SDK packages
+        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'build-tools;34.0.0'
+      - name: Run all seven suites and compile the unsigned app
+        run: |
+          gradle --continue --console=plain --max-workers=2 -Dorg.gradle.jvmargs="-Xmx4g -Dfile.encoding=UTF-8" \
+            :core:model:test :core:designsystem:testDebugUnitTest \
+            :feature:ink:testDebugUnitTest :feature:canvas-objects:testDebugUnitTest \
+            :feature:ai:testDebugUnitTest :feature:extensions:testDebugUnitTest \
+            :app:testDebugUnitTest :app:assembleRelease
+      - name: Check test counts and outcomes
+        if: always()
+        run: python3 .github/scripts/check_results.py
+      - name: Inspect unsigned build metadata
+        run: |
+          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging app/build/outputs/apk/release/app-release-unsigned.apk > "$RUNNER_TEMP/badging"
+          grep -E '^(package:|sdkVersion:|targetSdkVersion:)' "$RUNNER_TEMP/badging"
+          grep -q "^package: name='com.ideanotes.pro' " "$RUNNER_TEMP/badging"
+          grep -qx "sdkVersion:'29'" "$RUNNER_TEMP/badging"
+          grep -qx "targetSdkVersion:'35'" "$RUNNER_TEMP/badging"
