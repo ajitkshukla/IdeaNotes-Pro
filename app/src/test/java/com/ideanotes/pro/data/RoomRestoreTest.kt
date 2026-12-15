@@ -41,6 +41,23 @@ class RoomRestoreTest {
     }
 
     @Test
+    fun roomRejectsRecognitionOnMovedOrAlreadyEditedTable() = withDatabase { dao ->
+        val repo = RoomNoteRepository(dao)
+        val original = CanvasTableData.create(2, 2)
+        val id = repo.addCanvasTable(note.id, original, 1.5f, 2f, 300f, 180f)
+        suspend fun table() = repo.getAttachmentsForNote(note.id).single { it.id == id }
+        val before = table()
+        repo.updateAttachmentGeometry(id, 20.5f, 2f, 300f, 180f)
+        val moved = table()
+        val recognized = original.withCellText(0, 0, "accepted")
+        assertEquals(false, repo.commitTableRecognition(before, recognized))
+        assertEquals(moved, table())
+        assertTrue(repo.commitTableRecognition(moved, recognized))
+        assertEquals(false, repo.commitTableRecognition(moved, original))
+        assertEquals(recognized, CanvasTableData.decode(table().uriOrUrl))
+    }
+
+    @Test
     fun concurrentExportsObserveMatchingNoteAndMemoVersions() = withDatabase { dao ->
         val repo = RoomNoteRepository(dao)
         suspend fun publish(version: Int) {
