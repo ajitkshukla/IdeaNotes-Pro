@@ -2718,11 +2718,18 @@ class IdeaNotesProUatSuiteTest {
         val scopedAttachmentCalls = Regex("""repository\.getAttachmentsForNote\(""").findAll(coordinatorSrc).count()
         assertTrue("NotesCoordinator must use repository.getAttachmentsForNote for note-scoped lookups (found $scopedAttachmentCalls)", scopedAttachmentCalls >= 5)
         val allAttachmentSnapshotCalls = Regex("""repository\.getAllAttachmentsSnapshot\(\)""").findAll(coordinatorSrc).count()
-        assertEquals("Only createBackupJson may call repository.getAllAttachmentsSnapshot()", 1, allAttachmentSnapshotCalls)
-        assertTrue(
-            "The sole getAllAttachmentsSnapshot() call must reside inside createBackupJson()",
-            Regex("""suspend fun createBackupJson\(\): String\s*\{[\s\S]*?repository\.getAllAttachmentsSnapshot\(\)[\s\S]*?BackupCodec\.encode\(""").containsMatchIn(coordinatorSrc)
-        )
+        assertEquals("Do not read attachments separately during export", 0, allAttachmentSnapshotCalls)
+        assertTrue("Room must read both tables in a transaction",
+            Regex("""@Transaction\s+suspend fun getBackupSnapshot\(""").containsMatchIn(noteDaoSrc))
+        assertTrue(noteRepoSrc.contains("dao.getBackupSnapshot()"))
+        assertEquals("Only backup may read all notes and attachments", 1,
+            Regex("""repository\.getBackupSnapshot\(\)""").findAll(coordinatorSrc).count())
+        val export = coordinatorSrc.substringAfter("suspend fun createBackupJson()").substringBefore("suspend fun restoreBackupPayload")
+        assertTrue("Export must use a single snapshot before encoding",
+            Regex("""repository\.getBackupSnapshot\(\)[\s\S]*?BackupCodec\.encode\(""").containsMatchIn(export))
+        val backupVm = File(appMain, "java/com/ideanotes/pro/ui/NotesViewModel.kt").readText()
+        assertTrue(backupVm.contains("repository.getBackupSnapshot()"))
+        assertFalse(backupVm.contains("repository.getAllAttachmentsSnapshot()"))
 
         // Runtime verification: in-memory edit deferral & explicit autosave flush
         val dummyRecognizer = object : HandwritingRecognitionService {

@@ -2,6 +2,8 @@ package com.ideanotes.pro.data
 
 import android.database.sqlite.SQLiteConstraintException
 import androidx.room.Room
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -36,6 +38,28 @@ class RoomRestoreTest {
         } finally {
             db.close()
         }
+    }
+
+    @Test
+    fun concurrentExportsObserveMatchingNoteAndMemoVersions() = withDatabase { dao ->
+        val repo = RoomNoteRepository(dao)
+        suspend fun publish(version: Int) {
+            repo.restoreSnapshot(
+                listOf(note.copy(title = "Version $version")),
+                listOf(memo.copy(label = "Version $version"))
+            )
+        }
+        publish(0)
+        coroutineScope {
+            launch { for (version in 1..20) publish(version) }
+            repeat(20) {
+                val snapshot = repo.getBackupSnapshot()
+                assertEquals(snapshot.notes.single().title, snapshot.attachments.single().label)
+            }
+        }
+        val final = repo.getBackupSnapshot()
+        assertEquals("Version 20", final.notes.single().title)
+        assertEquals("Version 20", final.attachments.single().label)
     }
 
     @Test
