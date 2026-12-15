@@ -518,11 +518,48 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
 
     fun appendToBody(text: String) { viewModelScope.launch { coordinator.appendToBody(text) } }
     fun updateCursorOffset(offset: Int) { lastCursorOffset = offset }
-    fun beginDictationSession() { coordinator.beginDictationAt(lastCursorOffset) }
-    fun updateDictationPartial(partial: String) { viewModelScope.launch { coordinator.updateDictationPartial(partial) } }
-    fun commitDictationSegment(segment: String) { viewModelScope.launch { coordinator.commitDictationSegment(segment) } }
-    fun commitFallbackDictation(segment: String) { viewModelScope.launch { coordinator.commitFallbackDictation(segment, lastCursorOffset) } }
-    fun endDictationSession() { viewModelScope.launch { coordinator.endDictationSession() } }
+    private var liveDictation: NotesCoordinator.DictationSession? = null
+    private var fallbackDictation: NotesCoordinator.DictationSession? = null
+
+    fun beginDictationSession() {
+        liveDictation = coordinator.beginDictationAt(lastCursorOffset)
+    }
+
+    private fun dispatchDictation(action: suspend (NotesCoordinator.DictationSession) -> Unit) {
+        val session = liveDictation ?: return
+        viewModelScope.launch { coordinator.tryEditorOperation("Could not save dictation. Retry saving this note.") { action(session) } }
+    }
+
+    fun updateDictationPartial(partial: String) {
+        dispatchDictation { coordinator.updateDictationPartial(partial, it) }
+    }
+
+    fun commitDictationSegment(segment: String) {
+        dispatchDictation { coordinator.commitDictationSegment(segment, it) }
+    }
+
+    fun endDictationSession() {
+        dispatchDictation { coordinator.endDictationSession(it) }
+        liveDictation = null
+    }
+
+    fun beginFallbackDictation() {
+        fallbackDictation = coordinator.beginDictationAt(lastCursorOffset)
+    }
+
+    fun commitFallbackDictation(segment: String) {
+        val session = fallbackDictation ?: return
+        fallbackDictation = null
+        viewModelScope.launch {
+            coordinator.tryEditorOperation("Could not save dictation. Retry saving this note.") {
+                if (coordinator.commitFallbackDictation(segment, session)) {
+                    showStatus("Dictation added to note.")
+                } else {
+                    showStatus("Note changed. Dictation was not inserted.")
+                }
+            }
+        }
+    }
     fun updatePaperTemplate(template: PaperTemplate) { viewModelScope.launch { coordinator.updatePaperTemplate(template) } }
     fun togglePagedMode() { viewModelScope.launch { coordinator.togglePagedMode() } }
     fun toggleSplitView() {

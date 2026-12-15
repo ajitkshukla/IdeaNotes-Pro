@@ -89,6 +89,13 @@ class NotesCoordinator(
     private val previewVersion = AtomicLong(0L)
     private val persistenceMutex = Mutex()
     private val dictationMutex = Mutex()
+    // Identity distinguishes a new session even after returning to the same note.
+    class DictationSession internal constructor(val noteId: Long)
+    private var liveSession: DictationSession? = null
+
+    private fun ownsEditor(session: DictationSession?): Boolean =
+        session != null && session === liveSession && session.noteId == _uiState.value.activeNoteId
+
     // An import must never overwrite a draft flushed while the file was being read.
     private val savedRevision = AtomicLong()
     internal val autosaveRevision: Long get() = savedRevision.get()
@@ -189,6 +196,7 @@ class NotesCoordinator(
         inkEngine.load(decodedStrokes)
         recoverySourceId = null
         pendingEdit.set(null)
+        liveSession = null
         dictationAnchorOffset = null
         dictationLiveSpanLength = 0
         _activeNoteId.value = note.id
@@ -272,6 +280,7 @@ class NotesCoordinator(
             _activeNoteId.value = null
             _uiState.value = _uiState.value.copy(activeNoteId = null)
             pendingEdit.set(null)
+            liveSession = null
             dictationAnchorOffset = null
             dictationLiveSpanLength = 0
             recoverySourceId = null
@@ -344,13 +353,16 @@ class NotesCoordinator(
         updateBody(current + separator + text.trim())
     }
 
-    fun beginDictationAt(cursorOffset: Int?) {
+    fun beginDictationAt(cursorOffset: Int?): DictationSession? {
+        liveSession = _uiState.value.activeNoteId?.let { DictationSession(it) }
         val len = _uiState.value.body.length
         dictationAnchorOffset = (cursorOffset ?: len).coerceIn(0, len)
         dictationLiveSpanLength = 0
+        return liveSession
     }
 
-    suspend fun updateDictationPartial(partial: String) = dictationMutex.withLock {
+    suspend fun updateDictationPartial(partial: String, session: DictationSession? = liveSession) = dictationMutex.withLock {
+        if (!ownsEditor(session)) return@withLock
         if (partial.isEmpty()) return@withLock
         val currentBody = _uiState.value.body
         val anchor = (dictationAnchorOffset ?: currentBody.length).coerceIn(0, currentBody.length)
@@ -365,7 +377,8 @@ class NotesCoordinator(
         pendingEdit.set(Any())
     }
 
-    suspend fun commitDictationSegment(segment: String) = dictationMutex.withLock {
+    suspend fun commitDictationSegment(segment: String, session: DictationSession? = liveSession) = dictationMutex.withLock {
+        if (!ownsEditor(session)) return@withLock
         if (segment.isEmpty()) return@withLock
         val currentBody = _uiState.value.body
         val anchor = (dictationAnchorOffset ?: currentBody.length).coerceIn(0, currentBody.length)
@@ -378,7 +391,18 @@ class NotesCoordinator(
     }
 
     suspend fun commitFallbackDictation(segment: String, cursorOffset: Int?) = dictationMutex.withLock {
-        if (segment.isEmpty()) return@withLock
+        insertFallback(segment, cursorOffset)
+    }
+
+    internal suspend fun commitFallbackDictation(segment: String, session: DictationSession): Boolean =
+        dictationMutex.withLock {
+            if (!ownsEditor(session)) return@withLock false
+            insertFallback(segment, null)
+            true
+        }
+
+    private suspend fun insertFallback(segment: String, cursorOffset: Int?) {
+        if (segment.isEmpty()) return
         val currentBody = _uiState.value.body
         val anchor = (dictationAnchorOffset ?: cursorOffset ?: currentBody.length).coerceIn(0, currentBody.length)
         val spanEnd = (anchor + dictationLiveSpanLength).coerceIn(anchor, currentBody.length)
@@ -389,12 +413,13 @@ class NotesCoordinator(
         updateBody(newBody)
     }
 
-    suspend fun endDictationSession() = dictationMutex.withLock {
-        if (dictationLiveSpanLength > 0) {
-            updateBody(_uiState.value.body)
-        }
+    suspend fun endDictationSession(session: DictationSession? = liveSession) = dictationMutex.withLock {
+        if (!ownsEditor(session)) return@withLock
+        val needsFlush = dictationLiveSpanLength > 0
+        // Clear before suspending so an older save cannot reset a new session.
         dictationAnchorOffset = null
         dictationLiveSpanLength = 0
+        if (needsFlush) flushPendingAutosave()
     }
 
     private fun prepareDictationInsertion(

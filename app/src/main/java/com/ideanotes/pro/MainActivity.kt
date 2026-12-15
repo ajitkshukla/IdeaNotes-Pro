@@ -132,7 +132,6 @@ class MainActivity : ComponentActivity() {
             val formatted = VoiceDictationHelper.formatSpokenText(spoken)
             if (formatted.isNotEmpty()) {
                 viewModel.commitFallbackDictation(formatted)
-                viewModel.showStatus("Dictation added to note.")
             }
         }
     }
@@ -1321,6 +1320,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun launchFallbackDictation() {
+        viewModel.beginFallbackDictation()
         runCatching {
             dictationLauncher.launch(VoiceDictationHelper.buildDictationIntent(callingPackage = packageName))
         }.onFailure {
