@@ -52,6 +52,19 @@ The unsigned APK is version 3.2.3 (56), SHA-256 `2ab5b261f2616a68c3eafc5526fccc1
 
 See [STABILIZATION.md](STABILIZATION.md) for the original acceptance scenarios. Open cases have no fix commit or passing regression claimed here.
 
-## Release hold
+## Original unsigned candidate at 8c220ad
 
 Retain com.ideanotes.pro, Room v4 and existing migrations. No uninstall, data reset, replacement key or signing workflow change. The workflow expects a single SHA-256 certificate fingerprint of `cfc6282d5801e9356a2911cf14413efa95af4f0a1431e1f86eb2467d4c1323ce`. This candidate uses the unsigned verification path. A release needs a version check, independent UAT, tablet testing, a verified signer and an in-place update test with representative existing data.
+
+## Release 3.2.4 (57)
+
+| Item | Severity | Evidence | Outcome |
+| --- | --- | --- | --- |
+| REL-02 | Release gate | 02def77 updates the version, UAT 40 and manifest checks. [Release verification](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49651788388) | 965 passed on attempt 3 after two dependency resolution failures. |
+| CI-04 | High | [Three signing workflow attempts](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49654264072) failed in MavenArtifactFetcher for all three RoomRestoreTest cases. Signing was skipped each time. | d3a05ab routes Robolectric runtime downloads through Google's Maven Central mirror. Independent review found no blockers. QA passed 115 tests. [Verification](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49657481588) passed all 965 tests with no skips. |
+
+The independent reviewer cleared d3a05ab for signing after QA and CI passed. [Protected workflow 49658581454](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49658581454) repeated all 965 tests successfully. Both unsigned builds had identical SHA-256 digests. The signing job verified APK v3, alignment and one signer matching 3.2.3 and the certificate pin above. The package is com.ideanotes.pro 3.2.4 (57), minimum SDK 29 and target SDK 35.
+
+[Signed APK archive](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49658581454/artifacts/16936751749) contains IdeaNotesPro-v3.2.4.apk and SHA256SUMS. The APK SHA-256 is `9ee66d6f40528d6fb1a43f2e64ae6cf47afae3262a08124d2c117118dfc7c92d`.
+
+An in-place upgrade and hardware UAT on the Lenovo tablet remain untested. No merge to main.
