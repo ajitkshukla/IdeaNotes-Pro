@@ -299,27 +299,42 @@ fun PdfDocumentAnnotatorPane(
     var scrubPageFloat by remember(fileKey) { mutableFloatStateOf(0f) }
 
     var loadFailed by remember(fileKey) { mutableStateOf(false) }
+    var editorReady by remember(fileKey) { mutableStateOf(false) }
+    var editorBusy by remember(fileKey) { mutableStateOf(false) }
     DisposableEffect(fileKey) {
+        val editor = try {
+            PdfAnnotationStore.tryOpenEditor(pdfFile)
+        } catch (_: Exception) {
+            loadFailed = true
+            null
+        }
+        editorReady = editor != null
+        editorBusy = editor == null && !loadFailed
         onDispose {
-            if (annotationsLoaded) {
-                annotationEngine.lastOpenedPage = currentPage
-                val finalSnapshot = annotationEngine.snapshot()
-                PdfAnnotationStore.enqueue {
-                    PdfAnnotationStore.saveAtomic(pdfFile, finalSnapshot)
-                }.invokeOnCompletion { failure ->
-                    if (failure != null) {
-                        android.os.Handler(context.mainLooper).post {
-                            onShowStatus("Could not save PDF annotations for $displayName")
+            try {
+                if (editor != null && annotationsLoaded) {
+                    annotationEngine.lastOpenedPage = currentPage
+                    val finalSnapshot = annotationEngine.snapshot()
+                    PdfAnnotationStore.enqueue {
+                        PdfAnnotationStore.saveAtomic(pdfFile, finalSnapshot)
+                    }.invokeOnCompletion { failure ->
+                        if (failure != null) {
+                            android.os.Handler(context.mainLooper).post {
+                                onShowStatus("Could not save PDF annotations for $displayName")
+                            }
                         }
                     }
                 }
+            } finally {
+                // A new editor's queued load must follow the final save above.
+                editor?.close()
+                engine.close()
             }
-            engine.close()
         }
     }
 
     // Load sidecar annotations on IO and jump to lastOpenedPage
-    LaunchedEffect(fileKey) {
+    if (editorReady) LaunchedEffect(fileKey) {
         val loaded = try {
             PdfAnnotationStore.enqueue { PdfAnnotationStore.load(pdfFile) }.await()
         } catch (cancelled: CancellationException) {
@@ -343,7 +358,9 @@ fun PdfDocumentAnnotatorPane(
 
     if (!annotationsLoaded) {
         Column(modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            if (loadFailed) {
+            if (editorBusy) {
+                Text("This PDF is already open. Close the other editor before reopening it here.")
+            } else if (loadFailed) {
                 Text("Could not read PDF annotations. The original file is unchanged.")
             } else {
                 CircularProgressIndicator()

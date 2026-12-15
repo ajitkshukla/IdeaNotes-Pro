@@ -15,6 +15,23 @@ import kotlinx.coroutines.async
 
 object PdfAnnotationStore {
 
+    // FIFO writes alone cannot protect against a second editor saving an older snapshot.
+    private val editors = mutableMapOf<String, Any>()
+
+    internal fun tryOpenEditor(pdfFile: File): java.io.Closeable? {
+        val path = pdfFile.canonicalPath
+        val owner = Any()
+        synchronized(editors) {
+            if (path in editors) return null
+            editors[path] = owner
+        }
+        return java.io.Closeable {
+            synchronized(editors) {
+                if (editors[path] === owner) editors.remove(path)
+            }
+        }
+    }
+
     fun sidecarFileForPdf(pdfFile: File): File =
         File(pdfFile.parentFile, "${pdfFile.name}.annotations.json")
 
