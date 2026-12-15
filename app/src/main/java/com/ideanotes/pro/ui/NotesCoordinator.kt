@@ -93,7 +93,7 @@ class NotesCoordinator(
     class DictationSession internal constructor(val noteId: Long)
     private var liveSession: DictationSession? = null
 
-    private fun ownsEditor(session: DictationSession?): Boolean =
+    internal fun ownsEditor(session: DictationSession?): Boolean =
         session != null && session === liveSession && session.noteId == _uiState.value.activeNoteId
 
     // An import must never overwrite a draft flushed while the file was being read.
@@ -2143,3 +2143,28 @@ class NotesCoordinator(
 }
 
 private const val TABLE_CONFLICT = "Table changed during recognition. Ink for that table was kept."
+
+// Capture on the user's tap, before permission prompts or a delayed mic handoff.
+// stop() ends live delivery before the controller requests automatic fallback.
+internal class DictationRequest(private val editor: NotesCoordinator) {
+    private var origin: NotesCoordinator.DictationSession? = null
+    var live: NotesCoordinator.DictationSession? = null
+        private set
+
+    fun begin(cursor: Int?) {
+        origin = editor.beginDictationAt(cursor)
+        live = origin
+    }
+
+    fun stopLive() { live = null }
+
+    fun isCurrent() = editor.ownsEditor(origin)
+
+    fun takeFallback(): NotesCoordinator.DictationSession? {
+        if (!isCurrent()) return null
+        val session = origin
+        origin = null
+        stopLive()
+        return session
+    }
+}

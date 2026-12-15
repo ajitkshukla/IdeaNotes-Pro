@@ -4,6 +4,7 @@ import com.ideanotes.pro.ai.AiAssistantService
 import com.ideanotes.pro.data.InMemoryNoteRepository
 import com.ideanotes.pro.ink.HandwritingRecognitionService
 import com.ideanotes.pro.ink.InkStroke
+import com.ideanotes.pro.ui.DictationRequest
 import com.ideanotes.pro.ui.NotesCoordinator
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -181,5 +182,28 @@ class LiveDictationSessionTest {
         assertEquals(false, editor.commitFallbackDictation("wrong", previous))
         assertEquals(true, editor.commitFallbackDictation("dear", active))
         assertEquals("Hello dear world", repository.getNoteById(note.id)!!.body)
+    }
+
+    @Test
+    fun automaticFallbackAfterStopCannotRebindTheOriginalRequestToAnotherNote() = runTest {
+        val repository = InMemoryNoteRepository()
+        val editor = createCoordinator(repository)
+        val b = editor.createNewNote(initialTitle = "B", initialBody = "Keep this")
+        editor.createNewNote(initialTitle = "A", initialBody = "Original")
+        val request = DictationRequest(editor)
+        request.begin(0)
+        editor.selectNoteByIdAsync(b.id)
+        editor.endDictationSession(request.live)
+        request.stopLive()
+        assertEquals(null, request.takeFallback())
+        assertEquals("Keep this", repository.getNoteById(b.id)!!.body)
+
+        request.begin(4)
+        editor.endDictationSession(request.live)
+        request.stopLive()
+        val fresh = requireNotNull(request.takeFallback())
+        assertEquals(null, request.takeFallback())
+        assertEquals(true, editor.commitFallbackDictation("only", fresh))
+        assertEquals("Keep only this", repository.getNoteById(b.id)!!.body)
     }
 }
