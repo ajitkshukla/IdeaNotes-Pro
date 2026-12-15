@@ -1,3 +1,35 @@
+# IdeaNotes Pro | Integrity review 03
+
+[Candidate branch](https://github.com/ajitkshukla/IdeaNotes-Pro/tree/fix/integrity-03) based on cd8c97b. This tracker is maintained separately to preserve the exact tested commit. Earlier results follow below.
+
+## Automated verification passed
+
+[Commit 8cf732f](https://github.com/ajitkshukla/IdeaNotes-Pro/commit/8cf732f1f872ad0771a02c0132e7c2be94c1ebf2) passed independent code review, independent QA checks and [GitHub Actions 49676949146](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49676949146). Each row below passed its automated regression checks. All seven suites ran 1,003 tests including 24 new cases, with zero failures, errors or skips. The app suite ran 784 tests. The [intermediate run](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49676748983) passed 1,002 tests before the additional Polish regression and delayed-focus changes.
+
+The unsigned build passed package checks for com.ideanotes.pro 3.2.4 (57). Its SHA-256 is `459444cebf9718698ae731b185b526c65ff02e91b7ea6a554e43809a6810f213`. Signing was skipped by branch policy. No merge to main or release approval.
+
+| ID | Severity | Evidence on cd8c97b and regression coverage | Commits |
+| --- | --- | --- | --- |
+| INK-02 | High | NotesCoordinator deleted all submitted ink after Markdown insertion and all table cells after partial OCR. Reopen after Canvas, Markdown and Polish with outside ink and blank or failed cells. Reject missing and replaced cells in AI output. | 3c6afc5, 2b99a3d, a76e25b |
+| AUDIO-01 | High | MainActivity used independent delayed starts. Exercise opposing requests, stale permission and delay tokens, changed notes and backgrounding. Keep 300 ms handoff in both directions. | 85a6615 |
+| INK-03 | High | StylusInterceptFrameLayout could retain an active pinch on pen takeover. Exercise moving pinch, palm lift, palm first, and no fling using synthetic MotionEvents. | 1134021 |
+| PDF-03 | High | PdfDocumentAnnotatorScreen treated a second pointer as pinch during pen input. Test pen and eraser priority in both palm orders. Full pointer sequences need device UAT. | 5d7318a |
+| AI-02 | Medium | MainActivity kept watching on subsequent resumes after no copy. Check a single browser return, original cutoff during delayed focus, stale requests, sensitive clips, timestamps and cancellation. | 624827e, 26aa7f1 |
+| BACKUP-03 | Medium | DriveBackupManager read unbounded documents. Exercise exact UTF-8 boundary, one extra byte, unknown length, cancellation, malformed UTF-8 and redacted provider failures. | 36e18c2 |
+| VOICE-02 | Medium | Blank recognition success could restart indefinitely. Drive the listener through empty results, partial retention, bounded fallback and late callbacks. | 85a6615 |
+| PDF-02 | Medium | PdfPageRendererEngine missed reuse of capped portrait pages and could skip eviction of the newest page. Repeat wide requests and jump across 500 pages at both cache limits. | 5d7318a |
+| PDF-04 | Medium | Renderer close waited synchronously on the render mutex. Hold the mutex and check cleanup runs after unlock on a different thread. | 5d7318a |
+| UPGRADE-01 | High | Prior Room tests opened fresh databases. Independent QA created file-backed v1, v2 and v3 fixtures, migrated each with production migrations and reopened v4. Inspect Unicode text, ink, IDs, ownership, geometry, organization, integrity and foreign keys. | c14ce55 |
+
+## Verification and release gates
+
+- Review caught a syntax error before CI and blocked the original Polish logic because a header-only AI response could consume ink for an omitted row. The revised guard accepts only formatting changes. Independent QA checked 50 mapped source patterns and the Web AI assertions.
+- Device acceptance remains open. This cloud workspace has no connected tablet. Prior Room schemas were reconstructed from the entities and migrations because historical exports were unavailable. Synthetic data cannot prove an installed APK upgrades successfully.
+- Keep the original app installed. Before release, verify the pinned certificate, an increased version code, and an in-place update on a test tablet with representative data. Compare pre/post notes, ink, memo playback, PDF annotations and restored backups. Exercise both microphone directions across permission and background changes, stylus with a resting palm, browser return with and without a copy, and exit during a PDF render.
+- Clipboard timestamps establish timing only. An unrelated non-sensitive copy made while the browser is open can still qualify for preview. No automatic insertion occurs. A missing timestamp or activity recreation discards the pending clipboard check.
+- Backup transfers currently cap input and output at 16 MiB. Larger legacy files are left untouched but cannot be restored through this build. Parsing and export still materialize JSON. A provider write failure after opening an existing destination can damage that destination. Use a new destination and keep the previous backup.
+- Microphone coordination covers one activity. Separate windows, physical microphone release and recording persistence during process termination remain unverified.
+
 # IdeaNotes Pro | Integrity review 02
 
 Work starts at [fix/save-01 · d3a05ab](https://github.com/ajitkshukla/IdeaNotes-Pro/commit/d3a05ab). [Baseline verification and signing](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49658581454) passed 965 tests across seven modules. Counts include source checks and JVM simulations. See [the candidate](https://github.com/ajitkshukla/IdeaNotes-Pro/tree/fix/integrity-02) for code. This ledger lives separately so recording results cannot change the tested commit.
@@ -15,16 +47,7 @@ Independent code review and QA cleared [cd8c97b](https://github.com/ajitkshukla/
 | INK-04 | High | NotesCoordinator.kt 1254–1305 and 1490–1538 commit stale table data after OCR or AI and consume ink even if the table disappeared. Verify compare-and-set against content, geometry and owner. | 3d37e5e includes gated OCR and polish tests. Independent Room test 72a75b3 |
 | VOICE-01 | High | NotesCoordinator.kt 353–389 accepts late callbacks against the active body. Verify switching, returning, fallback, delayed stop and restarting at another caret. Review caught automatic fallback after a switch in MainActivity.kt 203–204. | 6ea3808, fe4412b, a86e6b5 and cd8c97b. Independent queued-write test 72a75b3 |
 
-## Open findings and coverage gaps
-
-| ID | Severity | Evidence and next check | Fix and test result |
-| --- | --- | --- | --- |
-| AI-02 | Medium | MainActivity.kt 323–340 can keep awaitingWebAiReturn set after a no-copy return. Resume again after copying unrelated text and check that no reply appears. | d3a05ab inspection only. Open |
-| BACKUP-03 | Medium | DriveBackupManager.kt 65–71 reads a whole selected document into memory. Test oversized input, cancellation and unchanged database. | d3a05ab inspection only. Open |
-| INK-02 | High | Exercise initial table conversion with outside handwriting and a failed cell. INK-04 covers existing interactive tables only. | Baseline test plan. Unverified |
-| AUDIO-01 | High | Switch notes during permission and delayed microphone handoff, then background. Check the original target and single mic ownership. | Baseline test plan. Unverified |
-
-[Earlier stabilization scenarios](STABILIZATION.md) remain the reference for INK-03, VOICE-02 and PDF-02 through PDF-04. They require triage. Earlier changes already in d3a05ab include SAVE-01 f9a7475, SAVE-02/03 73969d4 and 7dc335f, BACKUP-01 09eedc1, PDF-01 d9449b0, INK-01 4bb5df5 and AI-01 e9de762. A green baseline cannot establish exhaustive coverage.
+[Earlier stabilization scenarios](STABILIZATION.md) remain the reference for INK-03, VOICE-02 and PDF-02 through PDF-04. See review 03 above for their disposition. Earlier changes already in d3a05ab include SAVE-01 f9a7475, SAVE-02/03 73969d4 and 7dc335f, BACKUP-01 09eedc1, PDF-01 d9449b0, INK-01 4bb5df5 and AI-01 e9de762. A green baseline cannot establish exhaustive coverage.
 
 ## Verification record
 
