@@ -13,6 +13,7 @@ import com.ideanotes.pro.ink.StrokeJsonCodec
 import com.ideanotes.pro.ui.NotesCoordinator
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
@@ -108,6 +109,29 @@ class SaveCancellationRegressionTest {
         },
         computeDispatcher = StandardTestDispatcher(testScheduler)
     ).apply { selectNote(a) }
+
+    @Test
+    fun queuedFinalAndStopCannotOverwriteNewSessionAtDifferentCaret() = runTest {
+        val editor = editor()
+        val old = requireNotNull(editor.beginDictationAt(a.body.length))
+        val write = Gate()
+        repository.nextWrite = write
+        val saving = launch { editor.commitDictationSegment("first", old) }
+        write.entered.await()
+        val late = launch(start = CoroutineStart.UNDISPATCHED) {
+            editor.commitDictationSegment("obsolete", old)
+        }
+        val stop = launch(start = CoroutineStart.UNDISPATCHED) { editor.endDictationSession(old) }
+        val fresh = requireNotNull(editor.beginDictationAt(0))
+        write.release.complete(Unit)
+        saving.join()
+        late.join()
+        stop.join()
+        editor.updateDictationPartial("new", fresh)
+        editor.endDictationSession(fresh)
+        assertEquals("New original first", stored.getNoteById(a.id)?.body)
+        assertEquals(b, stored.getNoteById(b.id))
+    }
 
     @Test
     fun backupIncludesPendingEditsBeforeDebounce() = runTest {
