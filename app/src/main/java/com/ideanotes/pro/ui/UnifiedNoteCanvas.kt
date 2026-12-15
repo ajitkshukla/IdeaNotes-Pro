@@ -1,0 +1,4756 @@
+package com.ideanotes.pro.ui
+
+import android.os.Build
+import android.view.MotionEvent
+import android.view.ViewGroup
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.draganddrop.dragAndDropTarget
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.handwriting.handwritingDetector
+import androidx.compose.foundation.text.handwriting.handwritingHandler
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.FormatIndentDecrease
+import androidx.compose.material.icons.automirrored.filled.FormatIndentIncrease
+import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
+import androidx.compose.material.icons.automirrored.filled.Redo
+import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.Brush
+import androidx.compose.material.icons.filled.Calculate
+import androidx.compose.material.icons.filled.Category
+import androidx.compose.material.icons.filled.CheckBox
+import androidx.compose.material.icons.filled.CleaningServices
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.DragIndicator
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FormatListNumbered
+import androidx.compose.material.icons.filled.Gesture
+import androidx.compose.material.icons.filled.GridOn
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.OpenWith
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.filled.TextFields
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCompositionContext
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draganddrop.DragAndDropEvent
+import androidx.compose.ui.draganddrop.DragAndDropTarget
+import androidx.compose.ui.draganddrop.toAndroidDragEvent
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.ideanotes.pro.data.AttachmentEntity
+import com.ideanotes.pro.data.AttachmentType
+import com.ideanotes.pro.data.CanvasTableData
+import com.ideanotes.pro.data.CanvasTableGeometry
+import com.ideanotes.pro.data.PageTransferHelper
+import com.ideanotes.pro.data.PaperTemplate
+import com.ideanotes.pro.ink.AdaptiveInkColorPolicy
+import com.ideanotes.pro.ink.CommittedInkBitmapCache
+import com.ideanotes.pro.ink.InkBounds
+import com.ideanotes.pro.ink.InkPoint
+import com.ideanotes.pro.ink.InkStroke
+import com.ideanotes.pro.ink.LassoSelectionHelper
+import com.ideanotes.pro.ink.PaperViewportCuller
+import com.ideanotes.pro.ink.PenGesture
+import com.ideanotes.pro.ink.PenGestureDetector
+import com.ideanotes.pro.ink.ShapeKind
+import com.ideanotes.pro.ink.ShapeStrokeGenerator
+import com.ideanotes.pro.ink.StylusDoubleTapDetector
+import com.ideanotes.pro.ink.TapEvaluationOutcome
+import com.ideanotes.pro.ink.VariablePressureNib
+import com.ideanotes.pro.media.CropRect
+import com.ideanotes.pro.media.ImageTransformHelper
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.roundToInt
+
+enum class InkToolMode {
+    PEN, DRAW, MATH, HIGHLIGHTER, MOVE, LASSO, ERASER, SHAPE
+}
+
+private val PAGE_HEIGHT_DP = 860.dp
+private val PAGE_GAP_DP = 24.dp
+private val PAGE_STRIDE_DP = 884.dp
+
+private const val HIGHLIGHTER_YELLOW = 0xFFFFD54FL
+private const val PEN_DEFAULT_WIDTH = 5f
+private const val PEN_MIN_WIDTH = 2f
+private const val PEN_MAX_WIDTH = 36f
+private const val HIGHLIGHTER_DEFAULT_WIDTH = 24f
+private const val HIGHLIGHTER_MIN_WIDTH = 12f
+private const val HIGHLIGHTER_MAX_WIDTH = 48f
+private const val ERASER_RADIUS_PX = 28f
+private const val FIRST_TAP_NEAR_INK_PADDING_PX = 36f
+
+private val TEXT_PAD_START = 20.dp
+private val TEXT_PAD_END = 20.dp
+private val TEXT_PAD_TOP = 16.dp
+
+private val inkPalette = listOf(
+    0xFF1A1C1EL,
+    0xFFF1F3F5L,
+    0xFF1565C0L,
+    0xFFC62828L,
+    0xFF2E7D32L,
+    HIGHLIGHTER_YELLOW
+)
+
+/**
+ * Unified infinite-scroll single-page note surface powered by native Android
+ * StylusInterceptFrameLayout so:
+ * - Stylus events (Lenovo Tab Pen Plus) are intercepted BEFORE BasicTextField or Gboard's
+ *   Android 14–16 system stylus-to-text IME can ever hijack or cancel them.
+ * - Finger touches in default "Stylus Ink / Touch Type" mode flow 100% natively into
+ *   BasicTextField (keyboard, cursor, selection) and verticalScroll (infinite scroll).
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun UnifiedNoteCanvas(
+    bodyText: String,
+    onBodyChange: (String) -> Unit,
+    paperTemplate: PaperTemplate = PaperTemplate.RULED,
+    attachments: List<AttachmentEntity> = emptyList(),
+    playingAudioUri: String? = null,
+    onToggleAudio: (String) -> Unit = {},
+    onUpdateAttachment: (AttachmentEntity) -> Unit = {},
+    onCropAttachment: (AttachmentEntity, CropRect) -> Unit = { _, _ -> },
+    onDeleteAttachment: (AttachmentEntity) -> Unit = {},
+    onAddTextBox: () -> Unit = {},
+    onAddTable: () -> Unit = {},
+    onUpdateTableData: (AttachmentEntity, CanvasTableData) -> Unit = { _, _ -> },
+    onScribbleClearTableCell: (centerX: Float, centerY: Float, density: Float) -> Boolean = { _, _, _ -> false },
+    onDetachSelectedTextToBox: (text: String, posX: Float?, posY: Float?) -> Unit = { _, _, _ -> },
+    onMergeTextBoxToNote: (AttachmentEntity) -> Unit = {},
+    onPointerPositionChanged: (x: Float, y: Float) -> Unit = { _, _ -> },
+    onCursorOffsetChanged: (Int) -> Unit = {},
+    strokes: List<InkStroke>,
+    stylusOnlyPalmRejection: Boolean,
+    livePreview: String,
+    mathSolutionPreview: String = "",
+    isPreviewLoading: Boolean,
+    isConverting: Boolean,
+    canUndo: Boolean,
+    canRedo: Boolean,
+    onTogglePalmRejection: () -> Unit,
+    onStrokeCompleted: (InkStroke) -> Unit,
+    onEraseAt: (x: Float, y: Float, radius: Float) -> Unit,
+    onBeginEraseTransaction: () -> Unit = {},
+    onEraseAtInTransaction: (Float, Float, Float) -> Unit = { x, y, r -> onEraseAt(x, y, r) },
+    onEndEraseTransaction: () -> Unit = {},
+    onEraseInBounds: (InkBounds) -> Unit,
+    onFindStrokeGroup: (x: Float, y: Float) -> Set<Int>,
+    onMoveStrokes: (indices: Set<Int>, dx: Float, dy: Float) -> Unit,
+    onUndo: () -> Unit,
+    onRedo: () -> Unit,
+    onClear: () -> Unit,
+    onDoubleTapConvert: (insertAtOffset: Int?, isMathMode: Boolean, targetStrokeIndices: Set<Int>?) -> Unit,
+    onAutoConvertHandwriting: (insertAtOffset: Int?) -> Unit = { offset -> onDoubleTapConvert(offset, false, null) },
+    onFindOcrClusterAt: (Float, Float) -> Set<Int> = { _, _ -> emptySet() },
+    onKeepHandwritingAsInk: () -> Unit = {},
+    onShowStatus: (String) -> Unit,
+    isPaged: Boolean = false,
+    activeNoteId: Long? = null,
+    onDeleteSelectedStrokes: (Set<Int>) -> Unit = {},
+    onRecolorSelectedStrokes: (Set<Int>, Long) -> Unit = { _, _ -> },
+    onDuplicateSelectedStrokes: (Set<Int>, (Set<Int>) -> Unit) -> Unit = { _, _ -> },
+    onConvertSelectedStrokes: (Set<Int>) -> Unit = {},
+    eInkMode: Boolean = false,
+    eInkTone: EInkTone = EInkTone.PAPER,
+    detectedTableLabel: String? = null,
+    onConvertTableToCanvas: () -> Unit = {},
+    onConvertTableToMarkdown: () -> Unit = {},
+    isPolishingHandwriting: Boolean = false,
+    canPolishWithAi: Boolean = false,
+    onPolishHandwritingWithAi: (density: Float) -> Unit = {},
+    minimalistMode: Boolean = true,
+    darkMode: Boolean = false,
+    hardwareToggleEraserTrigger: Int = 0,
+    hardwarePageTurnTrigger: Int = 0,
+    hardwarePageTurnDirection: Int = 0,
+    onDropText: (String) -> Unit = {},
+    onDropImageUri: (String) -> Unit = {},
+    onDropPdfUri: (String) -> Unit = {},
+    osHandwritingMode: Boolean = true,
+    onToggleOsHandwritingMode: () -> Unit = {},
+    osHandwritingAvailable: Boolean = true,
+    onOpenStylusSettings: () -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    val parentComposition = rememberCompositionContext()
+    val textPadStartPx = with(density) { TEXT_PAD_START.toPx() }
+    val textPadTopPx = with(density) { TEXT_PAD_TOP.toPx() }
+    var inlineAttachmentsBlockHeightPx by remember(activeNoteId) { mutableFloatStateOf(0f) }
+    val textOriginYPx = textPadTopPx + inlineAttachmentsBlockHeightPx
+    val latestTextOriginYPx by rememberUpdatedState(textOriginYPx)
+
+    // TextFieldValue synced cleanly with bodyText; tracks lastEmittedBody so fast typing never flickers
+    var textFieldValue by remember { mutableStateOf(TextFieldValue(bodyText, TextRange(bodyText.length))) }
+    var lastEmittedBody by remember { mutableStateOf(bodyText) }
+    var textLayoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
+    var textContentHeightPx by remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(bodyText) {
+        if (bodyText != lastEmittedBody && bodyText != textFieldValue.text) {
+            val oldText = textFieldValue.text
+            val minLen = minOf(oldText.length, bodyText.length)
+            var prefix = 0
+            while (prefix < minLen && oldText[prefix] == bodyText[prefix]) {
+                prefix++
+            }
+            var suffix = 0
+            val maxSuffix = minLen - prefix
+            while (suffix < maxSuffix &&
+                oldText[oldText.length - 1 - suffix] == bodyText[bodyText.length - 1 - suffix]
+            ) {
+                suffix++
+            }
+            val safeCursor = (bodyText.length - suffix).coerceIn(0, bodyText.length)
+            textFieldValue = TextFieldValue(bodyText, TextRange(safeCursor))
+            lastEmittedBody = bodyText
+        }
+    }
+
+    fun applyTextEdit(result: TextEditResult, statusMsg: String? = null) {
+        val safeCursor = result.cursor.coerceIn(0, result.text.length)
+        textFieldValue = TextFieldValue(result.text, TextRange(safeCursor))
+        lastEmittedBody = result.text
+        onBodyChange(result.text)
+        if (statusMsg != null) onShowStatus(statusMsg)
+    }
+
+    // Ink & tool state
+    var toolMode by remember { mutableStateOf(InkToolMode.PEN) }
+    var selectedShape by remember { mutableStateOf(ShapeKind.RECTANGLE) }
+    var selectedColor by remember { mutableLongStateOf(inkPalette.first()) }
+    var lastPenColor by remember { mutableLongStateOf(inkPalette.first()) }
+    var lastHighlighterColor by remember { mutableLongStateOf(CanvasZoomHelper.HIGHLIGHTER_PALETTE.first()) }
+    var penWidth by remember { mutableFloatStateOf(PEN_DEFAULT_WIDTH) }
+    var highlighterWidth by remember { mutableFloatStateOf(HIGHLIGHTER_DEFAULT_WIDTH) }
+    var penShortcutsEnabled by remember { mutableStateOf(true) }
+    var showShortcutsDialog by remember { mutableStateOf(false) }
+    var showExpandedTools by remember { mutableStateOf(false) }
+    var showMinimalColorStrip by remember { mutableStateOf(false) }
+
+    val activeWidth = if (toolMode == InkToolMode.HIGHLIGHTER) highlighterWidth else penWidth
+    val isDarkCanvas = AdaptiveInkColorPolicy.resolveIsDarkPaper(
+        isDarkPaperTemplate = paperTemplate == PaperTemplate.DARK,
+        darkMode = darkMode,
+        eInkMode = eInkMode
+    )
+    val effectiveDarkCanvas = isDarkCanvas
+
+    LaunchedEffect(effectiveDarkCanvas) {
+        if (effectiveDarkCanvas) {
+            if (selectedColor == 0xFF1A1C1EL) selectedColor = 0xFFF1F3F5L
+            if (lastPenColor == 0xFF1A1C1EL) lastPenColor = 0xFFF1F3F5L
+        } else {
+            if (selectedColor == 0xFFF1F3F5L) selectedColor = 0xFF1A1C1EL
+            if (lastPenColor == 0xFFF1F3F5L) lastPenColor = 0xFF1A1C1EL
+        }
+    }
+
+    LaunchedEffect(hardwareToggleEraserTrigger) {
+        if (hardwareToggleEraserTrigger > 0) {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            if (toolMode == InkToolMode.ERASER) {
+                toolMode = InkToolMode.PEN
+                selectedColor = lastPenColor
+            } else {
+                toolMode = InkToolMode.ERASER
+            }
+            onShowStatus(if (toolMode == InkToolMode.ERASER) "Stylus button: Eraser" else "Stylus button: Pen")
+        }
+    }
+
+    // Offscreen committed-stroke bitmap cache & zero-allocation pooled paths
+    val committedInkCache = remember { CommittedInkBitmapCache() }
+    var flingJob by remember { mutableStateOf<Job?>(null) }
+    var autoConvertJob by remember { mutableStateOf<Job?>(null) }
+    LaunchedEffect(activeNoteId, osHandwritingMode, toolMode) {
+        autoConvertJob?.cancel()
+        autoConvertJob = null
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            autoConvertJob?.cancel()
+            flingJob?.cancel()
+            committedInkCache.recycle()
+        }
+    }
+    val reusableStrokePath = remember { Path() }
+    val reusableLassoPath = remember { Path() }
+
+    // Active drawing / shape / drag state (observed directly by the Compose ink Canvas)
+    val activePoints = remember { mutableStateListOf<InkPoint>() }
+    var predictedPoint by remember { mutableStateOf<InkPoint?>(null) }
+    var shapeStart by remember { mutableStateOf<Offset?>(null) }
+    var shapeCurrent by remember { mutableStateOf<Offset?>(null) }
+    var eraserReticle by remember { mutableStateOf<Offset?>(null) }
+    var draggingIndices by remember { mutableStateOf<Set<Int>>(emptySet()) }
+    var dragDelta by remember { mutableStateOf(Offset.Zero) }
+    var dragStartDocPos by remember { mutableStateOf(Offset.Zero) }
+    var strokeDownDocPos by remember { mutableStateOf(Offset.Zero) }
+    var strokeDownTimeMs by remember { mutableLongStateOf(0L) }
+    var strokeMaxTravelPx by remember { mutableFloatStateOf(0f) }
+    var activeGestureIsErasing by remember { mutableStateOf(false) }
+
+    // Freeform Lasso selection state
+    val lassoPathPoints = remember { mutableStateListOf<InkPoint>() }
+    var lassoSelectedIndices by remember { mutableStateOf<Set<Int>>(emptySet()) }
+    var lassoDragging by remember { mutableStateOf(false) }
+    var lassoDragStart by remember { mutableStateOf(Offset.Zero) }
+    var lassoDragDelta by remember { mutableStateOf(Offset.Zero) }
+    var showLassoMoveToPageDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(toolMode, strokes.size) {
+        if (toolMode != InkToolMode.LASSO) {
+            lassoSelectedIndices = emptySet()
+            lassoPathPoints.clear()
+            lassoDragging = false
+            lassoDragDelta = Offset.Zero
+            showLassoMoveToPageDialog = false
+        } else {
+            val valid = lassoSelectedIndices.filter { it in strokes.indices }.toSet()
+            if (valid.size != lassoSelectedIndices.size) {
+                lassoSelectedIndices = valid
+            }
+        }
+    }
+
+    // Caret insertion target from `^` pen shortcut
+    var pendingInsertOffset by remember { mutableStateOf<Int?>(null) }
+
+    // Double-tap tracking for stylus convert gesture
+    val doubleTapDetector = remember { StylusDoubleTapDetector() }
+    LaunchedEffect(toolMode) {
+        doubleTapDetector.reset()
+    }
+
+    val hasHandwritingStrokes = remember(strokes) {
+        strokes.any { s ->
+            !s.isHighlighter && !s.isShape && !s.isDrawing && s.points.size >= 2 &&
+                (s.boundingBox()?.let { it.width >= 6f || it.height >= 6f } == true)
+        }
+    }
+    val hasMeaningfulPreview = remember(livePreview, mathSolutionPreview) {
+        val trimmed = livePreview.trim()
+        mathSolutionPreview.isNotBlank() ||
+            (trimmed.isNotEmpty() && !trimmed.matches(Regex("""^[.\s·…,:;'-]+$""")))
+    }
+    var canvasWidthPx by remember { mutableFloatStateOf(0f) }
+    var croppingAttachment by remember { mutableStateOf<AttachmentEntity?>(null) }
+    var selectedImageId by remember { mutableStateOf<Long?>(null) }
+    var selectedTableId by remember { mutableStateOf<Long?>(null) }
+    val imageCardBounds = remember { mutableStateMapOf<Long, Rect>() }
+    val textBoxBounds = remember { mutableStateMapOf<Long, Rect>() }
+    val audioCardBounds = remember { mutableStateMapOf<Long, Rect>() }
+
+    // In-document select-and-drag text reordering state
+    var outerSurfaceCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var dragPillCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var isDraggingSelectedText by remember { mutableStateOf(false) }
+    var textDropOffset by remember { mutableStateOf<Int?>(null) }
+    var dragGhostPosInSurface by remember { mutableStateOf<Offset?>(null) }
+    var dragSnapshotText by remember { mutableStateOf("") }
+    var dragSnapshotSelStart by remember { mutableIntStateOf(0) }
+    var dragSnapshotSelEnd by remember { mutableIntStateOf(0) }
+    var directTextDragging by remember { mutableStateOf(false) }
+    var directTextDownDoc by remember { mutableStateOf(Offset.Zero) }
+
+    LaunchedEffect(attachments) {
+        val validImageIds = attachments
+            .asSequence()
+            .filter { it.type == AttachmentType.IMAGE.name }
+            .map { it.id }
+            .toSet()
+        imageCardBounds.keys.retainAll(validImageIds)
+        if (selectedImageId != null && selectedImageId !in validImageIds) {
+            selectedImageId = null
+        }
+
+        val validTextBoxIds = attachments
+            .asSequence()
+            .filter { it.type == AttachmentType.TEXT_BOX.name }
+            .map { it.id }
+            .toSet()
+        textBoxBounds.keys.retainAll(validTextBoxIds)
+
+        val validAudioIds = attachments
+            .asSequence()
+            .filter { it.type == AttachmentType.AUDIO.name }
+            .map { it.id }
+            .toSet()
+        audioCardBounds.keys.retainAll(validAudioIds)
+
+        val validTableIds = attachments
+            .asSequence()
+            .filter { it.type == AttachmentType.TABLE.name }
+            .map { it.id }
+            .toSet()
+        if (selectedTableId != null && selectedTableId !in validTableIds) {
+            selectedTableId = null
+        }
+    }
+
+    // Infinite scroll state, zoom state & dynamically expanding page height (bounded safely)
+    val pageScrollState = rememberScrollState()
+    val pageHorizontalScrollState = rememberScrollState()
+    var canvasZoom by remember { mutableFloatStateOf(CanvasZoomHelper.DEFAULT_ZOOM) }
+    val maxInkYPx = remember(strokes) {
+        strokes.maxOfOrNull { s -> s.points.maxOfOrNull { it.y } ?: 0f } ?: 0f
+    }
+    val maxImageBottomPx = remember(attachments, density, textContentHeightPx, textOriginYPx) {
+        var maxBottom = 0f
+        var imageIdx = 0
+        var textBoxIdx = 0
+        var audioIdx = 0
+        attachments.forEach { att ->
+            val attType = runCatching { AttachmentType.valueOf(att.type) }.getOrNull()
+            if (attType == AttachmentType.IMAGE ||
+                attType == AttachmentType.TEXT_BOX ||
+                attType == AttachmentType.TABLE ||
+                attType == AttachmentType.AUDIO
+            ) {
+                val fallbackY = when (attType) {
+                    AttachmentType.IMAGE -> maxOf(textOriginYPx + textContentHeightPx + 32f, 120f) + imageIdx * 260f
+                    AttachmentType.TEXT_BOX -> maxOf(textOriginYPx + textContentHeightPx + 32f, 140f) + textBoxIdx * 220f
+                    AttachmentType.AUDIO -> maxOf(textOriginYPx + textContentHeightPx + 32f, 120f) + audioIdx * 72f
+                    else -> 140f
+                }
+                val y = if (att.posX < 0f || att.posY < 0f) fallbackY else att.posY
+                val hPx = with(density) {
+                    if (attType == AttachmentType.AUDIO) 64.dp.toPx() else att.heightDp.dp.toPx()
+                }
+                val bottom = y + hPx
+                if (bottom > maxBottom) maxBottom = bottom
+                if (attType == AttachmentType.IMAGE) imageIdx++
+                else if (attType == AttachmentType.TEXT_BOX) textBoxIdx++
+                else if (attType == AttachmentType.AUDIO) audioIdx++
+            }
+        }
+        maxBottom
+    }
+    val coroutineScope = rememberCoroutineScope()
+    var manualPageCount by remember { mutableIntStateOf(1) }
+    LaunchedEffect(activeNoteId) {
+        flingJob?.cancel()
+        flingJob = null
+        lassoSelectedIndices = emptySet()
+        lassoPathPoints.clear()
+        lassoDragging = false
+        lassoDragDelta = Offset.Zero
+        showLassoMoveToPageDialog = false
+        pendingInsertOffset = null
+        croppingAttachment = null
+        canvasZoom = 1f
+        audioCardBounds.clear()
+        committedInkCache.dropBackingBitmap()
+    }
+    LaunchedEffect(activeNoteId, isPaged) {
+        manualPageCount = 1
+    }
+    val textBottomPx = textOriginYPx + textContentHeightPx
+    val contentMaxPx = maxOf(
+        maxInkYPx,
+        textBottomPx,
+        maxImageBottomPx
+    )
+    val pageStridePx = with(density) { PAGE_STRIDE_DP.toPx() }
+    val computedPageCount = if (isPaged) {
+        LassoSelectionHelper.computePageCount(
+            contentMaxYPx = contentMaxPx,
+            pageHeightPx = pageStridePx,
+            minPages = manualPageCount
+        )
+    } else {
+        1
+    }
+    val dynamicPageHeightDp = with(density) {
+        if (isPaged) {
+            (PAGE_STRIDE_DP * computedPageCount).coerceIn(PAGE_HEIGHT_DP, 26520.dp)
+        } else {
+            ((contentMaxPx + 720f).toDp()).coerceIn(960.dp, 24000.dp)
+        }
+    }
+    val useBitmapCache = CommittedInkBitmapCache.shouldUseNativeBitmapCache(
+        canvasWidthPx = canvasWidthPx.roundToInt(),
+        canvasHeightPx = with(density) { dynamicPageHeightDp.toPx().roundToInt() },
+        canvasZoom = canvasZoom
+    )
+    LaunchedEffect(useBitmapCache, strokes.isEmpty()) {
+        if (!useBitmapCache || strokes.isEmpty()) {
+            committedInkCache.invalidate()
+            committedInkCache.dropBackingBitmap()
+        }
+    }
+    val currentPageIndex = if (isPaged && pageStridePx > 0f) {
+        (((pageScrollState.value.toFloat() / canvasZoom) + pageStridePx * 0.35f) / pageStridePx)
+            .toInt()
+            .coerceIn(0, (computedPageCount - 1).coerceAtLeast(0))
+    } else {
+        0
+    }
+
+
+    // Keep latest callbacks/state accessible inside native MotionEvent handler and child ComposeView
+    val latestPalmRejection by rememberUpdatedState(stylusOnlyPalmRejection)
+    val latestPaperTemplate by rememberUpdatedState(paperTemplate)
+    val latestEInkMode by rememberUpdatedState(eInkMode)
+    val latestEInkTone by rememberUpdatedState(eInkTone)
+    val latestDarkMode by rememberUpdatedState(darkMode)
+    val latestIsDarkCanvas by rememberUpdatedState(isDarkCanvas)
+    val latestIsPaged by rememberUpdatedState(isPaged)
+    val latestComputedPageCount by rememberUpdatedState(computedPageCount)
+    val latestToolMode by rememberUpdatedState(toolMode)
+    val latestSelectedShape by rememberUpdatedState(selectedShape)
+    val latestSelectedColor by rememberUpdatedState(selectedColor)
+    val latestActiveWidth by rememberUpdatedState(activeWidth)
+    val latestHasHandwriting by rememberUpdatedState(hasHandwritingStrokes)
+    val latestPenShortcuts by rememberUpdatedState(penShortcutsEnabled)
+    val latestOnStrokeCompleted by rememberUpdatedState(onStrokeCompleted)
+    val latestOnEraseAt by rememberUpdatedState(onEraseAt)
+    val latestOnBeginEraseTransaction by rememberUpdatedState(onBeginEraseTransaction)
+    val latestOnEraseAtInTransaction by rememberUpdatedState(onEraseAtInTransaction)
+    val latestOnEndEraseTransaction by rememberUpdatedState(onEndEraseTransaction)
+    val latestOnEraseInBounds by rememberUpdatedState(onEraseInBounds)
+    val latestHardwarePageTurnDirection by rememberUpdatedState(hardwarePageTurnDirection)
+    val latestOnDropText by rememberUpdatedState(onDropText)
+    val latestOnDropImageUri by rememberUpdatedState(onDropImageUri)
+    val latestOnDropPdfUri by rememberUpdatedState(onDropPdfUri)
+    val latestOsHandwritingMode by rememberUpdatedState(osHandwritingMode)
+    val latestOsHandwritingAvailable by rememberUpdatedState(osHandwritingAvailable)
+    val bodyFocusRequester = remember { FocusRequester() }
+    var dismissedOsHandwritingHint by remember { mutableStateOf(false) }
+    LaunchedEffect(osHandwritingMode) {
+        if (osHandwritingMode) {
+            dismissedOsHandwritingHint = false
+        }
+    }
+    val latestOnFindStrokeGroup by rememberUpdatedState(onFindStrokeGroup)
+    val latestOnMoveStrokes by rememberUpdatedState(onMoveStrokes)
+    val latestOnDoubleTapConvert by rememberUpdatedState(onDoubleTapConvert)
+    val latestOnAutoConvertHandwriting by rememberUpdatedState(onAutoConvertHandwriting)
+    val latestOnFindOcrClusterAt by rememberUpdatedState(onFindOcrClusterAt)
+    val latestOnKeepHandwritingAsInk by rememberUpdatedState(onKeepHandwritingAsInk)
+    val latestOnShowStatus by rememberUpdatedState(onShowStatus)
+    val latestStrokes by rememberUpdatedState(strokes)
+    val latestPageHeightDp by rememberUpdatedState(dynamicPageHeightDp)
+    val latestOnBodyChange by rememberUpdatedState(onBodyChange)
+    val latestAttachments by rememberUpdatedState(attachments)
+    val latestPlayingAudioUri by rememberUpdatedState(playingAudioUri)
+    val latestOnToggleAudio by rememberUpdatedState(onToggleAudio)
+    val latestOnUpdateAttachment by rememberUpdatedState(onUpdateAttachment)
+    val latestOnDeleteAttachment by rememberUpdatedState(onDeleteAttachment)
+    val latestOnDetachSelectedTextToBox by rememberUpdatedState(onDetachSelectedTextToBox)
+    val latestOnMergeTextBoxToNote by rememberUpdatedState(onMergeTextBoxToNote)
+    val latestOnPointerPositionChanged by rememberUpdatedState(onPointerPositionChanged)
+    val latestOnCursorOffsetChanged by rememberUpdatedState(onCursorOffsetChanged)
+    val latestSelectedImageId by rememberUpdatedState(selectedImageId)
+    val latestSelectedTableId by rememberUpdatedState(selectedTableId)
+    val latestOnUpdateTableData by rememberUpdatedState(onUpdateTableData)
+    val latestOnScribbleClearTableCell by rememberUpdatedState(onScribbleClearTableCell)
+    val latestTextFieldValue by rememberUpdatedState(textFieldValue)
+    val latestTextLayout by rememberUpdatedState(textLayoutResult)
+    val latestCanvasZoom by rememberUpdatedState(canvasZoom)
+
+    LaunchedEffect(hardwarePageTurnTrigger) {
+        val direction = latestHardwarePageTurnDirection
+        if (hardwarePageTurnTrigger > 0 && latestIsPaged && direction != 0) {
+            flingJob?.cancel()
+            flingJob = null
+            val pageStepPx = pageStridePx * latestCanvasZoom
+            val targetY = (pageScrollState.value + direction * pageStepPx)
+                .roundToInt()
+                .coerceIn(0, pageScrollState.maxValue.coerceAtLeast(0))
+            pageScrollState.animateScrollTo(targetY)
+        }
+    }
+
+    LaunchedEffect(textFieldValue.selection.end, textFieldValue.text.length) {
+        val safeOffset = textFieldValue.selection.end.coerceIn(0, textFieldValue.text.length)
+        latestOnCursorOffsetChanged(safeOffset)
+    }
+
+    LaunchedEffect(textFieldValue.selection, textFieldValue.text, textLayoutResult, textOriginYPx) {
+        val layout = textLayoutResult ?: return@LaunchedEffect
+        val offset = textFieldValue.selection.end.coerceIn(0, textFieldValue.text.length)
+        runCatching {
+            val cursorRect = layout.getCursorRect(offset)
+            val docX = (cursorRect.left + textPadStartPx).coerceAtLeast(24f)
+            val docY = (cursorRect.bottom + textOriginYPx + 16f).coerceAtLeast(textOriginYPx)
+            latestOnPointerPositionChanged(docX, docY)
+        }
+    }
+
+    fun isStylusOrEraserEvent(ev: MotionEvent): Boolean {
+        val t = ev.getToolType(0)
+        return t == MotionEvent.TOOL_TYPE_STYLUS || t == MotionEvent.TOOL_TYPE_ERASER
+    }
+
+    fun resolveImageCardBounds(att: AttachmentEntity, imageIdx: Int): Rect {
+        imageCardBounds[att.id]?.let { return it }
+        val densityVal = density.density
+        val (clampedW, clampedH) = ImageCardInteractionHelper.clampCardSizeDp(att.widthDp, att.heightDp)
+        val wPx = clampedW * densityVal
+        val hPx = clampedH * densityVal
+        val fallbackY = maxOf(textOriginYPx + textContentHeightPx + 32f, 120f) + imageIdx * 260f
+        val left = if (att.posX < 0f || att.posY < 0f) 24f else att.posX
+        val top = if (att.posX < 0f || att.posY < 0f) fallbackY else att.posY
+        return Rect(left = left, top = top, right = left + wPx, bottom = top + hPx)
+    }
+
+    fun isOverImageControlHandle(docX: Float, docY: Float): Boolean {
+        val selectedId = latestSelectedImageId ?: return false
+        val edgeBandPx = with(density) { 18.dp.toPx() }
+        val actionBarWidthPx = with(density) { 164.dp.toPx() }
+        val actionBarHeightPx = with(density) { 48.dp.toPx() }
+        var imageIdx = 0
+        for (att in latestAttachments) {
+            if (att.type != AttachmentType.IMAGE.name) continue
+            val bounds = resolveImageCardBounds(att, imageIdx)
+            imageIdx++
+            if (att.id == selectedId) {
+                return ImageCardInteractionHelper.isPointOnSelectionControlPerimeter(
+                    docX = docX,
+                    docY = docY,
+                    left = bounds.left,
+                    top = bounds.top,
+                    right = bounds.right,
+                    bottom = bounds.bottom,
+                    edgeBandPx = edgeBandPx,
+                    actionBarWidthPx = actionBarWidthPx,
+                    actionBarHeightPx = actionBarHeightPx
+                )
+            }
+        }
+        return false
+    }
+
+    fun isOverImageCard(docX: Float, docY: Float): Boolean {
+        var imageIdx = 0
+        for (att in latestAttachments) {
+            if (att.type != AttachmentType.IMAGE.name) continue
+            val bounds = resolveImageCardBounds(att, imageIdx)
+            imageIdx++
+            if (ImageCardInteractionHelper.isPointInsideCard(
+                    docX = docX,
+                    docY = docY,
+                    left = bounds.left,
+                    top = bounds.top,
+                    right = bounds.right,
+                    bottom = bounds.bottom
+                )
+            ) {
+                return true
+            }
+        }
+        return false
+    }
+
+    fun resolveTextBoxBounds(att: AttachmentEntity, textBoxIdx: Int): Rect {
+        textBoxBounds[att.id]?.let { return it }
+        val densityVal = density.density
+        val (clampedW, clampedH) = ImageCardInteractionHelper.clampCardSizeDp(att.widthDp, att.heightDp)
+        val wPx = clampedW * densityVal
+        val hPx = clampedH * densityVal
+        val fallbackY = maxOf(textOriginYPx + textContentHeightPx + 32f, 140f) + textBoxIdx * 220f
+        val left = if (att.posX < 0f || att.posY < 0f) 24f else att.posX
+        val top = if (att.posX < 0f || att.posY < 0f) fallbackY else att.posY
+        return Rect(left = left, top = top, right = left + wPx, bottom = top + hPx)
+    }
+
+    fun isOverTextBox(docX: Float, docY: Float): Boolean {
+        val margin = 12f
+        var tbIdx = 0
+        for (att in latestAttachments) {
+            if (att.type != AttachmentType.TEXT_BOX.name) continue
+            val bounds = resolveTextBoxBounds(att, tbIdx)
+            tbIdx++
+            if (docX in (bounds.left - margin)..(bounds.right + margin) &&
+                docY in (bounds.top - margin)..(bounds.bottom + margin)
+            ) {
+                return true
+            }
+        }
+        return false
+    }
+
+    fun resolveAudioCardBounds(att: AttachmentEntity, audioIdx: Int): Rect {
+        audioCardBounds[att.id]?.let { return it }
+        val densityVal = density.density
+        val wPx = 280f * densityVal
+        val hPx = 56f * densityVal
+        val fallbackY = maxOf(textOriginYPx + textContentHeightPx + 32f, 120f) + audioIdx * 72f
+        val left = if (att.posX < 0f || att.posY < 0f) 24f else att.posX
+        val top = if (att.posX < 0f || att.posY < 0f) fallbackY else att.posY
+        return Rect(left = left, top = top, right = left + wPx, bottom = top + hPx)
+    }
+
+    fun isOverAudioCard(docX: Float, docY: Float): Boolean {
+        val margin = 12f
+        var audioIdx = 0
+        for (att in latestAttachments) {
+            if (att.type != AttachmentType.AUDIO.name) continue
+            val bounds = resolveAudioCardBounds(att, audioIdx)
+            audioIdx++
+            if (docX in (bounds.left - margin)..(bounds.right + margin) &&
+                docY in (bounds.top - margin)..(bounds.bottom + margin)
+            ) {
+                return true
+            }
+        }
+        return false
+    }
+
+    fun resolveTableCardBounds(att: AttachmentEntity): Rect {
+        val b = CanvasTableGeometry.resolveBoundsPx(
+            posX = att.posX,
+            posY = att.posY,
+            widthDp = att.widthDp,
+            heightDp = att.heightDp,
+            density = density.density
+        )
+        return Rect(left = b.left, top = b.top, right = b.right, bottom = b.bottom)
+    }
+
+    fun isOverTableControlHandle(docX: Float, docY: Float): Boolean {
+        val selectedId = latestSelectedTableId ?: return false
+        val att = latestAttachments.firstOrNull {
+            it.id == selectedId && it.type == AttachmentType.TABLE.name
+        } ?: return false
+        val bounds = resolveTableCardBounds(att)
+        val toolbarHeightPx = with(density) { 42.dp.toPx() }
+        val toolbarWidthPx = with(density) { 290.dp.toPx() }
+        val resizeZonePx = with(density) { 32.dp.toPx() }
+        val showToolbarAbove = bounds.top >= toolbarHeightPx
+        val toolbarTop = if (showToolbarAbove) bounds.top - toolbarHeightPx else bounds.bottom + 1f
+        val toolbarBottom = if (showToolbarAbove) bounds.top - 1f else bounds.bottom + toolbarHeightPx
+        val inToolbar = docX in (bounds.left - 8f)..(maxOf(bounds.right, bounds.left + toolbarWidthPx) + 8f) &&
+            docY in toolbarTop..toolbarBottom
+        val inResize = isPointInTableExteriorResizeHandle(
+            docX = docX,
+            docY = docY,
+            tableRightPx = bounds.right,
+            tableBottomPx = bounds.bottom,
+            handleSizePx = resizeZonePx
+        )
+        return inToolbar || inResize
+    }
+
+    fun isOverTableCard(docX: Float, docY: Float): Boolean {
+        for (att in latestAttachments) {
+            if (att.type != AttachmentType.TABLE.name) continue
+            val bounds = resolveTableCardBounds(att)
+            if (ImageCardInteractionHelper.isPointInsideCard(
+                    docX = docX,
+                    docY = docY,
+                    left = bounds.left,
+                    top = bounds.top,
+                    right = bounds.right,
+                    bottom = bounds.bottom
+                )
+            ) {
+                return true
+            }
+        }
+        return false
+    }
+
+    fun moveAttachmentToPage(
+        att: AttachmentEntity,
+        currentLeft: Float,
+        currentTop: Float,
+        targetPageIndex: Int
+    ) {
+        val densityVal = density.density
+        val itemHeightPx = if (att.type == AttachmentType.TABLE.name) {
+            resolveTableCardBounds(att).height
+        } else {
+            att.heightDp * densityVal
+        }
+        val bottomMarginPx = with(density) { (PAGE_GAP_DP + 16.dp).toPx() }
+        val newY = PageTransferHelper.computeTargetPageY(
+            currentY = currentTop,
+            targetPageIndex = targetPageIndex,
+            pageStridePx = pageStridePx,
+            itemHeightPx = itemHeightPx,
+            bottomMarginPx = bottomMarginPx
+        )
+        val deltaY = newY - currentTop
+        if ((att.type == AttachmentType.IMAGE.name || att.type == AttachmentType.TABLE.name) && abs(deltaY) >= 1f) {
+            val bounds = if (att.type == AttachmentType.TABLE.name) {
+                val b = resolveTableCardBounds(att)
+                Rect(
+                    left = currentLeft,
+                    top = currentTop,
+                    right = currentLeft + b.width,
+                    bottom = currentTop + b.height
+                )
+            } else {
+                val (oldW, oldH) = ImageCardInteractionHelper.clampCardSizeDp(att.widthDp, att.heightDp)
+                Rect(
+                    left = currentLeft,
+                    top = currentTop,
+                    right = currentLeft + oldW * densityVal,
+                    bottom = currentTop + oldH * densityVal
+                )
+            }
+            val attachedStrokeIndices = ImageCardInteractionHelper.findStrokeIndicesInsideRect(
+                strokes = latestStrokes,
+                left = bounds.left,
+                top = bounds.top,
+                right = bounds.right,
+                bottom = bounds.bottom
+            )
+            if (attachedStrokeIndices.isNotEmpty()) {
+                latestOnMoveStrokes(attachedStrokeIndices, 0f, deltaY)
+            }
+        }
+        latestOnUpdateAttachment(
+            att.copy(
+                posX = currentLeft,
+                posY = newY,
+                widthDp = att.widthDp,
+                heightDp = att.heightDp
+            )
+        )
+        coroutineScope.launch {
+            pageScrollState.animateScrollTo((targetPageIndex * pageStridePx * latestCanvasZoom).roundToInt())
+        }
+        latestOnShowStatus("Moved to Page ${targetPageIndex + 1}")
+    }
+
+    fun isOverSelectedText(docX: Float, docY: Float): Boolean {
+        val tfv = latestTextFieldValue
+        if (tfv.selection.collapsed) return false
+        val layout = latestTextLayout ?: return false
+        val s = tfv.selection.min.coerceIn(0, tfv.text.length)
+        val e = tfv.selection.max.coerceIn(s, tfv.text.length)
+        for (i in s until e) {
+            if (tfv.text[i].isWhitespace()) continue
+            val box = runCatching { layout.getBoundingBox(i) }.getOrNull() ?: continue
+            if (docX in (box.left + textPadStartPx - 6f)..(box.right + textPadStartPx + 6f) &&
+                docY in (box.top + textOriginYPx - 6f)..(box.bottom + textOriginYPx + 6f)
+            ) {
+                return true
+            }
+        }
+        return false
+    }
+
+    fun shouldInterceptMotion(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+            flingJob?.cancel()
+            flingJob = null
+        }
+        val (docX, docY) = CanvasZoomHelper.screenToDoc(
+            ev.x,
+            ev.y,
+            pageHorizontalScrollState.value.toFloat(),
+            pageScrollState.value.toFloat(),
+            latestCanvasZoom
+        )
+        // Never hijack the image card's Resize arrow or -/+/Crop/Delete buttons, even with stylus!
+        if (isOverImageControlHandle(docX, docY)) return false
+        // Never hijack a selected table's floating control bar or exterior bottom-right resize handle!
+        if (isOverTableControlHandle(docX, docY)) return false
+        // Allow Eraser/Lasso (and hardware stylus eraser) over floating audio cards & text boxes
+        if (latestToolMode == InkToolMode.ERASER ||
+            latestToolMode == InkToolMode.LASSO ||
+            ev.getToolType(0) == MotionEvent.TOOL_TYPE_ERASER
+        ) {
+            return true
+        }
+        // Never hijack touches inside a floating audio card so Play/Stop, Rename, Delete, and dragging
+        // work smoothly with both finger and stylus!
+        if (isOverAudioCard(docX, docY)) return false
+        // In OS-native handwriting mode with the Pen tool, delegate stylus (not hardware eraser)
+        // directly to Android 16 / Gboard / Lenovo Easy Jot across main body, table cells, and text boxes.
+        if (ev.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS &&
+            StylusHandwritingRoutingPolicy.shouldDelegateToOsHandwriting(
+                osHandwritingMode = latestOsHandwritingMode,
+                isPenTool = latestToolMode == InkToolMode.PEN,
+                isMoveMode = latestToolMode == InkToolMode.MOVE,
+                isLassoMode = latestToolMode == InkToolMode.LASSO,
+                isEraserPointer = false,
+                isOsHandwritingAvailable = latestOsHandwritingAvailable
+            )
+        ) {
+            return false
+        }
+        // Over an interactive table's cell grid: ALWAYS capture stylus/eraser strokes (including
+        // the bottom-right cell, since the resize handle sits strictly outside the table bounds) so
+        // BasicTextField / system stylus-handwriting IME never hijacks handwriting or scribble-to-delete;
+        // let finger touches pass through to focus and edit cells natively.
+        if (isOverTableCard(docX, docY)) {
+            val toolType = ev.getToolType(0)
+            if (toolType == MotionEvent.TOOL_TYPE_STYLUS || toolType == MotionEvent.TOOL_TYPE_ERASER) {
+                return latestToolMode != InkToolMode.MOVE
+            }
+            if (toolType == MotionEvent.TOOL_TYPE_FINGER) {
+                return latestToolMode == InkToolMode.LASSO
+            }
+            return latestToolMode != InkToolMode.MOVE
+        }
+        // Never hijack touches inside a floating text box (with 12px margin) so typing,
+        // dragging its header, resizing its corner, and tapping -/+/X work smoothly with finger & stylus!
+        if (isOverTextBox(docX, docY)) return false
+        // Allow direct touch/stylus drag on selected text to reorder it seamlessly
+        if (!latestTextFieldValue.selection.collapsed &&
+            latestToolMode != InkToolMode.ERASER &&
+            latestToolMode != InkToolMode.LASSO &&
+            isOverSelectedText(docX, docY)
+        ) {
+            return true
+        }
+        // In Move mode, never hijack touches inside an image card so dragging images works seamlessly
+        if (latestToolMode == InkToolMode.MOVE && (isOverImageCard(docX, docY) || isOverTableCard(docX, docY))) return false
+        return when {
+            latestToolMode == InkToolMode.MOVE -> latestOnFindStrokeGroup(docX, docY).isNotEmpty()
+            latestToolMode == InkToolMode.LASSO -> true
+            latestPalmRejection -> isStylusOrEraserEvent(ev)
+            else -> true
+        }
+    }
+
+    fun scheduleAutoConvertIfNeeded() {
+        if (!StylusHandwritingRoutingPolicy.shouldAutoConvertStrokesToText(
+                osHandwritingMode = latestOsHandwritingMode,
+                isPenTool = latestToolMode == InkToolMode.PEN,
+                isMoveMode = latestToolMode == InkToolMode.MOVE,
+                isLassoMode = latestToolMode == InkToolMode.LASSO,
+                isEraserPointer = false
+            )
+        ) {
+            return
+        }
+        autoConvertJob?.cancel()
+        autoConvertJob = coroutineScope.launch {
+            delay(StylusHandwritingRoutingPolicy.AUTO_CONVERT_IDLE_DELAY_MS)
+            if (activePoints.isEmpty() && latestOsHandwritingMode && latestToolMode == InkToolMode.PEN) {
+                val targetOffset = pendingInsertOffset
+                    ?: latestTextFieldValue.selection.end.coerceIn(0, latestTextFieldValue.text.length)
+                pendingInsertOffset = null
+                latestOnAutoConvertHandwriting(targetOffset)
+            }
+        }
+    }
+
+    fun handleMotionEvent(ev: MotionEvent) {
+        val scrollX = pageHorizontalScrollState.value.toFloat()
+        val scrollY = pageScrollState.value.toFloat()
+        val zoom = latestCanvasZoom
+        val (docX, docY) = CanvasZoomHelper.screenToDoc(ev.x, ev.y, scrollX, scrollY, zoom)
+        val isHardwareEraser = ev.getToolType(0) == MotionEvent.TOOL_TYPE_ERASER
+
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                autoConvertJob?.cancel()
+                autoConvertJob = null
+                flingJob?.cancel()
+                flingJob = null
+                predictedPoint = null
+                if (latestSelectedImageId != null && !isOverImageControlHandle(docX, docY)) {
+                    selectedImageId = null
+                }
+                if (latestSelectedTableId != null && !isOverTableControlHandle(docX, docY) && !isOverTableCard(docX, docY)) {
+                    selectedTableId = null
+                }
+                if (!latestTextFieldValue.selection.collapsed &&
+                    latestToolMode != InkToolMode.ERASER &&
+                    latestToolMode != InkToolMode.LASSO &&
+                    isOverSelectedText(docX, docY)
+                ) {
+                    directTextDragging = true
+                    directTextDownDoc = Offset(docX, docY)
+                    dragSnapshotText = latestTextFieldValue.text
+                    dragSnapshotSelStart = latestTextFieldValue.selection.min
+                    dragSnapshotSelEnd = latestTextFieldValue.selection.max
+                    isDraggingSelectedText = true
+                    dragGhostPosInSurface = Offset(ev.x, ev.y)
+                    return
+                }
+                if (latestToolMode == InkToolMode.LASSO) {
+                    val selBounds = if (lassoSelectedIndices.isNotEmpty()) {
+                        LassoSelectionHelper.computeSelectionBounds(latestStrokes, lassoSelectedIndices)
+                    } else {
+                        null
+                    }
+                    if (selBounds != null && selBounds.intersectsPoint(docX, docY, padding = 20f)) {
+                        lassoDragging = true
+                        lassoDragStart = Offset(docX, docY)
+                        lassoDragDelta = Offset.Zero
+                    } else {
+                        lassoDragging = false
+                        lassoDragDelta = Offset.Zero
+                        lassoSelectedIndices = emptySet()
+                        lassoPathPoints.clear()
+                        lassoPathPoints.add(
+                            InkPoint(
+                                x = docX,
+                                y = docY,
+                                timestamp = ev.eventTime,
+                                pressure = normalizePressure(ev.pressure)
+                            )
+                        )
+                    }
+                    return
+                }
+
+                if (latestToolMode == InkToolMode.MOVE) {
+                    val group = latestOnFindStrokeGroup(docX, docY)
+                    draggingIndices = group
+                    dragDelta = Offset.Zero
+                    dragStartDocPos = Offset(docX, docY)
+                    return
+                }
+
+                activeGestureIsErasing = latestToolMode == InkToolMode.ERASER || isHardwareEraser
+                if (activeGestureIsErasing) {
+                    val effectiveEraserRadiusPx = with(density) { 18.dp.toPx() } / zoom.coerceAtLeast(0.01f)
+                    latestOnBeginEraseTransaction()
+                    eraserReticle = Offset(docX, docY)
+                    latestOnEraseAtInTransaction(docX, docY, effectiveEraserRadiusPx)
+                    return
+                }
+
+                if (latestToolMode == InkToolMode.SHAPE) {
+                    shapeStart = Offset(docX, docY)
+                    shapeCurrent = Offset(docX, docY)
+                    return
+                }
+
+                // Pen, Draw, Math, or Highlighter stroke start
+                strokeDownDocPos = Offset(docX, docY)
+                strokeDownTimeMs = ev.eventTime
+                strokeMaxTravelPx = 0f
+                activePoints.clear()
+                activePoints.add(
+                    InkPoint(
+                        x = docX,
+                        y = docY,
+                        timestamp = ev.eventTime,
+                        pressure = normalizePressure(ev.pressure)
+                    )
+                )
+            }
+
+            MotionEvent.ACTION_MOVE -> {
+                if (directTextDragging) {
+                    dragGhostPosInSurface = Offset(ev.x, ev.y)
+                    val layout = latestTextLayout
+                    textDropOffset = if (layout != null) {
+                        runCatching {
+                            layout.getOffsetForPosition(
+                                Offset(
+                                    (docX - textPadStartPx).coerceAtLeast(0f),
+                                    (docY - textOriginYPx).coerceIn(0f, layout.size.height.toFloat().coerceAtLeast(0f))
+                                )
+                            )
+                        }.getOrNull()
+                    } else {
+                        null
+                    }
+                    return
+                }
+                if (latestToolMode == InkToolMode.LASSO) {
+                    if (lassoDragging) {
+                        lassoDragDelta = Offset(docX - lassoDragStart.x, docY - lassoDragStart.y)
+                    } else {
+                        for (h in 0 until ev.historySize) {
+                            val (hx, hy) = CanvasZoomHelper.screenToDoc(
+                                ev.getHistoricalX(0, h),
+                                ev.getHistoricalY(0, h),
+                                scrollX,
+                                scrollY,
+                                zoom
+                            )
+                            lassoPathPoints.add(
+                                InkPoint(
+                                    x = hx,
+                                    y = hy,
+                                    timestamp = ev.getHistoricalEventTime(h),
+                                    pressure = normalizePressure(ev.getHistoricalPressure(0, h))
+                                )
+                            )
+                        }
+                        lassoPathPoints.add(
+                            InkPoint(
+                                x = docX,
+                                y = docY,
+                                timestamp = ev.eventTime,
+                                pressure = normalizePressure(ev.pressure)
+                            )
+                        )
+                    }
+                    return
+                }
+
+                if (latestToolMode == InkToolMode.MOVE) {
+                    if (draggingIndices.isNotEmpty()) {
+                        dragDelta = Offset(docX - dragStartDocPos.x, docY - dragStartDocPos.y)
+                    }
+                    return
+                }
+
+                if (activeGestureIsErasing) {
+                    val effectiveEraserRadiusPx = with(density) { 18.dp.toPx() } / zoom.coerceAtLeast(0.01f)
+                    for (h in 0 until ev.historySize) {
+                        val (hx, hy) = CanvasZoomHelper.screenToDoc(
+                            ev.getHistoricalX(0, h),
+                            ev.getHistoricalY(0, h),
+                            scrollX,
+                            scrollY,
+                            zoom
+                        )
+                        latestOnEraseAtInTransaction(hx, hy, effectiveEraserRadiusPx)
+                    }
+                    eraserReticle = Offset(docX, docY)
+                    latestOnEraseAtInTransaction(docX, docY, effectiveEraserRadiusPx)
+                    return
+                }
+
+                if (latestToolMode == InkToolMode.SHAPE) {
+                    shapeCurrent = Offset(docX, docY)
+                    return
+                }
+
+                // Append all 144Hz historical samples + current point
+                for (h in 0 until ev.historySize) {
+                    val (hx, hy) = CanvasZoomHelper.screenToDoc(
+                        ev.getHistoricalX(0, h),
+                        ev.getHistoricalY(0, h),
+                        scrollX,
+                        scrollY,
+                        zoom
+                    )
+                    val d = hypot(hx - strokeDownDocPos.x, hy - strokeDownDocPos.y)
+                    if (d > strokeMaxTravelPx) strokeMaxTravelPx = d
+                    activePoints.add(
+                        InkPoint(
+                            x = hx,
+                            y = hy,
+                            timestamp = ev.getHistoricalEventTime(h),
+                            pressure = normalizePressure(ev.getHistoricalPressure(0, h))
+                        )
+                    )
+                }
+                val dist = hypot(docX - strokeDownDocPos.x, docY - strokeDownDocPos.y)
+                if (dist > strokeMaxTravelPx) strokeMaxTravelPx = dist
+                activePoints.add(
+                    InkPoint(
+                        x = docX,
+                        y = docY,
+                        timestamp = ev.eventTime,
+                        pressure = normalizePressure(ev.pressure)
+                    )
+                )
+            }
+
+            MotionEvent.ACTION_UP -> {
+                predictedPoint = null
+                if (directTextDragging) {
+                    val movedDist = hypot(docX - directTextDownDoc.x, docY - directTextDownDoc.y)
+                    val snapText = dragSnapshotText
+                    val snapS = dragSnapshotSelStart
+                    val snapE = dragSnapshotSelEnd
+                    val dropOff = textDropOffset
+                    directTextDragging = false
+                    isDraggingSelectedText = false
+                    dragGhostPosInSurface = null
+                    textDropOffset = null
+                    if (movedDist >= 14f && dropOff != null) {
+                        val moved = TextDragReorderHelper.moveSelectedRange(snapText, snapS, snapE, dropOff)
+                        if (moved.text != snapText) {
+                            textFieldValue = TextFieldValue(
+                                moved.text,
+                                TextRange(moved.newSelectionStart, moved.newSelectionEnd)
+                            )
+                            lastEmittedBody = moved.text
+                            latestOnBodyChange(moved.text)
+                            latestOnShowStatus("Moved selected text.")
+                        }
+                    } else if (movedDist < 14f) {
+                        val layout = latestTextLayout
+                        if (layout != null) {
+                            runCatching {
+                                val tapOff = layout.getOffsetForPosition(
+                                    Offset(
+                                        (docX - textPadStartPx).coerceAtLeast(0f),
+                                        (docY - textOriginYPx).coerceIn(0f, layout.size.height.toFloat().coerceAtLeast(0f))
+                                    )
+                                ).coerceIn(0, latestTextFieldValue.text.length)
+                                textFieldValue = latestTextFieldValue.copy(selection = TextRange(tapOff))
+                            }
+                        }
+                    }
+                    return
+                }
+                if (latestToolMode == InkToolMode.LASSO) {
+                    if (lassoDragging) {
+                        val group = lassoSelectedIndices
+                        val delta = lassoDragDelta
+                        lassoDragging = false
+                        lassoDragDelta = Offset.Zero
+                        if (group.isNotEmpty() && hypot(delta.x, delta.y) >= 1f) {
+                            latestOnMoveStrokes(group, delta.x, delta.y)
+                        }
+                    } else {
+                        val polygon = lassoPathPoints.toList()
+                        lassoPathPoints.clear()
+                        val selected = LassoSelectionHelper.findStrokesInLasso(latestStrokes, polygon)
+                        lassoSelectedIndices = selected
+                        if (selected.isNotEmpty()) {
+                            val suffix = if (selected.size == 1) "" else "s"
+                            latestOnShowStatus("Selected ${selected.size} stroke$suffix — drag to move or use action bar.")
+                        } else if (polygon.size >= 3) {
+                            var minX = Float.POSITIVE_INFINITY
+                            var minY = Float.POSITIVE_INFINITY
+                            var maxX = Float.NEGATIVE_INFINITY
+                            var maxY = Float.NEGATIVE_INFINITY
+                            for (pt in polygon) {
+                                if (pt.x < minX) minX = pt.x
+                                if (pt.y < minY) minY = pt.y
+                                if (pt.x > maxX) maxX = pt.x
+                                if (pt.y > maxY) maxY = pt.y
+                            }
+                            val lassoBounds = InkBounds(minX = minX, minY = minY, maxX = maxX, maxY = maxY)
+
+                            // Check if lasso overlaps typed text
+                            val layout = textLayoutResult
+                            var selectedText = false
+                            if (layout != null && textFieldValue.text.isNotEmpty() && textContentHeightPx > 0f &&
+                                lassoBounds.maxY >= textOriginYPx && lassoBounds.minY <= textOriginYPx + textContentHeightPx
+                            ) {
+                                runCatching {
+                                    val localTop = (lassoBounds.minY - textOriginYPx).coerceIn(0f, textContentHeightPx)
+                                    val localBottom = (lassoBounds.maxY - textOriginYPx).coerceIn(0f, textContentHeightPx)
+                                    val firstLine = layout.getLineForVerticalPosition(localTop)
+                                    val lastLine = layout.getLineForVerticalPosition(localBottom)
+                                    val text = textFieldValue.text
+                                    val scanStart = layout.getLineStart(firstLine).coerceIn(0, text.length)
+                                    val scanEnd = layout.getLineEnd(lastLine, visibleEnd = true).coerceIn(scanStart, text.length)
+                                    var firstHit = -1
+                                    var lastHit = -1
+                                    for (i in scanStart until scanEnd) {
+                                        if (text[i].isWhitespace()) continue
+                                        val box = layout.getBoundingBox(i)
+                                        val docCx = (box.left + box.right) * 0.5f + textPadStartPx
+                                        val docCy = (box.top + box.bottom) * 0.5f + textOriginYPx
+                                        if (LassoSelectionHelper.isPointInPolygon(docCx, docCy, polygon)) {
+                                            if (firstHit == -1) firstHit = i
+                                            lastHit = i
+                                        }
+                                    }
+                                    if (firstHit != -1) {
+                                        val s = firstHit.coerceIn(0, text.length)
+                                        val e = (lastHit + 1).coerceIn(s, text.length)
+                                        if (s < e && text.substring(s, e).isNotBlank()) {
+                                            textFieldValue = textFieldValue.copy(selection = TextRange(s, e))
+                                            latestOnShowStatus("Lasso selected text — drag, nudge, or tap → Box.")
+                                            selectedText = true
+                                        }
+                                    }
+                                }
+                            }
+                            if (selectedText) return
+
+                            // Check if lasso intersects any image card
+                            val matchedImageId = imageCardBounds.entries.firstOrNull { (_, rect) ->
+                                lassoBounds.maxX >= rect.left &&
+                                    lassoBounds.minX <= rect.right &&
+                                    lassoBounds.maxY >= rect.top &&
+                                    lassoBounds.minY <= rect.bottom
+                            }?.key
+                            if (matchedImageId != null) {
+                                selectedImageId = matchedImageId
+                                latestOnShowStatus("Lasso selected image.")
+                                return
+                            }
+
+                            if ((lassoBounds.maxX - lassoBounds.minX) >= 20f ||
+                                (lassoBounds.maxY - lassoBounds.minY) >= 20f
+                            ) {
+                                latestOnShowStatus("No ink, text, or image inside lasso.")
+                            }
+                        }
+                    }
+                    return
+                }
+
+                if (latestToolMode == InkToolMode.MOVE) {
+                    val group = draggingIndices
+                    val delta = dragDelta
+                    draggingIndices = emptySet()
+                    dragDelta = Offset.Zero
+                    if (group.isNotEmpty() && hypot(delta.x, delta.y) >= 1f) {
+                        latestOnMoveStrokes(group, delta.x, delta.y)
+                    }
+                    return
+                }
+
+                if (activeGestureIsErasing) {
+                    latestOnEndEraseTransaction()
+                    eraserReticle = null
+                    activeGestureIsErasing = false
+                    doubleTapDetector.reset()
+                    return
+                }
+
+                if (latestToolMode == InkToolMode.SHAPE) {
+                    val s = shapeStart
+                    val e = Offset(docX, docY)
+                    shapeStart = null
+                    shapeCurrent = null
+                    if (s != null && hypot(e.x - s.x, e.y - s.y) >= 12f) {
+                        latestOnStrokeCompleted(
+                            ShapeStrokeGenerator.generate(
+                                kind = latestSelectedShape,
+                                startX = s.x,
+                                startY = s.y,
+                                endX = e.x,
+                                endY = e.y,
+                                colorArgb = latestSelectedColor,
+                                strokeWidth = latestActiveWidth,
+                                timestamp = ev.eventTime
+                            )
+                        )
+                    }
+                    return
+                }
+
+                val finishedPoints = activePoints.toList()
+                activePoints.clear()
+                if (finishedPoints.isEmpty()) return
+
+                val isDrawMode = latestToolMode == InkToolMode.DRAW
+                val finishedStroke = InkStroke(
+                    colorArgb = latestSelectedColor,
+                    strokeWidth = latestActiveWidth,
+                    isHighlighter = latestToolMode == InkToolMode.HIGHLIGHTER,
+                    points = finishedPoints,
+                    isDrawing = isDrawMode
+                )
+
+                // 1. Stylus double-tap converts handwriting to text (or solves equation in Math mode)
+                when (
+                    doubleTapDetector.evaluateStroke(
+                        stroke = finishedStroke,
+                        downX = strokeDownDocPos.x,
+                        downY = strokeDownDocPos.y,
+                        downTimeMs = strokeDownTimeMs,
+                        upTimeMs = ev.eventTime,
+                        maxTravelPx = strokeMaxTravelPx,
+                        hasPendingHandwriting = latestHasHandwriting
+                    )
+                ) {
+                    TapEvaluationOutcome.DOUBLE_TAP -> {
+                        val targetOffset = pendingInsertOffset
+                        pendingInsertOffset = null
+                        val cluster = latestOnFindOcrClusterAt(strokeDownDocPos.x, strokeDownDocPos.y)
+                        latestOnDoubleTapConvert(
+                            targetOffset,
+                            latestToolMode == InkToolMode.MATH,
+                            cluster.ifEmpty { null }
+                        )
+                        return
+                    }
+                    TapEvaluationOutcome.FIRST_TAP -> {
+                        val nearExistingInk = latestStrokes.any { existing ->
+                            !existing.isHighlighter && !existing.isShape && !existing.isDrawing &&
+                                (existing.boundingBox()?.intersectsPoint(
+                                    strokeDownDocPos.x,
+                                    strokeDownDocPos.y,
+                                    padding = FIRST_TAP_NEAR_INK_PADDING_PX
+                                ) == true)
+                        }
+                        if (isDrawMode || nearExistingInk) {
+                            latestOnStrokeCompleted(finishedStroke)
+                            if (!isDrawMode) {
+                                scheduleAutoConvertIfNeeded()
+                            }
+                        }
+                        return
+                    }
+                    TapEvaluationOutcome.STROKE -> Unit
+                }
+
+                // 2. Dense Target-Gated Scribble-to-Erase (ONLY activates when directly overlapping
+                //    existing ink strokes OR actual typed characters—never deletes cursive on blank space!)
+                if (latestToolMode == InkToolMode.PEN || latestToolMode == InkToolMode.MATH) {
+                    val strokeBox = finishedStroke.boundingBox()
+                    val isOverTable = strokeBox != null && isOverTableCard(strokeBox.centerX, strokeBox.centerY)
+                    val scribbleBounds = PenGestureDetector.detectScribble(finishedStroke, compactMode = isOverTable)
+                    if (scribbleBounds != null) {
+                        doubleTapDetector.reset()
+                        val scx = scribbleBounds.centerX
+                        val scy = scribbleBounds.centerY
+                        val hitsExistingInk = latestStrokes.any { existing ->
+                            existing.points.any { pt -> scribbleBounds.intersectsPoint(pt.x, pt.y, padding = 4f) }
+                        }
+                        if (hitsExistingInk) {
+                            latestOnEraseInBounds(scribbleBounds)
+                        }
+                        val clearedTableCell = latestOnScribbleClearTableCell(scx, scy, density.density)
+                        val overTable = isOverTableCard(scx, scy)
+                        val layout = textLayoutResult
+                        val hitsTypedText = if (!clearedTableCell && !overTable && layout != null && textFieldValue.text.isNotEmpty() && textContentHeightPx > 0f) {
+                            runCatching {
+                                val localCenterY = scribbleBounds.centerY - textOriginYPx
+                                if (localCenterY !in -16f..(textContentHeightPx + 18f)) {
+                                    false
+                                } else {
+                                    val line = layout.getLineForVerticalPosition(
+                                        localCenterY.coerceIn(0f, textContentHeightPx)
+                                    )
+                                    val lineLeft = layout.getLineLeft(line)
+                                    val lineRight = layout.getLineRight(line)
+                                    val localMinX = scribbleBounds.minX - textPadStartPx
+                                    val localMaxX = scribbleBounds.maxX - textPadStartPx
+                                    (lineRight - lineLeft) > 2f &&
+                                        localMaxX >= (lineLeft - 14f) && localMinX <= (lineRight + 14f)
+                                }
+                            }.getOrDefault(false)
+                        } else {
+                            false
+                        }
+
+                        if (clearedTableCell || hitsExistingInk || hitsTypedText) {
+                            if (clearedTableCell) {
+                                return
+                            }
+                            if (hitsExistingInk && !hitsTypedText) {
+                                latestOnShowStatus("Erased scribbled ink.")
+                            }
+                            if (hitsTypedText && layout != null) {
+                                runCatching {
+                                    val localCenterY = scribbleBounds.centerY - textOriginYPx
+                                    val safeY = localCenterY.coerceIn(0f, layout.size.height.toFloat())
+                                    val line = layout.getLineForVerticalPosition(safeY)
+                                    val lineRight = layout.getLineRight(line).coerceAtLeast(0f)
+                                    val localStartX = (scribbleBounds.minX - textPadStartPx).coerceIn(0f, lineRight)
+                                    val localEndX = (scribbleBounds.maxX - textPadStartPx).coerceIn(0f, lineRight)
+                                    val startOff = layout.getOffsetForPosition(Offset(localStartX, safeY))
+                                    val endOff = layout.getOffsetForPosition(Offset(localEndX, safeY))
+                                    val edited = TextFormattingHelper.eraseWordRange(
+                                        textFieldValue.text,
+                                        startOff,
+                                        endOff
+                                    )
+                                    if (edited.text != textFieldValue.text) {
+                                        applyTextEdit(edited, "Erased scribbled text.")
+                                    }
+                                }
+                            }
+                            return
+                        }
+                    }
+
+                    // 3. Pen Shortcuts ONLY when drawn directly over actual typed characters on that line
+                    //    (never on blank space to the right of short lines, and never mid-handwriting near ink!)
+                    val layout = textLayoutResult
+                    if (latestToolMode == InkToolMode.PEN && latestPenShortcuts && layout != null && textFieldValue.text.isNotEmpty() && textContentHeightPx > 0f) {
+                        val localStartX = strokeDownDocPos.x - textPadStartPx
+                        val localStartY = strokeDownDocPos.y - textOriginYPx
+                        val isDirectlyOnTypedText = runCatching {
+                            if (localStartY < -8f || localStartY > textContentHeightPx + 12f) {
+                                false
+                            } else {
+                                val line = layout.getLineForVerticalPosition(
+                                    localStartY.coerceIn(0f, textContentHeightPx)
+                                )
+                                val lineLeft = layout.getLineLeft(line)
+                                val lineRight = layout.getLineRight(line)
+                                val lineTop = layout.getLineTop(line)
+                                val lineBottom = layout.getLineBottom(line)
+                                (lineRight - lineLeft) > 4f &&
+                                    localStartX in (lineLeft - 6f)..(lineRight + 16f) &&
+                                    localStartY in (lineTop - 10f)..(lineBottom + 10f)
+                            }
+                        }.getOrDefault(false)
+
+                        val nearExistingInk = latestStrokes.any { existing ->
+                            !existing.isHighlighter && !existing.isShape &&
+                                (existing.boundingBox()?.intersectsPoint(
+                                    strokeDownDocPos.x,
+                                    strokeDownDocPos.y,
+                                    padding = 96f
+                                ) == true)
+                        }
+
+                        if (isDirectlyOnTypedText && !nearExistingInk) {
+                            when (val gesture = PenGestureDetector.detectPenShortcutOverText(finishedPoints)) {
+                                is PenGesture.InsertSpace -> {
+                                    runCatching {
+                                        val off = layout.getOffsetForPosition(
+                                            Offset(
+                                                (gesture.x - textPadStartPx).coerceAtLeast(0f),
+                                                (gesture.y - textOriginYPx).coerceIn(0f, layout.size.height.toFloat())
+                                            )
+                                        )
+                                        applyTextEdit(
+                                            TextFormattingHelper.insertSpaceAt(textFieldValue.text, off),
+                                            "Inserted space."
+                                        )
+                                    }
+                                    return
+                                }
+                                is PenGesture.InsertNewLine -> {
+                                    runCatching {
+                                        val off = layout.getOffsetForPosition(
+                                            Offset(
+                                                (gesture.x - textPadStartPx).coerceAtLeast(0f),
+                                                (gesture.y - textOriginYPx).coerceIn(0f, layout.size.height.toFloat())
+                                            )
+                                        )
+                                        applyTextEdit(
+                                            TextFormattingHelper.insertNewLineAt(textFieldValue.text, off),
+                                            "Inserted new line."
+                                        )
+                                    }
+                                    return
+                                }
+                                is PenGesture.InsertCaret -> {
+                                    runCatching {
+                                        val off = layout.getOffsetForPosition(
+                                            Offset(
+                                                (gesture.x - textPadStartPx).coerceAtLeast(0f),
+                                                (gesture.y - textOriginYPx).coerceIn(0f, layout.size.height.toFloat())
+                                            )
+                                        )
+                                        pendingInsertOffset = off
+                                        textFieldValue = textFieldValue.copy(selection = TextRange(off))
+                                        latestOnShowStatus("Insert point set — write words & double-tap to insert here.")
+                                    }
+                                    return
+                                }
+                                is PenGesture.ScribbleErase, PenGesture.None -> Unit
+                            }
+                        }
+                    }
+                }
+
+                // 4. Commit stroke (Draw mode saves freehand sketches with isDrawing=true, excluded from OCR;
+                //    Pen & Math modes ignore orphan accidental tap dots)
+                val isOrphanTapDot = !isDrawMode && latestToolMode != InkToolMode.HIGHLIGHTER && strokeMaxTravelPx < 6f && latestStrokes.none { existing ->
+                    !existing.isHighlighter && !existing.isShape && !existing.isDrawing &&
+                        (existing.boundingBox()?.intersectsPoint(
+                            strokeDownDocPos.x,
+                            strokeDownDocPos.y,
+                            padding = 72f
+                        ) == true)
+                }
+                if (!isOrphanTapDot) {
+                    latestOnStrokeCompleted(finishedStroke)
+                    scheduleAutoConvertIfNeeded()
+                }
+            }
+
+            MotionEvent.ACTION_CANCEL -> {
+                autoConvertJob?.cancel()
+                autoConvertJob = null
+                doubleTapDetector.reset()
+                activePoints.clear()
+                predictedPoint = null
+                shapeStart = null
+                shapeCurrent = null
+                eraserReticle = null
+                draggingIndices = emptySet()
+                dragDelta = Offset.Zero
+                lassoPathPoints.clear()
+                lassoDragging = false
+                lassoDragDelta = Offset.Zero
+                if (activeGestureIsErasing) {
+                    latestOnEndEraseTransaction()
+                }
+                activeGestureIsErasing = false
+                directTextDragging = false
+                isDraggingSelectedText = false
+                dragGhostPosInSurface = null
+                textDropOffset = null
+            }
+        }
+    }
+
+    if (showShortcutsDialog) {
+        PenShortcutsHelpDialog(onDismiss = { showShortcutsDialog = false })
+    }
+
+    if (showLassoMoveToPageDialog && computedPageCount > 1 && lassoSelectedIndices.isNotEmpty()) {
+        val selBounds = LassoSelectionHelper.computeSelectionBounds(latestStrokes, lassoSelectedIndices)
+        val currentY = selBounds?.minY ?: 0f
+        val selHeightPx = selBounds?.height ?: 120f
+        val lassoPageIdx = PageTransferHelper.computePageIndex(currentY, pageStridePx, computedPageCount)
+        MoveToPagePickerDialog(
+            currentPageIndex = lassoPageIdx,
+            pageCount = computedPageCount,
+            itemTitle = "Selection",
+            onDismiss = { showLassoMoveToPageDialog = false },
+            onSelectPage = { targetPageIndex ->
+                showLassoMoveToPageDialog = false
+                val targets = lassoSelectedIndices
+                if (targets.isNotEmpty()) {
+                    val bottomMarginPx = with(density) { (PAGE_GAP_DP + 16.dp).toPx() }
+                    val newY = PageTransferHelper.computeTargetPageY(
+                        currentY = currentY,
+                        targetPageIndex = targetPageIndex,
+                        pageStridePx = pageStridePx,
+                        itemHeightPx = selHeightPx,
+                        bottomMarginPx = bottomMarginPx
+                    )
+                    val deltaY = newY - currentY
+                    lassoSelectedIndices = emptySet()
+                    if (abs(deltaY) >= 0.5f) {
+                        latestOnMoveStrokes(targets, 0f, deltaY)
+                    }
+                    coroutineScope.launch {
+                        pageScrollState.animateScrollTo((targetPageIndex * pageStridePx * latestCanvasZoom).roundToInt())
+                    }
+                    latestOnShowStatus("Moved to Page ${targetPageIndex + 1}")
+                }
+            }
+        )
+    }
+
+    croppingAttachment?.let { target ->
+        ImageCropDialog(
+            attachment = target,
+            onDismiss = { croppingAttachment = null },
+            onApplyCrop = { cropRect ->
+                croppingAttachment = null
+                onCropAttachment(target, cropRect)
+            }
+        )
+    }
+
+    val toolbarPrimaryBg = if (eInkMode) {
+        MaterialTheme.colorScheme.surfaceVariant
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+    }
+    val toolbarSecondaryBg = if (eInkMode) {
+        MaterialTheme.colorScheme.surfaceVariant
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+    }
+    val toolbarDividerThickness = if (eInkMode) 1.dp else 0.5.dp
+    val chipColors = if (eInkMode) {
+        FilterChipDefaults.filterChipColors(
+            containerColor = MaterialTheme.colorScheme.surface,
+            labelColor = MaterialTheme.colorScheme.onSurface,
+            iconColor = MaterialTheme.colorScheme.onSurface,
+            selectedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+            selectedLabelColor = MaterialTheme.colorScheme.onSurface,
+            selectedLeadingIconColor = MaterialTheme.colorScheme.onSurface
+        )
+    } else {
+        FilterChipDefaults.filterChipColors()
+    }
+    val displayedPalette = if (toolMode == InkToolMode.HIGHLIGHTER) {
+        CanvasZoomHelper.HIGHLIGHTER_PALETTE
+    } else {
+        inkPalette
+    }
+
+    fun selectPaletteColor(argb: Long) {
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        if (toolMode == InkToolMode.HIGHLIGHTER) {
+            selectedColor = argb
+            lastHighlighterColor = argb
+        } else if (argb == HIGHLIGHTER_YELLOW) {
+            selectedColor = argb
+            lastHighlighterColor = argb
+            toolMode = InkToolMode.HIGHLIGHTER
+        } else {
+            selectedColor = argb
+            lastPenColor = argb
+            if (toolMode != InkToolMode.SHAPE &&
+                toolMode != InkToolMode.DRAW &&
+                toolMode != InkToolMode.MATH
+            ) {
+                toolMode = InkToolMode.PEN
+            }
+        }
+    }
+
+    Surface(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp)),
+        tonalElevation = if (eInkMode) 0.dp else 1.dp,
+        shape = RoundedCornerShape(12.dp)
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            if (minimalistMode) {
+                val minTouchTarget = WorkspaceErgonomicsPolicy.MIN_TOUCH_TARGET_DP.dp
+                // Minimalist Zen Floating Icon Dock (Goodnotes / Samsung Notes style)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(toolbarPrimaryBg)
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(WorkspaceErgonomicsPolicy.FLOATING_DOCK_CORNER_DP.dp),
+                        color = if (eInkMode) {
+                            MaterialTheme.colorScheme.surface
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        },
+                        tonalElevation = if (eInkMode) 0.dp else 3.dp,
+                        shadowElevation = if (eInkMode) 0.dp else 4.dp,
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = if (eInkMode) {
+                                MaterialTheme.colorScheme.outline
+                            } else {
+                                MaterialTheme.colorScheme.outlineVariant
+                            }
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            // Active Color/Stroke Dot Button + anchored DropdownMenu Popover Picker
+                            Box(contentAlignment = Alignment.Center) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(minTouchTarget)
+                                        .clip(CircleShape)
+                                        .clickable {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            showMinimalColorStrip = !showMinimalColorStrip
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(24.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(selectedColor))
+                                            .border(
+                                                width = if (showMinimalColorStrip) 2.5.dp else 1.5.dp,
+                                                color = if (showMinimalColorStrip) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    MaterialTheme.colorScheme.outline
+                                                },
+                                                shape = CircleShape
+                                            )
+                                    )
+                                }
+
+                                DropdownMenu(
+                                    expanded = showMinimalColorStrip,
+                                    onDismissRequest = { showMinimalColorStrip = false }
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            displayedPalette.forEach { argb ->
+                                                val selected = toolMode != InkToolMode.ERASER &&
+                                                    toolMode != InkToolMode.MOVE &&
+                                                    toolMode != InkToolMode.LASSO &&
+                                                    selectedColor == argb
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(minTouchTarget)
+                                                        .clip(CircleShape)
+                                                        .clickable {
+                                                            selectPaletteColor(argb)
+                                                            showMinimalColorStrip = false
+                                                        },
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(26.dp)
+                                                            .clip(CircleShape)
+                                                            .background(Color(argb))
+                                                            .border(
+                                                                width = if (selected) 2.5.dp else 1.dp,
+                                                                color = if (selected) MaterialTheme.colorScheme.primary else Color.Gray,
+                                                                shape = CircleShape
+                                                            )
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            IconButton(
+                                                onClick = {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    if (toolMode == InkToolMode.HIGHLIGHTER) {
+                                                        highlighterWidth = (highlighterWidth - 4f).coerceAtLeast(HIGHLIGHTER_MIN_WIDTH)
+                                                    } else {
+                                                        penWidth = (penWidth - 2f).coerceAtLeast(PEN_MIN_WIDTH)
+                                                    }
+                                                },
+                                                modifier = Modifier.size(minTouchTarget)
+                                            ) {
+                                                Icon(
+                                                    Icons.Default.Remove,
+                                                    contentDescription = "Decrease ink size",
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(((activeWidth / 2f).coerceIn(4f, 16f)).dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color(selectedColor))
+                                                    .border(0.5.dp, Color.Gray.copy(alpha = 0.5f), CircleShape)
+                                            )
+                                            Text(
+                                                text = "${activeWidth.roundToInt()} px",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                modifier = Modifier.padding(horizontal = 4.dp)
+                                            )
+                                            IconButton(
+                                                onClick = {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    if (toolMode == InkToolMode.HIGHLIGHTER) {
+                                                        highlighterWidth = (highlighterWidth + 4f).coerceAtMost(HIGHLIGHTER_MAX_WIDTH)
+                                                    } else {
+                                                        penWidth = (penWidth + 2f).coerceAtMost(PEN_MAX_WIDTH)
+                                                    }
+                                                },
+                                                modifier = Modifier.size(minTouchTarget)
+                                            ) {
+                                                Icon(
+                                                    Icons.Default.Add,
+                                                    contentDescription = "Increase ink size",
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            FilterChip(
+                                selected = osHandwritingMode,
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onToggleOsHandwritingMode()
+                                },
+                                label = { Text(StylusHandwritingRoutingPolicy.dockModeLabel(osHandwritingMode)) },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = if (osHandwritingMode) Icons.Default.TextFields else Icons.Default.Gesture,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                },
+                                colors = chipColors,
+                                modifier = Modifier.sizeIn(minWidth = minTouchTarget, minHeight = minTouchTarget)
+                            )
+
+                            FilterChip(
+                                selected = toolMode == InkToolMode.PEN,
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    toolMode = InkToolMode.PEN
+                                    selectedColor = lastPenColor
+                                },
+                                label = { Text("Pen") },
+                                leadingIcon = { Icon(Icons.Default.Edit, null, modifier = Modifier.size(16.dp)) },
+                                colors = chipColors,
+                                modifier = Modifier.sizeIn(minWidth = minTouchTarget, minHeight = minTouchTarget)
+                            )
+
+                            FilterChip(
+                                selected = toolMode == InkToolMode.HIGHLIGHTER,
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    toolMode = InkToolMode.HIGHLIGHTER
+                                    selectedColor = lastHighlighterColor
+                                },
+                                label = { Text("Highlight") },
+                                leadingIcon = { Icon(Icons.Default.Brush, null, modifier = Modifier.size(16.dp)) },
+                                colors = chipColors,
+                                modifier = Modifier.sizeIn(minWidth = minTouchTarget, minHeight = minTouchTarget)
+                            )
+
+                            FilterChip(
+                                selected = toolMode == InkToolMode.ERASER,
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    toolMode = InkToolMode.ERASER
+                                },
+                                label = { Text("Eraser") },
+                                leadingIcon = { Icon(Icons.Default.CleaningServices, null, modifier = Modifier.size(16.dp)) },
+                                colors = chipColors,
+                                modifier = Modifier.sizeIn(minWidth = minTouchTarget, minHeight = minTouchTarget)
+                            )
+
+                            FilterChip(
+                                selected = toolMode == InkToolMode.LASSO,
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    toolMode = InkToolMode.LASSO
+                                },
+                                label = { Text("Lasso") },
+                                leadingIcon = { Icon(Icons.Default.SelectAll, null, modifier = Modifier.size(16.dp)) },
+                                colors = chipColors,
+                                modifier = Modifier.sizeIn(minWidth = minTouchTarget, minHeight = minTouchTarget)
+                            )
+
+                            IconButton(
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onUndo()
+                                },
+                                enabled = canUndo,
+                                modifier = Modifier.size(minTouchTarget)
+                            ) {
+                                Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo ink")
+                            }
+                            IconButton(
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onRedo()
+                                },
+                                enabled = canRedo,
+                                modifier = Modifier.size(minTouchTarget)
+                            ) {
+                                Icon(Icons.AutoMirrored.Filled.Redo, contentDescription = "Redo ink")
+                            }
+
+                            FilterChip(
+                                selected = showExpandedTools,
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    showExpandedTools = !showExpandedTools
+                                },
+                                label = { Text(if (showExpandedTools) "Less" else "More") },
+                                leadingIcon = { Icon(Icons.Default.Tune, null, modifier = Modifier.size(16.dp)) },
+                                colors = chipColors,
+                                modifier = Modifier.sizeIn(minWidth = minTouchTarget, minHeight = minTouchTarget)
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider(thickness = toolbarDividerThickness)
+
+                // On-demand Expanded Tools (Draw, Math, Move, Shapes, Palm Rejection, Text Box, Formatting, Pen Shortcuts)
+                if (showExpandedTools) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(toolbarSecondaryBg)
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        FilterChip(
+                            selected = toolMode == InkToolMode.DRAW,
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                toolMode = InkToolMode.DRAW
+                                selectedColor = lastPenColor
+                            },
+                            label = { Text("Draw") },
+                            leadingIcon = { Icon(Icons.Default.Gesture, null, modifier = Modifier.size(16.dp)) },
+                            colors = chipColors
+                        )
+
+                        FilterChip(
+                            selected = toolMode == InkToolMode.MATH,
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                toolMode = InkToolMode.MATH
+                                selectedColor = lastPenColor
+                            },
+                            label = { Text("Math") },
+                            leadingIcon = { Icon(Icons.Default.Calculate, null, modifier = Modifier.size(16.dp)) },
+                            colors = chipColors
+                        )
+
+                        FilterChip(
+                            selected = toolMode == InkToolMode.MOVE,
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                toolMode = InkToolMode.MOVE
+                            },
+                            label = { Text("Move") },
+                            leadingIcon = { Icon(Icons.Default.OpenWith, null, modifier = Modifier.size(16.dp)) },
+                            colors = chipColors
+                        )
+
+                        FilterChip(
+                            selected = toolMode == InkToolMode.SHAPE,
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                toolMode = InkToolMode.SHAPE
+                                selectedColor = lastPenColor
+                            },
+                            label = { Text("Shapes") },
+                            leadingIcon = { Icon(Icons.Default.Category, null, modifier = Modifier.size(16.dp)) },
+                            colors = chipColors
+                        )
+
+                        if (toolMode == InkToolMode.SHAPE) {
+                            ShapeKind.entries.forEach { kind ->
+                                FilterChip(
+                                    selected = selectedShape == kind,
+                                    onClick = { selectedShape = kind },
+                                    label = { Text(kind.label, style = MaterialTheme.typography.labelMedium) },
+                                    colors = chipColors
+                                )
+                            }
+                        }
+
+                        FilterChip(
+                            selected = stylusOnlyPalmRejection,
+                            onClick = onTogglePalmRejection,
+                            label = { Text(if (stylusOnlyPalmRejection) "Stylus Ink / Touch Type" else "Draw with Touch") },
+                            colors = chipColors
+                        )
+
+                        IconButton(onClick = onClear, enabled = strokes.isNotEmpty(), modifier = Modifier.size(34.dp)) {
+                            Icon(Icons.Default.DeleteSweep, contentDescription = "Clear ink")
+                        }
+                    }
+
+                    HorizontalDivider(thickness = toolbarDividerThickness)
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(toolbarSecondaryBg)
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 10.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        IconButton(
+                            onClick = {
+                                applyTextEdit(
+                                    TextFormattingHelper.outdentLines(
+                                        textFieldValue.text,
+                                        textFieldValue.selection.start,
+                                        textFieldValue.selection.end
+                                    )
+                                )
+                            },
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.FormatIndentDecrease, contentDescription = "Outdent", modifier = Modifier.size(18.dp))
+                        }
+                        IconButton(
+                            onClick = {
+                                applyTextEdit(
+                                    TextFormattingHelper.indentLines(
+                                        textFieldValue.text,
+                                        textFieldValue.selection.start,
+                                        textFieldValue.selection.end
+                                    )
+                                )
+                            },
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.FormatIndentIncrease, contentDescription = "Indent", modifier = Modifier.size(18.dp))
+                        }
+                        IconButton(
+                            onClick = {
+                                applyTextEdit(
+                                    TextFormattingHelper.toggleBulletList(
+                                        textFieldValue.text,
+                                        textFieldValue.selection.start,
+                                        textFieldValue.selection.end
+                                    )
+                                )
+                            },
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.FormatListBulleted, contentDescription = "Bullet list", modifier = Modifier.size(18.dp))
+                        }
+                        IconButton(
+                            onClick = {
+                                applyTextEdit(
+                                    TextFormattingHelper.toggleNumberedList(
+                                        textFieldValue.text,
+                                        textFieldValue.selection.start,
+                                        textFieldValue.selection.end
+                                    )
+                                )
+                            },
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Icon(Icons.Default.FormatListNumbered, contentDescription = "Numbered list", modifier = Modifier.size(18.dp))
+                        }
+                        IconButton(
+                            onClick = {
+                                applyTextEdit(
+                                    TextFormattingHelper.toggleChecklist(
+                                        textFieldValue.text,
+                                        textFieldValue.selection.start,
+                                        textFieldValue.selection.end
+                                    )
+                                )
+                            },
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Icon(Icons.Default.CheckBox, contentDescription = "Checklist", modifier = Modifier.size(18.dp))
+                        }
+
+                        Spacer(Modifier.width(4.dp))
+
+                        AssistChip(
+                            onClick = onAddTextBox,
+                            label = { Text("+ Text Box", style = MaterialTheme.typography.labelMedium) },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Default.TextFields,
+                                    contentDescription = "Add floating text box",
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        )
+
+                        AssistChip(
+                            onClick = onAddTable,
+                            label = { Text("+ Table", style = MaterialTheme.typography.labelMedium) },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Default.GridOn,
+                                    contentDescription = "Add interactive table",
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        )
+
+                        Spacer(Modifier.width(8.dp))
+
+                        FilterChip(
+                            selected = penShortcutsEnabled,
+                            onClick = { penShortcutsEnabled = !penShortcutsEnabled },
+                            label = { Text("Pen Shortcuts", style = MaterialTheme.typography.labelMedium) },
+                            colors = chipColors
+                        )
+
+                        IconButton(
+                            onClick = { showShortcutsDialog = true },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.HelpOutline, contentDescription = "Pen shortcuts guide", modifier = Modifier.size(18.dp))
+                        }
+                    }
+
+                    HorizontalDivider(thickness = toolbarDividerThickness)
+                }
+            } else {
+                // Full 2-Row Toolbar (minimalistMode == false)
+                // Row 1: Ink colors, tools (Pen, Draw, Math, Highlight, Move, Shapes, Eraser), ink size -/+, palm rejection, undo/redo
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(toolbarPrimaryBg)
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    displayedPalette.forEach { argb ->
+                        val selected = toolMode != InkToolMode.ERASER && toolMode != InkToolMode.MOVE && toolMode != InkToolMode.LASSO && selectedColor == argb
+                        Box(
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .background(Color(argb))
+                                .border(
+                                    width = if (selected) 2.5.dp else 1.dp,
+                                    color = if (selected) MaterialTheme.colorScheme.primary else Color.Gray,
+                                    shape = CircleShape
+                                )
+                                .clickable { selectPaletteColor(argb) }
+                        )
+                    }
+
+                    FilterChip(
+                        selected = osHandwritingMode,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onToggleOsHandwritingMode()
+                        },
+                        label = { Text(StylusHandwritingRoutingPolicy.dockModeLabel(osHandwritingMode)) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = if (osHandwritingMode) Icons.Default.TextFields else Icons.Default.Gesture,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        colors = chipColors
+                    )
+
+                    FilterChip(
+                        selected = toolMode == InkToolMode.PEN,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            toolMode = InkToolMode.PEN
+                            selectedColor = lastPenColor
+                        },
+                        label = { Text("Pen") },
+                        leadingIcon = { Icon(Icons.Default.Edit, null, modifier = Modifier.size(16.dp)) },
+                        colors = chipColors
+                    )
+
+                    FilterChip(
+                        selected = toolMode == InkToolMode.DRAW,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            toolMode = InkToolMode.DRAW
+                            selectedColor = lastPenColor
+                        },
+                        label = { Text("Draw") },
+                        leadingIcon = { Icon(Icons.Default.Gesture, null, modifier = Modifier.size(16.dp)) },
+                        colors = chipColors
+                    )
+
+                    FilterChip(
+                        selected = toolMode == InkToolMode.MATH,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            toolMode = InkToolMode.MATH
+                            selectedColor = lastPenColor
+                        },
+                        label = { Text("Math") },
+                        leadingIcon = { Icon(Icons.Default.Calculate, null, modifier = Modifier.size(16.dp)) },
+                        colors = chipColors
+                    )
+
+                    FilterChip(
+                        selected = toolMode == InkToolMode.HIGHLIGHTER,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            toolMode = InkToolMode.HIGHLIGHTER
+                            selectedColor = lastHighlighterColor
+                        },
+                        label = { Text("Highlight") },
+                        leadingIcon = { Icon(Icons.Default.Brush, null, modifier = Modifier.size(16.dp)) },
+                        colors = chipColors
+                    )
+
+                    FilterChip(
+                        selected = toolMode == InkToolMode.MOVE,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            toolMode = InkToolMode.MOVE
+                        },
+                        label = { Text("Move") },
+                        leadingIcon = { Icon(Icons.Default.OpenWith, null, modifier = Modifier.size(16.dp)) },
+                        colors = chipColors
+                    )
+
+                    FilterChip(
+                        selected = toolMode == InkToolMode.LASSO,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            toolMode = InkToolMode.LASSO
+                        },
+                        label = { Text("Lasso") },
+                        leadingIcon = { Icon(Icons.Default.SelectAll, null, modifier = Modifier.size(16.dp)) },
+                        colors = chipColors
+                    )
+
+                    FilterChip(
+                        selected = toolMode == InkToolMode.SHAPE,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            toolMode = InkToolMode.SHAPE
+                            selectedColor = lastPenColor
+                        },
+                        label = { Text("Shapes") },
+                        leadingIcon = { Icon(Icons.Default.Category, null, modifier = Modifier.size(16.dp)) },
+                        colors = chipColors
+                    )
+
+                    FilterChip(
+                        selected = toolMode == InkToolMode.ERASER,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            toolMode = InkToolMode.ERASER
+                        },
+                        label = { Text("Eraser") },
+                        leadingIcon = { Icon(Icons.Default.CleaningServices, null, modifier = Modifier.size(16.dp)) },
+                        colors = chipColors
+                    )
+
+                    // Adjustable Pen / Highlighter Ink Size (- / dot / +)
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        tonalElevation = if (eInkMode) 0.dp else 1.dp
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 2.dp)
+                        ) {
+                            IconButton(
+                                onClick = {
+                                    if (toolMode == InkToolMode.HIGHLIGHTER) {
+                                        highlighterWidth = (highlighterWidth - 4f).coerceAtLeast(HIGHLIGHTER_MIN_WIDTH)
+                                    } else {
+                                        penWidth = (penWidth - 2f).coerceAtLeast(PEN_MIN_WIDTH)
+                                    }
+                                },
+                                modifier = Modifier.size(30.dp)
+                            ) {
+                                Icon(Icons.Default.Remove, contentDescription = "Decrease ink size", modifier = Modifier.size(16.dp))
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(((activeWidth / 2f).coerceIn(4f, 16f)).dp)
+                                    .clip(CircleShape)
+                                    .background(Color(selectedColor))
+                                    .border(0.5.dp, Color.Gray.copy(alpha = 0.5f), CircleShape)
+                            )
+                            Text(
+                                text = "${activeWidth.roundToInt()}",
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(horizontal = 4.dp)
+                            )
+                            IconButton(
+                                onClick = {
+                                    if (toolMode == InkToolMode.HIGHLIGHTER) {
+                                        highlighterWidth = (highlighterWidth + 4f).coerceAtMost(HIGHLIGHTER_MAX_WIDTH)
+                                    } else {
+                                        penWidth = (penWidth + 2f).coerceAtMost(PEN_MAX_WIDTH)
+                                    }
+                                },
+                                modifier = Modifier.size(30.dp)
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = "Increase ink size", modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
+
+                    FilterChip(
+                        selected = stylusOnlyPalmRejection,
+                        onClick = onTogglePalmRejection,
+                        label = { Text(if (stylusOnlyPalmRejection) "Stylus Ink / Touch Type" else "Draw with Touch") },
+                        colors = chipColors
+                    )
+
+                    IconButton(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onUndo()
+                        },
+                        enabled = canUndo,
+                        modifier = Modifier.size(WorkspaceErgonomicsPolicy.MIN_TOUCH_TARGET_DP.dp)
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo ink")
+                    }
+                    IconButton(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onRedo()
+                        },
+                        enabled = canRedo,
+                        modifier = Modifier.size(WorkspaceErgonomicsPolicy.MIN_TOUCH_TARGET_DP.dp)
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.Redo, contentDescription = "Redo ink")
+                    }
+                    IconButton(onClick = onClear, enabled = strokes.isNotEmpty(), modifier = Modifier.size(34.dp)) {
+                        Icon(Icons.Default.DeleteSweep, contentDescription = "Clear ink")
+                    }
+                }
+
+                HorizontalDivider(thickness = toolbarDividerThickness)
+
+                // Row 2: Text formatting (Indent, Outdent, Bullets, Numbering, Checklist) + Shape picker + Pen Shortcuts
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(toolbarSecondaryBg)
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 10.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    IconButton(
+                        onClick = {
+                            applyTextEdit(
+                                TextFormattingHelper.outdentLines(
+                                    textFieldValue.text,
+                                    textFieldValue.selection.start,
+                                    textFieldValue.selection.end
+                                )
+                            )
+                        },
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.FormatIndentDecrease, contentDescription = "Outdent", modifier = Modifier.size(18.dp))
+                    }
+                    IconButton(
+                        onClick = {
+                            applyTextEdit(
+                                TextFormattingHelper.indentLines(
+                                    textFieldValue.text,
+                                    textFieldValue.selection.start,
+                                    textFieldValue.selection.end
+                                )
+                            )
+                        },
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.FormatIndentIncrease, contentDescription = "Indent", modifier = Modifier.size(18.dp))
+                    }
+                    IconButton(
+                        onClick = {
+                            applyTextEdit(
+                                TextFormattingHelper.toggleBulletList(
+                                    textFieldValue.text,
+                                    textFieldValue.selection.start,
+                                    textFieldValue.selection.end
+                                )
+                            )
+                        },
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.FormatListBulleted, contentDescription = "Bullet list", modifier = Modifier.size(18.dp))
+                    }
+                    IconButton(
+                        onClick = {
+                            applyTextEdit(
+                                TextFormattingHelper.toggleNumberedList(
+                                    textFieldValue.text,
+                                    textFieldValue.selection.start,
+                                    textFieldValue.selection.end
+                                )
+                            )
+                        },
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(Icons.Default.FormatListNumbered, contentDescription = "Numbered list", modifier = Modifier.size(18.dp))
+                    }
+                    IconButton(
+                        onClick = {
+                            applyTextEdit(
+                                TextFormattingHelper.toggleChecklist(
+                                    textFieldValue.text,
+                                    textFieldValue.selection.start,
+                                    textFieldValue.selection.end
+                                )
+                            )
+                        },
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(Icons.Default.CheckBox, contentDescription = "Checklist", modifier = Modifier.size(18.dp))
+                    }
+
+                    Spacer(Modifier.width(4.dp))
+
+                    AssistChip(
+                        onClick = onAddTextBox,
+                        label = { Text("+ Text Box", style = MaterialTheme.typography.labelMedium) },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Default.TextFields,
+                                contentDescription = "Add floating text box",
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    )
+
+                    AssistChip(
+                        onClick = onAddTable,
+                        label = { Text("+ Table", style = MaterialTheme.typography.labelMedium) },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Default.GridOn,
+                                contentDescription = "Add interactive table",
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    )
+
+                    if (toolMode == InkToolMode.SHAPE) {
+                        Spacer(Modifier.width(6.dp))
+                        ShapeKind.entries.forEach { kind ->
+                            FilterChip(
+                                selected = selectedShape == kind,
+                                onClick = { selectedShape = kind },
+                                label = { Text(kind.label, style = MaterialTheme.typography.labelMedium) },
+                                colors = chipColors
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.width(8.dp))
+
+                    FilterChip(
+                        selected = penShortcutsEnabled,
+                        onClick = { penShortcutsEnabled = !penShortcutsEnabled },
+                        label = { Text("Pen Shortcuts", style = MaterialTheme.typography.labelMedium) },
+                        colors = chipColors
+                    )
+
+                    IconButton(
+                        onClick = { showShortcutsDialog = true },
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.HelpOutline, contentDescription = "Pen shortcuts guide", modifier = Modifier.size(18.dp))
+                    }
+                }
+
+                if (eInkMode) {
+                    HorizontalDivider(thickness = toolbarDividerThickness)
+                }
+            }
+
+            // Unified Infinitely Scrollable Paper Surface wrapped in native StylusInterceptFrameLayout
+            val outerPaperBg = when {
+                eInkMode -> Color(eInkTone.paperBg)
+                effectiveDarkCanvas -> Color(0xFF1A1A1E)
+                else -> Color(0xFFFCFBF8)
+            }
+            var isDragHovering by remember { mutableStateOf(false) }
+            val canvasDragAndDropTarget = remember {
+                object : DragAndDropTarget {
+                    override fun onStarted(event: DragAndDropEvent) {
+                        isDragHovering = true
+                    }
+
+                    override fun onEntered(event: DragAndDropEvent) {
+                        isDragHovering = true
+                    }
+
+                    override fun onExited(event: DragAndDropEvent) {
+                        isDragHovering = false
+                    }
+
+                    override fun onEnded(event: DragAndDropEvent) {
+                        isDragHovering = false
+                    }
+
+                    override fun onDrop(event: DragAndDropEvent): Boolean {
+                        isDragHovering = false
+                        val dragEvent = event.toAndroidDragEvent()
+                        val clipData = dragEvent.clipData ?: return false
+                        if (clipData.itemCount <= 0) return false
+                        val desc = dragEvent.clipDescription ?: clipData.description
+                        val mimeTypes = if (desc != null) {
+                            (0 until desc.mimeTypeCount).mapNotNull { idx -> desc.getMimeType(idx) }
+                        } else {
+                            emptyList()
+                        }
+                        val item = clipData.getItemAt(0)
+                        val uri = item.uri
+                        val text = item.text?.toString()?.trim()
+                        return when (
+                            DragAndDropPayloadPolicy.classifyDrop(
+                                mimeTypes = mimeTypes,
+                                hasText = !text.isNullOrEmpty(),
+                                hasUri = uri != null
+                            )
+                        ) {
+                            DropAction.IMPORT_PDF -> uri?.let { latestOnDropPdfUri(it.toString()); true } ?: false
+                            DropAction.INSERT_IMAGE -> uri?.let { latestOnDropImageUri(it.toString()); true } ?: false
+                            DropAction.INSERT_TEXT -> if (!text.isNullOrEmpty()) {
+                                latestOnDropText(text)
+                                true
+                            } else {
+                                false
+                            }
+                            DropAction.IGNORE -> false
+                        }
+                    }
+                }
+            }
+            if (StylusHandwritingRoutingPolicy.shouldShowOsHandwritingSettingsHint(
+                    osHandwritingMode = osHandwritingMode,
+                    isOsHandwritingAvailable = osHandwritingAvailable
+                ) && !dismissedOsHandwritingHint
+            ) {
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "OS handwriting is off in Android Settings — using built-in pen ink.",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        TextButton(
+                            onClick = onOpenStylusSettings,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Text("Enable in Settings", style = MaterialTheme.typography.labelMedium)
+                        }
+                        IconButton(
+                            onClick = { dismissedOsHandwritingHint = true },
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Dismiss handwriting settings hint",
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .background(outerPaperBg)
+                    .then(
+                        if (isDragHovering) {
+                            Modifier.border(3.dp, MaterialTheme.colorScheme.primary)
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .dragAndDropTarget(
+                        shouldStartDragAndDrop = { event ->
+                            val desc = event.toAndroidDragEvent().clipDescription
+                            val mimeTypes = if (desc != null) {
+                                (0 until desc.mimeTypeCount).mapNotNull { idx -> desc.getMimeType(idx) }
+                            } else {
+                                emptyList()
+                            }
+                            DragAndDropPayloadPolicy.classifyDrop(
+                                mimeTypes = mimeTypes,
+                                hasText = mimeTypes.any { it.startsWith("text/") },
+                                hasUri = true
+                            ) != DropAction.IGNORE
+                        },
+                        target = canvasDragAndDropTarget
+                    )
+                    .onGloballyPositioned { outerSurfaceCoords = it }
+            ) {
+                AndroidView(
+                    modifier = Modifier.fillMaxSize(),
+                    factory = { ctx ->
+                        val container = StylusInterceptFrameLayout(ctx).apply {
+                            layoutParams = ViewGroup.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT
+                            )
+                        }
+                        val childCompose = ComposeView(ctx).apply {
+                            layoutParams = ViewGroup.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT
+                            )
+                            // isAutoHandwritingEnabled = false is applied dynamically when drawing vector ink
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                                isAutoHandwritingEnabled = StylusHandwritingRoutingPolicy.shouldEnableAutoHandwritingOnCanvas(
+                                    osHandwritingMode = latestOsHandwritingMode,
+                                    isPenTool = latestToolMode == InkToolMode.PEN,
+                                    isOsHandwritingAvailable = latestOsHandwritingAvailable
+                                )
+                            }
+                            setParentCompositionContext(parentComposition)
+                            setContent {
+                                val isDarkPaper = AdaptiveInkColorPolicy.resolveIsDarkPaper(
+                                    isDarkPaperTemplate = latestPaperTemplate == PaperTemplate.DARK,
+                                    darkMode = latestDarkMode,
+                                    eInkMode = latestEInkMode
+                                )
+                                val currentZoom = canvasZoom
+                                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                                    val viewportWidthDp = maxWidth
+                                    val viewportHeightDp = maxHeight
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .verticalScroll(pageScrollState)
+                                            .horizontalScroll(pageHorizontalScrollState)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .width(viewportWidthDp * currentZoom)
+                                                .height(latestPageHeightDp * currentZoom)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .wrapContentSize(align = Alignment.TopStart, unbounded = true)
+                                                    .requiredSize(
+                                                        width = viewportWidthDp,
+                                                        height = latestPageHeightDp
+                                                    )
+                                                    .graphicsLayer {
+                                                        scaleX = currentZoom
+                                                        scaleY = currentZoom
+                                                        transformOrigin = TransformOrigin(0f, 0f)
+                                                    }
+                                                    .onGloballyPositioned { coords ->
+                                                        val w = coords.size.width.toFloat()
+                                                        if (abs(w - canvasWidthPx) > 4f) {
+                                                            canvasWidthPx = w
+                                                        }
+                                                    }
+                                            ) {
+                                        val imageAttachments = latestAttachments.filter {
+                                            runCatching { AttachmentType.valueOf(it.type) }.getOrNull() == AttachmentType.IMAGE
+                                        }
+                                        val textBoxAttachments = latestAttachments.filter {
+                                            runCatching { AttachmentType.valueOf(it.type) }.getOrNull() == AttachmentType.TEXT_BOX
+                                        }
+                                        val tableAttachments = latestAttachments.filter {
+                                            runCatching { AttachmentType.valueOf(it.type) }.getOrNull() == AttachmentType.TABLE
+                                        }
+                                        val audioAttachments = latestAttachments.filter {
+                                            runCatching { AttachmentType.valueOf(it.type) }.getOrNull() == AttachmentType.AUDIO
+                                        }
+                                        val nonImageAttachments = latestAttachments.filter {
+                                            val type = runCatching { AttachmentType.valueOf(it.type) }.getOrDefault(AttachmentType.LINK)
+                                            type != AttachmentType.IMAGE && type != AttachmentType.TEXT_BOX && type != AttachmentType.TABLE && type != AttachmentType.AUDIO
+                                        }
+
+                                        val pagedLabelPaint = remember {
+                                            android.graphics.Paint().apply {
+                                                isAntiAlias = true
+                                                textAlign = android.graphics.Paint.Align.RIGHT
+                                            }
+                                        }
+
+                                        // Layer 1: Configurable Paper Template background (+ discrete Paged sheets)
+                                        Canvas(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .then(
+                                                    if (StylusHandwritingRoutingPolicy.shouldEnableAutoHandwritingOnCanvas(
+                                                            osHandwritingMode = latestOsHandwritingMode,
+                                                            isPenTool = latestToolMode == InkToolMode.PEN,
+                                                            isOsHandwritingAvailable = latestOsHandwritingAvailable
+                                                        )
+                                                    ) {
+                                                        Modifier.handwritingDetector { bodyFocusRequester.requestFocus() }
+                                                    } else {
+                                                        Modifier
+                                                    }
+                                                )
+                                                .pointerInput(Unit) {
+                                                    detectTapGestures {
+                                                        selectedImageId = null
+                                                        selectedTableId = null
+                                                    }
+                                                }
+                                        ) {
+                                            val safeZoom = latestCanvasZoom.coerceAtLeast(0.01f)
+                                            val scrollY = pageScrollState.value.toFloat()
+                                            val visibleTopPx = scrollY / safeZoom
+                                            val visibleBottomPx = (scrollY + viewportHeightDp.toPx()) / safeZoom
+                                            drawPaperTemplate(
+                                                template = latestPaperTemplate,
+                                                eInkMode = latestEInkMode,
+                                                eInkTone = latestEInkTone,
+                                                darkMode = latestDarkMode,
+                                                visibleTopPx = visibleTopPx,
+                                                visibleBottomPx = visibleBottomPx
+                                            )
+                                            if (latestIsPaged) {
+                                                val pageHeightPx = PAGE_HEIGHT_DP.toPx()
+                                                val pageGapPx = PAGE_GAP_DP.toPx()
+                                                val stridePx = PAGE_STRIDE_DP.toPx()
+                                                val isDark = isDarkPaper
+                                                val deskGapColor = if (isDark) Color(0xFF0E1015) else Color(0xFFE0E2E8)
+                                                val borderColor = if (isDark) Color(0xFF3A3F4B) else Color(0xFFC5C9D1)
+                                                val labelPaint = pagedLabelPaint.apply {
+                                                    textSize = 12.sp.toPx()
+                                                    color = if (isDark) {
+                                                        android.graphics.Color.argb(185, 180, 188, 204)
+                                                    } else {
+                                                        android.graphics.Color.argb(170, 90, 96, 110)
+                                                    }
+                                                }
+                                                for (i in 0 until latestComputedPageCount) {
+                                                    val pageTop = i * stridePx
+                                                    val pageBottom = pageTop + pageHeightPx
+                                                    drawRect(
+                                                        color = borderColor,
+                                                        topLeft = Offset(1f, pageTop + 1f),
+                                                        size = Size(
+                                                            (size.width - 2f).coerceAtLeast(0f),
+                                                            (pageHeightPx - 2f).coerceAtLeast(0f)
+                                                        ),
+                                                        style = Stroke(width = 1.5f)
+                                                    )
+                                                    drawContext.canvas.nativeCanvas.drawText(
+                                                        "Page ${i + 1}",
+                                                        (size.width - 18.dp.toPx()).coerceAtLeast(48f),
+                                                        pageBottom - 12.dp.toPx(),
+                                                        labelPaint
+                                                    )
+                                                    if (pageBottom < size.height) {
+                                                        drawRect(
+                                                            color = deskGapColor,
+                                                            topLeft = Offset(0f, pageBottom),
+                                                            size = Size(size.width, pageGapPx)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        // Layer 2: Native keyboard text editor + inline embedded images/media
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(
+                                                    start = TEXT_PAD_START,
+                                                    end = TEXT_PAD_END,
+                                                    top = TEXT_PAD_TOP,
+                                                    bottom = 120.dp
+                                                )
+                                        ) {
+                                            LaunchedEffect(nonImageAttachments.isEmpty()) {
+                                                if (nonImageAttachments.isEmpty()) {
+                                                    inlineAttachmentsBlockHeightPx = 0f
+                                                }
+                                            }
+                                            if (nonImageAttachments.isNotEmpty()) {
+                                                Box(
+                                                    modifier = Modifier.onGloballyPositioned { coords ->
+                                                        val measuredHeight = coords.size.height.toFloat() + with(density) { 14.dp.toPx() }
+                                                        if (abs(measuredHeight - inlineAttachmentsBlockHeightPx) > 1f) {
+                                                            inlineAttachmentsBlockHeightPx = measuredHeight
+                                                        }
+                                                    }
+                                                ) {
+                                                    InlineNoteAttachments(
+                                                        attachments = nonImageAttachments,
+                                                        playingAudioUri = latestPlayingAudioUri,
+                                                        onToggleAudio = latestOnToggleAudio,
+                                                        onDeleteAttachment = latestOnDeleteAttachment
+                                                    )
+                                                }
+                                                Spacer(Modifier.height(14.dp))
+                                            }
+
+                                            Box(modifier = Modifier.fillMaxWidth()) {
+                                                if (textFieldValue.text.isEmpty()) {
+                                                    Text(
+                                                        text = "Tap anywhere to type with your keyboard, or write with your Lenovo Tab Pen Plus...",
+                                                        style = MaterialTheme.typography.bodyLarge.copy(
+                                                            fontSize = 18.sp,
+                                                            lineHeight = 28.sp,
+                                                            fontFamily = if (latestEInkMode) FontFamily.Serif else MaterialTheme.typography.bodyLarge.fontFamily
+                                                        ),
+                                                        color = if (isDarkPaper) {
+                                                            Color(0xFF9AA0A6).copy(alpha = 0.65f)
+                                                        } else {
+                                                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                                                        }
+                                                    )
+                                                }
+                                                BasicTextField(
+                                                    value = textFieldValue,
+                                                    onValueChange = { updated ->
+                                                        if (selectedImageId != null) {
+                                                            selectedImageId = null
+                                                        }
+                                                        if (selectedTableId != null) {
+                                                            selectedTableId = null
+                                                        }
+                                                        textFieldValue = updated
+                                                        if (updated.text != lastEmittedBody) {
+                                                            lastEmittedBody = updated.text
+                                                            latestOnBodyChange(updated.text)
+                                                        }
+                                                    },
+                                                    onTextLayout = { layout ->
+                                                        textLayoutResult = layout
+                                                        val actualBottom = if (layout.lineCount > 0) {
+                                                            layout.getLineBottom(layout.lineCount - 1)
+                                                        } else {
+                                                            0f
+                                                        }
+                                                        if (abs(actualBottom - textContentHeightPx) > 4f) {
+                                                            textContentHeightPx = actualBottom
+                                                        }
+                                                    },
+                                                    textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                                        fontSize = 18.sp,
+                                                        lineHeight = 28.sp,
+                                                        fontFamily = if (latestEInkMode) FontFamily.Serif else MaterialTheme.typography.bodyLarge.fontFamily,
+                                                        color = when {
+                                                            isDarkPaper -> Color(0xFFE6E6EA)
+                                                            latestEInkMode -> Color(0xFF141414)
+                                                            else -> Color(0xFF1A1C1E)
+                                                        }
+                                                    ),
+                                                    cursorBrush = SolidColor(
+                                                        when {
+                                                            isDarkPaper -> Color(0xFF8AB4F8)
+                                                            latestEInkMode -> Color(0xFF141414)
+                                                            else -> MaterialTheme.colorScheme.primary
+                                                        }
+                                                    ),
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .defaultMinSize(
+                                                            minHeight = (latestPageHeightDp - TEXT_PAD_TOP - 120.dp)
+                                                                .coerceAtLeast(viewportHeightDp)
+                                                        )
+                                                        .focusRequester(bodyFocusRequester)
+                                                        .then(
+                                                            if (StylusHandwritingRoutingPolicy.shouldEnableAutoHandwritingOnCanvas(
+                                                                    osHandwritingMode = latestOsHandwritingMode,
+                                                                    isPenTool = latestToolMode == InkToolMode.PEN,
+                                                                    isOsHandwritingAvailable = latestOsHandwritingAvailable
+                                                                )
+                                                            ) {
+                                                                Modifier.handwritingHandler()
+                                                            } else {
+                                                                Modifier
+                                                            }
+                                                        )
+                                                )
+                                            }
+                                        }
+
+                                        // Layer 2.5: Draggable, Resizable, Croppable Embedded Images
+                                        imageAttachments.forEachIndexed { index, imgItem ->
+                                            key(imgItem.id) {
+                                                val fallbackY = maxOf(latestTextOriginYPx + textContentHeightPx + 32f, 120f) + index * 260f
+                                                DraggableResizableImageCard(
+                                                    item = imgItem,
+                                                    defaultY = fallbackY,
+                                                    canvasWidthPx = canvasWidthPx,
+                                                    isDarkPaper = isDarkPaper,
+                                                    onUpdateAttachment = { updatedAtt ->
+                                                        val densityVal = density.density
+                                                        val (oldW, oldH) = ImageCardInteractionHelper.clampCardSizeDp(
+                                                            imgItem.widthDp,
+                                                            imgItem.heightDp
+                                                        )
+                                                        val oldLeft = if (imgItem.posX < 0f || imgItem.posY < 0f) 24f else imgItem.posX
+                                                        val oldTop = if (imgItem.posX < 0f || imgItem.posY < 0f) {
+                                                            fallbackY.coerceAtLeast(0f)
+                                                        } else {
+                                                            imgItem.posY
+                                                        }
+                                                        val oldRight = oldLeft + oldW * densityVal
+                                                        val oldBottom = oldTop + oldH * densityVal
+                                                        val newLeft = if (updatedAtt.posX >= 0f) updatedAtt.posX else oldLeft
+                                                        val newTop = if (updatedAtt.posY >= 0f) updatedAtt.posY else oldTop
+                                                        val dx = newLeft - oldLeft
+                                                        val dy = newTop - oldTop
+                                                        val moved = hypot(dx, dy) >= 1f &&
+                                                            abs(updatedAtt.widthDp - imgItem.widthDp) < 0.5f &&
+                                                            abs(updatedAtt.heightDp - imgItem.heightDp) < 0.5f
+                                                        if (moved) {
+                                                            val attachedStrokeIndices = ImageCardInteractionHelper.findStrokeIndicesInsideRect(
+                                                                strokes = latestStrokes,
+                                                                left = oldLeft,
+                                                                top = oldTop,
+                                                                right = oldRight,
+                                                                bottom = oldBottom
+                                                            )
+                                                            if (attachedStrokeIndices.isNotEmpty()) {
+                                                                latestOnMoveStrokes(attachedStrokeIndices, dx, dy)
+                                                            }
+                                                        }
+                                                        latestOnUpdateAttachment(updatedAtt)
+                                                    },
+                                                    onRequestCrop = { croppingAttachment = it },
+                                                    onDeleteAttachment = latestOnDeleteAttachment,
+                                                    onBoundsChanged = { rect ->
+                                                        imageCardBounds[imgItem.id] = rect
+                                                    },
+                                                    isSelected = latestSelectedImageId == imgItem.id,
+                                                    onSelect = {
+                                                        selectedTableId = null
+                                                        selectedImageId = imgItem.id
+                                                    },
+                                                    pageCount = latestComputedPageCount,
+                                                    currentPageIndex = PageTransferHelper.computePageIndex(
+                                                        y = if (imgItem.posX < 0f || imgItem.posY < 0f) fallbackY.coerceAtLeast(0f) else imgItem.posY,
+                                                        pageStridePx = pageStridePx,
+                                                        pageCount = latestComputedPageCount
+                                                    ),
+                                                    onMoveToPage = { targetPage ->
+                                                        val curX = if (imgItem.posX < 0f || imgItem.posY < 0f) 24f else imgItem.posX
+                                                        val curY = if (imgItem.posX < 0f || imgItem.posY < 0f) fallbackY.coerceAtLeast(0f) else imgItem.posY
+                                                        moveAttachmentToPage(
+                                                            att = imgItem,
+                                                            currentLeft = curX,
+                                                            currentTop = curY,
+                                                            targetPageIndex = targetPage
+                                                        )
+                                                    },
+                                                    canvasZoom = canvasZoom
+                                                )
+                                            }
+                                        }
+
+                                        // Layer 2.5b: Free-Floating Draggable, Resizable Text Boxes
+                                        textBoxAttachments.forEachIndexed { index, tbItem ->
+                                            key(tbItem.id) {
+                                                val fallbackY = maxOf(latestTextOriginYPx + textContentHeightPx + 32f, 140f) + index * 220f
+                                                val curX = if (tbItem.posX < 0f || tbItem.posY < 0f) 24f else tbItem.posX
+                                                val curY = if (tbItem.posX < 0f || tbItem.posY < 0f) fallbackY.coerceAtLeast(0f) else tbItem.posY
+                                                DraggableResizableTextBoxCard(
+                                                    item = tbItem,
+                                                    defaultY = fallbackY,
+                                                    canvasWidthPx = canvasWidthPx,
+                                                    isDarkPaper = isDarkPaper,
+                                                    onUpdateAttachment = latestOnUpdateAttachment,
+                                                    onDeleteAttachment = latestOnDeleteAttachment,
+                                                    onMergeToNote = latestOnMergeTextBoxToNote,
+                                                    onBoundsChanged = { id, rect ->
+                                                        textBoxBounds[id] = rect
+                                                    },
+                                                    pageCount = latestComputedPageCount,
+                                                    currentPageIndex = PageTransferHelper.computePageIndex(
+                                                        y = curY,
+                                                        pageStridePx = pageStridePx,
+                                                        pageCount = latestComputedPageCount
+                                                    ),
+                                                    onMoveToPage = { targetPage ->
+                                                        moveAttachmentToPage(
+                                                            att = tbItem,
+                                                            currentLeft = curX,
+                                                            currentTop = curY,
+                                                            targetPageIndex = targetPage
+                                                        )
+                                                    },
+                                                    canvasZoom = canvasZoom
+                                                )
+                                            }
+                                        }
+
+                                        // Layer 2.5c: Interactive Draggable, Resizable Canvas Tables
+                                        tableAttachments.forEach { tableAtt ->
+                                            key(tableAtt.id) {
+                                                val tablePosX = tableAtt.posX.coerceAtLeast(0f)
+                                                val tablePosY = tableAtt.posY.coerceAtLeast(0f)
+                                                DraggableResizableTableCard(
+                                                    attachment = tableAtt,
+                                                    isSelected = latestSelectedTableId == tableAtt.id,
+                                                    isEInkMode = latestEInkMode,
+                                                    isDarkPaper = isDarkPaper,
+                                                    isPenMode = latestToolMode != InkToolMode.MOVE,
+                                                    pageCount = latestComputedPageCount,
+                                                    currentPageIndex = PageTransferHelper.computePageIndex(
+                                                        y = tablePosY,
+                                                        pageStridePx = pageStridePx,
+                                                        pageCount = latestComputedPageCount
+                                                    ),
+                                                    onSelect = {
+                                                        selectedImageId = null
+                                                        selectedTableId = tableAtt.id
+                                                    },
+                                                    onUpdateGeometry = { posX, posY, widthDp, heightDp ->
+                                                        val oldBounds = resolveTableCardBounds(tableAtt)
+                                                        val oldW = tableAtt.widthDp.coerceIn(180f, 1200f)
+                                                        val oldH = tableAtt.heightDp.coerceIn(96f, 1200f)
+                                                        val dx = posX - oldBounds.left
+                                                        val dy = posY - oldBounds.top
+                                                        val movedWithoutResize = (abs(dx) >= 1f || abs(dy) >= 1f) &&
+                                                            abs(widthDp - oldW) < 1f &&
+                                                            abs(heightDp - oldH) < 1f
+                                                        if (movedWithoutResize) {
+                                                            val attachedStrokeIndices = ImageCardInteractionHelper.findStrokeIndicesInsideRect(
+                                                                strokes = latestStrokes,
+                                                                left = oldBounds.left,
+                                                                top = oldBounds.top,
+                                                                right = oldBounds.right,
+                                                                bottom = oldBounds.bottom
+                                                            )
+                                                            if (attachedStrokeIndices.isNotEmpty()) {
+                                                                latestOnMoveStrokes(attachedStrokeIndices, dx, dy)
+                                                            }
+                                                        }
+                                                        latestOnUpdateAttachment(
+                                                            tableAtt.copy(
+                                                                posX = posX,
+                                                                posY = posY,
+                                                                widthDp = widthDp,
+                                                                heightDp = heightDp
+                                                            )
+                                                        )
+                                                    },
+                                                    onUpdateTableData = { updatedData ->
+                                                        latestOnUpdateTableData(tableAtt, updatedData)
+                                                    },
+                                                    onMoveToPage = { targetPage ->
+                                                        moveAttachmentToPage(
+                                                            att = tableAtt,
+                                                            currentLeft = tablePosX,
+                                                            currentTop = tablePosY,
+                                                            targetPageIndex = targetPage
+                                                        )
+                                                    },
+                                                    onDelete = {
+                                                        if (selectedTableId == tableAtt.id) {
+                                                            selectedTableId = null
+                                                        }
+                                                        latestOnDeleteAttachment(tableAtt)
+                                                    },
+                                                    canvasZoom = canvasZoom
+                                                )
+                                            }
+                                        }
+
+                                        // Layer 2.5d: Free-Floating Draggable & Renameable Audio Cards
+                                        audioAttachments.forEachIndexed { index, audioAtt ->
+                                            key(audioAtt.id) {
+                                                val fallbackY = maxOf(latestTextOriginYPx + textContentHeightPx + 32f, 120f) + index * 72f
+                                                DraggableAudioCard(
+                                                    attachment = audioAtt,
+                                                    fallbackX = 24f,
+                                                    fallbackY = fallbackY,
+                                                    canvasZoom = canvasZoom,
+                                                    isPlaying = latestPlayingAudioUri == audioAtt.uriOrUrl,
+                                                    onToggleAudio = latestOnToggleAudio,
+                                                    onUpdateAttachment = latestOnUpdateAttachment,
+                                                    onDeleteAttachment = latestOnDeleteAttachment,
+                                                    onBoundsChanged = { rect ->
+                                                        audioCardBounds[audioAtt.id] = rect
+                                                    },
+                                                    canvasWidthPx = canvasWidthPx,
+                                                    isDarkPaper = isDarkPaper,
+                                                    isEInkMode = latestEInkMode
+                                                )
+                                            }
+                                        }
+
+                                        // Layer 3: Pure Non-Interactive Ink Rendering Overlay
+                                        Canvas(modifier = Modifier.fillMaxSize()) {
+                                            var dragMinX = Float.POSITIVE_INFINITY
+                                            var dragMinY = Float.POSITIVE_INFINITY
+                                            var dragMaxX = Float.NEGATIVE_INFINITY
+                                            var dragMaxY = Float.NEGATIVE_INFINITY
+
+                                            val activeLassoDragIndices = if (lassoDragging) lassoSelectedIndices else emptySet()
+                                            val excludedIndices: Set<Int> = when {
+                                                draggingIndices.isEmpty() && activeLassoDragIndices.isEmpty() -> emptySet()
+                                                draggingIndices.isEmpty() -> activeLassoDragIndices
+                                                activeLassoDragIndices.isEmpty() -> draggingIndices
+                                                else -> draggingIndices + activeLassoDragIndices
+                                            }
+
+                                            val canvasW = size.width.toInt()
+                                            val canvasH = size.height.toInt()
+                                            val useBitmapCache = CommittedInkBitmapCache.shouldUseNativeBitmapCache(
+                                                canvasWidthPx = canvasW,
+                                                canvasHeightPx = canvasH,
+                                                canvasZoom = latestCanvasZoom
+                                            )
+                                            val cachedBitmap = if (useBitmapCache) {
+                                                committedInkCache.getOrRender(
+                                                    strokes = latestStrokes,
+                                                    excludedIndices = excludedIndices,
+                                                    canvasWidthPx = canvasW,
+                                                    canvasHeightPx = canvasH,
+                                                    isDarkCanvas = latestIsDarkCanvas
+                                                )
+                                            } else {
+                                                null
+                                            }
+                                            if (cachedBitmap != null) {
+                                                drawImage(
+                                                    image = cachedBitmap,
+                                                    dstSize = IntSize(canvasW, canvasH)
+                                                )
+                                            } else {
+                                                val safeZoom = latestCanvasZoom.coerceAtLeast(0.01f)
+                                                val scrollY = pageScrollState.value.toFloat()
+                                                val visibleTopPx = scrollY / safeZoom - 120f
+                                                val visibleBottomPx = (scrollY + viewportHeightDp.toPx()) / safeZoom + 120f
+                                                latestStrokes.forEachIndexed { idx, stroke ->
+                                                    if (idx !in excludedIndices) {
+                                                        val bounds = stroke.boundingBox()
+                                                        if (bounds == null || (bounds.maxY >= visibleTopPx && bounds.minY <= visibleBottomPx)) {
+                                                            drawInkStroke(stroke, reusableStrokePath, isDarkCanvas = latestIsDarkCanvas)
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            if (excludedIndices.isNotEmpty()) {
+                                                for (idx in excludedIndices) {
+                                                    val stroke = latestStrokes.getOrNull(idx) ?: continue
+                                                    val rendered = when {
+                                                        idx in draggingIndices -> {
+                                                            stroke.translated(dragDelta.x, dragDelta.y).also { moved ->
+                                                                moved.boundingBox()?.let { b ->
+                                                                    if (b.minX < dragMinX) dragMinX = b.minX
+                                                                    if (b.minY < dragMinY) dragMinY = b.minY
+                                                                    if (b.maxX > dragMaxX) dragMaxX = b.maxX
+                                                                    if (b.maxY > dragMaxY) dragMaxY = b.maxY
+                                                                }
+                                                            }
+                                                        }
+                                                        lassoDragging && idx in lassoSelectedIndices -> {
+                                                            stroke.translated(lassoDragDelta.x, lassoDragDelta.y)
+                                                        }
+                                                        else -> continue
+                                                    }
+                                                    drawInkStroke(rendered, reusableStrokePath, isDarkCanvas = latestIsDarkCanvas)
+                                                }
+                                            }
+
+                                            if (draggingIndices.isNotEmpty() && dragMinX.isFinite()) {
+                                                val pad = 10f
+                                                drawRect(
+                                                    color = Color(0xFF3F51B5),
+                                                    topLeft = Offset(dragMinX - pad, dragMinY - pad),
+                                                    size = Size(
+                                                        (dragMaxX - dragMinX) + pad * 2f,
+                                                        (dragMaxY - dragMinY) + pad * 2f
+                                                    ),
+                                                    style = Stroke(
+                                                        width = 2.5f,
+                                                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f)
+                                                    )
+                                                )
+                                            }
+
+                                            if (lassoPathPoints.size >= 2) {
+                                                reusableLassoPath.reset()
+                                                reusableLassoPath.moveTo(lassoPathPoints[0].x, lassoPathPoints[0].y)
+                                                for (i in 1 until lassoPathPoints.size) {
+                                                    reusableLassoPath.lineTo(lassoPathPoints[i].x, lassoPathPoints[i].y)
+                                                }
+                                                reusableLassoPath.close()
+                                                drawPath(
+                                                    path = reusableLassoPath,
+                                                    color = Color(0x186750A4)
+                                                )
+                                                drawPath(
+                                                    path = reusableLassoPath,
+                                                    color = Color(0xFF6750A4),
+                                                    style = Stroke(
+                                                        width = 2.5f,
+                                                        cap = StrokeCap.Round,
+                                                        join = StrokeJoin.Round,
+                                                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f)
+                                                    )
+                                                )
+                                            }
+
+                                            if (lassoSelectedIndices.isNotEmpty()) {
+                                                LassoSelectionHelper.computeSelectionBounds(latestStrokes, lassoSelectedIndices)?.let { b ->
+                                                    val ox = if (lassoDragging) lassoDragDelta.x else 0f
+                                                    val oy = if (lassoDragging) lassoDragDelta.y else 0f
+                                                    val pad = 12f
+                                                    val topLeft = Offset(b.minX + ox - pad, b.minY + oy - pad)
+                                                    val boxSize = Size(
+                                                        (b.maxX - b.minX) + pad * 2f,
+                                                        (b.maxY - b.minY) + pad * 2f
+                                                    )
+                                                    drawRect(
+                                                        color = Color(0x166750A4),
+                                                        topLeft = topLeft,
+                                                        size = boxSize
+                                                    )
+                                                    drawRect(
+                                                        color = Color(0xFF6750A4),
+                                                        topLeft = topLeft,
+                                                        size = boxSize,
+                                                        style = Stroke(
+                                                            width = 2.5f,
+                                                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f)
+                                                        )
+                                                    )
+                                                }
+                                            }
+
+                                            if (activePoints.isNotEmpty()) {
+                                                val pred = predictedPoint
+                                                val livePoints: List<InkPoint> = if (
+                                                    pred != null &&
+                                                    (latestToolMode == InkToolMode.PEN ||
+                                                        latestToolMode == InkToolMode.DRAW ||
+                                                        latestToolMode == InkToolMode.MATH ||
+                                                        latestToolMode == InkToolMode.HIGHLIGHTER)
+                                                ) {
+                                                    ArrayList<InkPoint>(activePoints.size + 1).apply {
+                                                        addAll(activePoints)
+                                                        add(pred)
+                                                    }
+                                                } else {
+                                                    activePoints
+                                                }
+                                                drawInkStroke(
+                                                    InkStroke(
+                                                        colorArgb = latestSelectedColor,
+                                                        strokeWidth = latestActiveWidth,
+                                                        isHighlighter = latestToolMode == InkToolMode.HIGHLIGHTER,
+                                                        points = livePoints,
+                                                        isDrawing = latestToolMode == InkToolMode.DRAW
+                                                    ),
+                                                    reusableStrokePath,
+                                                    isDarkCanvas = latestIsDarkCanvas
+                                                )
+                                            }
+
+                                            val sStart = shapeStart
+                                            val sCurr = shapeCurrent
+                                            if (sStart != null && sCurr != null) {
+                                                drawInkStroke(
+                                                    ShapeStrokeGenerator.generate(
+                                                        kind = latestSelectedShape,
+                                                        startX = sStart.x,
+                                                        startY = sStart.y,
+                                                        endX = sCurr.x,
+                                                        endY = sCurr.y,
+                                                        colorArgb = latestSelectedColor,
+                                                        strokeWidth = latestActiveWidth
+                                                    ),
+                                                    reusableStrokePath,
+                                                    isDarkCanvas = latestIsDarkCanvas
+                                                )
+                                            }
+
+                                            eraserReticle?.let { center ->
+                                                drawCircle(
+                                                    color = Color(0x88C62828),
+                                                    radius = with(density) { 18.dp.toPx() } / latestCanvasZoom.coerceAtLeast(0.01f),
+                                                    center = center,
+                                                    style = Stroke(width = 2.5f)
+                                                )
+                                            }
+
+                                            val dropOffset = textDropOffset
+                                            val layoutForDrop = textLayoutResult
+                                            if (isDraggingSelectedText && dropOffset != null && layoutForDrop != null) {
+                                                runCatching {
+                                                    val safeOffset = dropOffset.coerceIn(0, textFieldValue.text.length)
+                                                    val caretRect = layoutForDrop.getCursorRect(safeOffset)
+                                                    val cx = caretRect.left + textPadStartPx
+                                                    val topY = caretRect.top + latestTextOriginYPx
+                                                    val bottomY = caretRect.bottom + latestTextOriginYPx
+                                                    val caretColor = Color(0xFF6750A4)
+                                                    drawLine(
+                                                        color = caretColor,
+                                                        start = Offset(cx, topY),
+                                                        end = Offset(cx, bottomY),
+                                                        strokeWidth = 4f,
+                                                        cap = StrokeCap.Round
+                                                    )
+                                                    drawCircle(
+                                                        color = caretColor,
+                                                        radius = 6f,
+                                                        center = Offset(cx, topY)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        container.addView(childCompose)
+                        container
+                    },
+                    update = { container ->
+                        val autoHandwriting = StylusHandwritingRoutingPolicy.shouldEnableAutoHandwritingOnCanvas(
+                            osHandwritingMode = osHandwritingMode,
+                            isPenTool = toolMode == InkToolMode.PEN,
+                            isOsHandwritingAvailable = osHandwritingAvailable
+                        )
+                        // isAutoHandwritingEnabled = false is applied dynamically when drawing vector ink
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                            container.isAutoHandwritingEnabled = autoHandwriting
+                            (container.getChildAt(0) as? ComposeView)?.let { childCompose ->
+                                childCompose.isAutoHandwritingEnabled = autoHandwriting
+                            }
+                        }
+                        container.shouldInterceptMotionEvent = ::shouldInterceptMotion
+                        container.onInterceptedMotionEvent = ::handleMotionEvent
+                        container.onPredictedStylusPoint = { pt ->
+                            if (pt == null) {
+                                predictedPoint = null
+                            } else {
+                                val scrollX = pageHorizontalScrollState.value.toFloat()
+                                val scrollY = pageScrollState.value.toFloat()
+                                val zoom = latestCanvasZoom
+                                val (docX, docY) = CanvasZoomHelper.screenToDoc(pt.x, pt.y, scrollX, scrollY, zoom)
+                                predictedPoint = pt.copy(
+                                    x = docX,
+                                    y = docY,
+                                    pressure = normalizePressure(pt.pressure)
+                                )
+                            }
+                        }
+                        container.onCancelActiveStroke = {
+                            activePoints.clear()
+                            predictedPoint = null
+                            shapeStart = null
+                            shapeCurrent = null
+                            lassoPathPoints.clear()
+                            if (activeGestureIsErasing) {
+                                latestOnEndEraseTransaction()
+                            }
+                            activeGestureIsErasing = false
+                            eraserReticle = null
+                            directTextDragging = false
+                            isDraggingSelectedText = false
+                            dragGhostPosInSurface = null
+                            textDropOffset = null
+                        }
+                        container.onPinchStateChanged = { isPinching ->
+                            if (isPinching) {
+                                flingJob?.cancel()
+                                flingJob = null
+                            }
+                        }
+                        container.onPinchPan = { scaleFactor, prevFx, prevFy, currFx, currFy ->
+                            flingJob?.cancel()
+                            flingJob = null
+                            val oldZoom = latestCanvasZoom
+                            val projectedZoom = CanvasZoomHelper.clampZoom(oldZoom * scaleFactor)
+                            val maxScrollX = maxOf(
+                                pageHorizontalScrollState.maxValue.toFloat(),
+                                (canvasWidthPx * (projectedZoom - 1f)).coerceAtLeast(0f)
+                            )
+                            val maxScrollY = if (pageScrollState.maxValue > 0) {
+                                maxOf(
+                                    pageScrollState.maxValue.toFloat(),
+                                    pageScrollState.maxValue.toFloat() * (projectedZoom / oldZoom.coerceAtLeast(0.01f))
+                                )
+                            } else {
+                                Float.POSITIVE_INFINITY
+                            }
+                            val result = CanvasZoomHelper.computeAtomicPinchPan(
+                                oldZoom = oldZoom,
+                                scaleFactor = scaleFactor,
+                                oldScrollX = pageHorizontalScrollState.value.toFloat(),
+                                oldScrollY = pageScrollState.value.toFloat(),
+                                prevFocusX = prevFx,
+                                prevFocusY = prevFy,
+                                currFocusX = currFx,
+                                currFocusY = currFy,
+                                maxScrollX = maxScrollX,
+                                maxScrollY = maxScrollY
+                            )
+                            canvasZoom = result.newZoom
+                            coroutineScope.launch {
+                                pageHorizontalScrollState.scrollTo(result.newScrollX.roundToInt())
+                                pageScrollState.scrollTo(result.newScrollY.roundToInt())
+                            }
+                        }
+                        container.onTwoFingerFling = { vx, vy ->
+                            flingJob?.cancel()
+                            flingJob = coroutineScope.launch {
+                                var curVx = vx
+                                var curVy = vy
+                                var scrollXF = pageHorizontalScrollState.value.toFloat()
+                                var scrollYF = pageScrollState.value.toFloat()
+                                var lastFrameNanos = withFrameNanos { it }
+                                while (true) {
+                                    val frameNanos = withFrameNanos { it }
+                                    val dtSec = ((frameNanos - lastFrameNanos) / 1_000_000_000f).coerceIn(0f, 0.1f)
+                                    lastFrameNanos = frameNanos
+                                    val next = CanvasZoomHelper.computeDampedFlingStep(
+                                        vx = curVx,
+                                        vy = curVy,
+                                        dtSeconds = dtSec
+                                    )
+                                    if (next.isStopped) break
+                                    curVx = next.vx
+                                    curVy = next.vy
+                                    val maxX = pageHorizontalScrollState.maxValue.toFloat().coerceAtLeast(0f)
+                                    val maxY = pageScrollState.maxValue.toFloat().coerceAtLeast(0f)
+                                    scrollXF = (scrollXF - curVx * dtSec).coerceIn(0f, maxX)
+                                    scrollYF = (scrollYF - curVy * dtSec).coerceIn(0f, maxY)
+                                    pageHorizontalScrollState.scrollTo(scrollXF.roundToInt())
+                                    pageScrollState.scrollTo(scrollYF.roundToInt())
+                                    val xAtEdge = curVx == 0f || scrollXF <= 0f || scrollXF >= maxX
+                                    val yAtEdge = curVy == 0f || scrollYF <= 0f || scrollYF >= maxY
+                                    if (xAtEdge && yAtEdge) break
+                                }
+                            }
+                        }
+                        container.onPinchZoom = { _, _, _ -> }
+                    }
+                )
+
+                // Floating Top-End Action Pills (Insert Caret & Drag Selected Text)
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(12.dp),
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    // Floating Caret Insert Indicator (when `^` shortcut is active)
+                    if (pendingInsertOffset != null) {
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                            shadowElevation = 3.dp
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
+                            ) {
+                                Text(
+                                    text = "Insert caret active • write & double-tap",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer
+                                )
+                                IconButton(
+                                    onClick = { pendingInsertOffset = null },
+                                    modifier = Modifier.size(28.dp)
+                                ) {
+                                    Icon(Icons.Default.Close, contentDescription = "Clear insert caret", modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        }
+                    }
+
+                }
+
+                // Floating Selection-Adjacent Action Bar (Grip + 1-tap Word Move ←/→/↑/↓ & Detach to Box)
+                if ((!textFieldValue.selection.collapsed || isDraggingSelectedText) && textLayoutResult != null) {
+                    val selLayout = textLayoutResult
+                    val surfaceW = outerSurfaceCoords?.size?.width ?: 1080
+                    val surfaceH = outerSurfaceCoords?.size?.height ?: 800
+                    val pillApproxWidthPx = with(density) { 236.dp.toPx() }.roundToInt()
+                    val pillApproxHeightPx = with(density) { 46.dp.toPx() }.roundToInt()
+                    val maxOffsetX = (surfaceW - pillApproxWidthPx - 12).coerceAtLeast(12)
+                    val maxOffsetY = (surfaceH - pillApproxHeightPx - 12).coerceAtLeast(8)
+                    val selBox = if (selLayout != null && textFieldValue.text.isNotEmpty()) {
+                        runCatching {
+                            val anchorIdx = textFieldValue.selection.min.coerceIn(
+                                0,
+                                (textFieldValue.text.length - 1).coerceAtLeast(0)
+                            )
+                            selLayout.getBoundingBox(anchorIdx)
+                        }.getOrNull()
+                    } else {
+                        null
+                    }
+                    val anchorX = if (selBox != null) {
+                        ((selBox.left + textPadStartPx) * canvasZoom - pageHorizontalScrollState.value).roundToInt()
+                    } else {
+                        ((surfaceW - pillApproxWidthPx) / 2).coerceAtLeast(12)
+                    }
+                    val anchorY = if (selBox != null) {
+                        ((selBox.top + textOriginYPx) * canvasZoom - pageScrollState.value - with(density) { 56.dp.toPx() }).roundToInt()
+                    } else {
+                        12
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        shadowElevation = 4.dp,
+                        modifier = Modifier.offset {
+                            IntOffset(
+                                anchorX.coerceIn(12, maxOffsetX),
+                                anchorY.coerceIn(8, maxOffsetY)
+                            )
+                        }
+                    ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .onGloballyPositioned { dragPillCoords = it }
+                                        .pointerInput(Unit) {
+                                            awaitEachGesture {
+                                                val down = awaitFirstDown(
+                                                    requireUnconsumed = false,
+                                                    pass = PointerEventPass.Initial
+                                                )
+                                                val currentTfv = latestTextFieldValue
+                                                val snapStart = currentTfv.selection.start
+                                                val snapEnd = currentTfv.selection.end
+                                                if (snapStart == snapEnd) return@awaitEachGesture
+                                                dragSnapshotText = currentTfv.text
+                                                dragSnapshotSelStart = snapStart
+                                                dragSnapshotSelEnd = snapEnd
+                                                down.consume()
+                                                isDraggingSelectedText = true
+                                                try {
+                                                    while (true) {
+                                                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                                        if (!change.pressed) {
+                                                            change.consume()
+                                                            break
+                                                        }
+                                                        change.consume()
+                                                        val windowPos = dragPillCoords?.localToWindow(change.position)
+                                                        val localInSurface = if (windowPos != null) {
+                                                            outerSurfaceCoords?.windowToLocal(windowPos)
+                                                        } else {
+                                                            null
+                                                        }
+                                                        dragGhostPosInSurface = localInSurface
+                                                        val layout = latestTextLayout
+                                                        if (localInSurface != null && layout != null) {
+                                                            val (docX, docY) = CanvasZoomHelper.screenToDoc(
+                                                                localInSurface.x,
+                                                                localInSurface.y,
+                                                                pageHorizontalScrollState.value.toFloat(),
+                                                                pageScrollState.value.toFloat(),
+                                                                latestCanvasZoom
+                                                            )
+                                                            val tx = (docX - textPadStartPx).coerceAtLeast(0f)
+                                                            val ty = (docY - latestTextOriginYPx).coerceIn(
+                                                                0f,
+                                                                layout.size.height.toFloat().coerceAtLeast(0f)
+                                                            )
+                                                            textDropOffset = runCatching {
+                                                                layout.getOffsetForPosition(Offset(tx, ty))
+                                                            }.getOrNull()
+                                                        }
+                                                    }
+                                                    val drop = textDropOffset
+                                                    if (drop != null) {
+                                                        val moved = TextDragReorderHelper.moveSelectedRange(
+                                                            dragSnapshotText,
+                                                            dragSnapshotSelStart,
+                                                            dragSnapshotSelEnd,
+                                                            drop
+                                                        )
+                                                        if (moved.text != dragSnapshotText) {
+                                                            textFieldValue = TextFieldValue(
+                                                                moved.text,
+                                                                TextRange(moved.newSelectionStart, moved.newSelectionEnd)
+                                                            )
+                                                            lastEmittedBody = moved.text
+                                                            latestOnBodyChange(moved.text)
+                                                            latestOnShowStatus("Moved selected text.")
+                                                        }
+                                                    }
+                                                } finally {
+                                                    isDraggingSelectedText = false
+                                                    textDropOffset = null
+                                                    dragGhostPosInSurface = null
+                                                }
+                                            }
+                                        }
+                                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.DragIndicator,
+                                        contentDescription = "Drag selected text",
+                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+
+                                IconButton(
+                                    onClick = {
+                                        val moved = TextDragReorderHelper.moveSelectedWordLeft(
+                                            textFieldValue.text,
+                                            textFieldValue.selection.start,
+                                            textFieldValue.selection.end
+                                        )
+                                        if (moved.text != textFieldValue.text) {
+                                            textFieldValue = TextFieldValue(
+                                                moved.text,
+                                                TextRange(moved.newSelectionStart, moved.newSelectionEnd)
+                                            )
+                                            lastEmittedBody = moved.text
+                                            latestOnBodyChange(moved.text)
+                                            latestOnShowStatus("Moved selected word left.")
+                                        }
+                                    },
+                                    modifier = Modifier.size(30.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                        contentDescription = "Move selected word left",
+                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+
+                                IconButton(
+                                    onClick = {
+                                        val moved = TextDragReorderHelper.moveSelectedWordRight(
+                                            textFieldValue.text,
+                                            textFieldValue.selection.start,
+                                            textFieldValue.selection.end
+                                        )
+                                        if (moved.text != textFieldValue.text) {
+                                            textFieldValue = TextFieldValue(
+                                                moved.text,
+                                                TextRange(moved.newSelectionStart, moved.newSelectionEnd)
+                                            )
+                                            lastEmittedBody = moved.text
+                                            latestOnBodyChange(moved.text)
+                                            latestOnShowStatus("Moved selected word right.")
+                                        }
+                                    },
+                                    modifier = Modifier.size(30.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                        contentDescription = "Move selected word right",
+                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+
+                                IconButton(
+                                    onClick = {
+                                        val moved = TextDragReorderHelper.moveSelectedTextUpOneLine(
+                                            textFieldValue.text,
+                                            textFieldValue.selection.start,
+                                            textFieldValue.selection.end
+                                        )
+                                        if (moved.text != textFieldValue.text) {
+                                            textFieldValue = TextFieldValue(
+                                                moved.text,
+                                                TextRange(moved.newSelectionStart, moved.newSelectionEnd)
+                                            )
+                                            lastEmittedBody = moved.text
+                                            latestOnBodyChange(moved.text)
+                                            latestOnShowStatus("Moved selected word up one line.")
+                                        }
+                                    },
+                                    modifier = Modifier.size(30.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.ArrowUpward,
+                                        contentDescription = "Move selected word up one line",
+                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+
+                                IconButton(
+                                    onClick = {
+                                        val moved = TextDragReorderHelper.moveSelectedTextDownOneLine(
+                                            textFieldValue.text,
+                                            textFieldValue.selection.start,
+                                            textFieldValue.selection.end
+                                        )
+                                        if (moved.text != textFieldValue.text) {
+                                            textFieldValue = TextFieldValue(
+                                                moved.text,
+                                                TextRange(moved.newSelectionStart, moved.newSelectionEnd)
+                                            )
+                                            lastEmittedBody = moved.text
+                                            latestOnBodyChange(moved.text)
+                                            latestOnShowStatus("Moved selected word down one line.")
+                                        }
+                                    },
+                                    modifier = Modifier.size(30.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.ArrowDownward,
+                                        contentDescription = "Move selected word down one line",
+                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .clickable {
+                                            val currentText = textFieldValue.text
+                                            val start = minOf(
+                                                textFieldValue.selection.start,
+                                                textFieldValue.selection.end
+                                            ).coerceIn(0, currentText.length)
+                                            val end = maxOf(
+                                                textFieldValue.selection.start,
+                                                textFieldValue.selection.end
+                                            ).coerceIn(0, currentText.length)
+                                            if (start < end) {
+                                                val selectedText = currentText.substring(start, end).trim()
+                                                if (selectedText.isNotEmpty()) {
+                                                    val cursorRect = runCatching {
+                                                        textLayoutResult?.getCursorRect(start)
+                                                    }.getOrNull()
+                                                    val docX = cursorRect?.let { (it.left + textPadStartPx).coerceAtLeast(24f) }
+                                                    val docY = cursorRect?.let { (it.top + textOriginYPx).coerceAtLeast(24f) }
+                                                    var remaining = currentText.removeRange(start, end)
+                                                    var newCursor = start
+                                                    if (start > 0 && start < remaining.length &&
+                                                        remaining[start - 1] == ' ' && remaining[start] == ' '
+                                                    ) {
+                                                        remaining = remaining.removeRange(start, start + 1)
+                                                    } else if (start > 0 && start < remaining.length &&
+                                                        remaining[start - 1] == '\n' && remaining[start] == '\n'
+                                                    ) {
+                                                        remaining = remaining.removeRange(start, start + 1)
+                                                    } else if (start == 0 && remaining.startsWith('\n')) {
+                                                        remaining = remaining.removePrefix("\n")
+                                                    } else if (start == remaining.length && remaining.endsWith('\n')) {
+                                                        remaining = remaining.removeSuffix("\n")
+                                                        newCursor = remaining.length
+                                                    }
+                                                    val safeCursor = newCursor.coerceIn(0, remaining.length)
+                                                    textFieldValue = TextFieldValue(remaining, TextRange(safeCursor))
+                                                    lastEmittedBody = remaining
+                                                    latestOnBodyChange(remaining)
+                                                    latestOnDetachSelectedTextToBox(selectedText, docX, docY)
+                                                    latestOnShowStatus("Moved selected text to floating box.")
+                                                }
+                                            }
+                                        }
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.TextFields,
+                                            contentDescription = "Detach selected text to floating box",
+                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Text(
+                                            text = "→ Box",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                }
+
+                // Floating Ghost Preview Pill while dragging selected text
+                val ghostPos = dragGhostPosInSurface
+                if (isDraggingSelectedText && ghostPos != null) {
+                    val ghostLabel = dragSnapshotText.substring(
+                        minOf(dragSnapshotSelStart, dragSnapshotSelEnd).coerceIn(0, dragSnapshotText.length),
+                        maxOf(dragSnapshotSelStart, dragSnapshotSelEnd).coerceIn(0, dragSnapshotText.length)
+                    ).trim().take(28)
+                    if (ghostLabel.isNotEmpty()) {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            shadowElevation = 6.dp,
+                            modifier = Modifier.offset {
+                                IntOffset(
+                                    (ghostPos.x - 40f).roundToInt().coerceAtLeast(8),
+                                    (ghostPos.y - 54f).roundToInt().coerceAtLeast(8)
+                                )
+                            }
+                        ) {
+                            Text(
+                                text = ghostLabel,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                }
+
+                // Floating Lasso Action Bar (Recolor, Duplicate, To Text, Delete, Done)
+                val showLassoActionBar = toolMode == InkToolMode.LASSO && lassoSelectedIndices.isNotEmpty()
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = showLassoActionBar,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        shadowElevation = 6.dp
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "${lassoSelectedIndices.size} selected",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                            inkPalette.take(5).forEach { argb ->
+                                Box(
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(argb))
+                                        .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                                        .clickable {
+                                            onRecolorSelectedStrokes(lassoSelectedIndices, argb)
+                                        }
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    onDuplicateSelectedStrokes(lassoSelectedIndices) { newIndices ->
+                                        if (newIndices.isNotEmpty()) {
+                                            lassoSelectedIndices = newIndices
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.ContentCopy,
+                                    contentDescription = "Duplicate selected strokes",
+                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    val targets = lassoSelectedIndices
+                                    lassoSelectedIndices = emptySet()
+                                    onConvertSelectedStrokes(targets)
+                                },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.AutoFixHigh,
+                                    contentDescription = "Convert selected strokes to text",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            if (computedPageCount > 1) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable { showLassoMoveToPageDialog = true }
+                                ) {
+                                    Text(
+                                        text = "Page ↗",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
+                            IconButton(
+                                onClick = {
+                                    val targets = lassoSelectedIndices
+                                    lassoSelectedIndices = emptySet()
+                                    onDeleteSelectedStrokes(targets)
+                                },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Delete,
+                                    contentDescription = "Delete selected strokes",
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = { lassoSelectedIndices = emptySet() },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Close,
+                                    contentDescription = "Done with lasso selection",
+                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Floating Live Handwriting / Math Preview Bar (Double-tap to convert or solve)
+                val showLivePreviewBanner = !showLassoActionBar && (
+                    (hasHandwritingStrokes && (hasMeaningfulPreview || isPreviewLoading || isConverting || isPolishingHandwriting)) ||
+                        detectedTableLabel != null
+                    )
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = showLivePreviewBanner,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(start = 16.dp, end = 68.dp, top = 12.dp, bottom = 12.dp)
+                ) {
+                    val isMathMode = toolMode == InkToolMode.MATH
+                    val showMathResult = isMathMode && mathSolutionPreview.isNotBlank()
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (showMathResult) {
+                            MaterialTheme.colorScheme.tertiaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.primaryContainer
+                        },
+                        shadowElevation = 4.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .pointerInput(pendingInsertOffset, toolMode) {
+                                detectTapGestures(
+                                    onDoubleTap = {
+                                        val target = pendingInsertOffset
+                                        pendingInsertOffset = null
+                                        onDoubleTapConvert(target, toolMode == InkToolMode.MATH, null)
+                                    }
+                                )
+                            }
+                    ) {
+                        val contentColor = if (showMathResult) {
+                            MaterialTheme.colorScheme.onTertiaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        }
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (isPreviewLoading || isConverting || isPolishingHandwriting) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                Icon(
+                                    when {
+                                        detectedTableLabel != null -> Icons.Default.GridOn
+                                        isMathMode -> Icons.Default.Calculate
+                                        else -> Icons.Default.AutoFixHigh
+                                    },
+                                    contentDescription = null,
+                                    tint = if (showMathResult) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = when {
+                                        detectedTableLabel != null -> detectedTableLabel
+                                        showMathResult -> mathSolutionPreview
+                                        livePreview.isNotBlank() -> livePreview
+                                        isMathMode -> "Recognizing math expression..."
+                                        else -> "Recognizing handwriting..."
+                                    },
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.Medium,
+                                    color = contentColor,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = when {
+                                        detectedTableLabel != null -> "Double-tap for interactive table, or insert as Markdown"
+                                        showMathResult -> "Math solved • Double-tap here or on ink to insert equation"
+                                        isMathMode -> "Math mode • Double-tap here or on ink to solve & insert"
+                                        pendingInsertOffset != null -> "Live preview • Double-tap to insert at caret"
+                                        else -> "Live preview • Double-tap a phrase to convert only it, or Keep as Ink"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = contentColor.copy(alpha = 0.78f)
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            if (detectedTableLabel != null) {
+                                OutlinedButton(
+                                    onClick = onConvertTableToCanvas,
+                                    enabled = !isConverting && !isPolishingHandwriting,
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    border = BorderStroke(1.dp, contentColor.copy(alpha = 0.65f)),
+                                    modifier = Modifier.height(34.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.GridOn,
+                                        contentDescription = null,
+                                        tint = contentColor,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        text = "Convert Table",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = contentColor,
+                                        maxLines = 1
+                                    )
+                                }
+                                Spacer(Modifier.width(6.dp))
+                                OutlinedButton(
+                                    onClick = onConvertTableToMarkdown,
+                                    enabled = !isConverting && !isPolishingHandwriting,
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    border = BorderStroke(1.dp, contentColor.copy(alpha = 0.45f)),
+                                    modifier = Modifier.height(34.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.GridOn,
+                                        contentDescription = null,
+                                        tint = contentColor,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        text = "MD Table",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = contentColor,
+                                        maxLines = 1
+                                    )
+                                }
+                                Spacer(Modifier.width(6.dp))
+                            }
+                            if (canPolishWithAi) {
+                                OutlinedButton(
+                                    onClick = { onPolishHandwritingWithAi(density.density) },
+                                    enabled = !isPolishingHandwriting && !isConverting,
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    border = BorderStroke(1.dp, contentColor.copy(alpha = 0.45f)),
+                                    modifier = Modifier.height(34.dp)
+                                ) {
+                                    if (isPolishingHandwriting) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(14.dp),
+                                            strokeWidth = 2.dp,
+                                            color = contentColor
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                    }
+                                    Text(
+                                        text = "✨ AI",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = contentColor,
+                                        maxLines = 1
+                                    )
+                                }
+                                Spacer(Modifier.width(6.dp))
+                            }
+                            OutlinedButton(
+                                onClick = { latestOnKeepHandwritingAsInk() },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                border = BorderStroke(1.dp, contentColor.copy(alpha = 0.45f)),
+                                modifier = Modifier.height(34.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Lock,
+                                    contentDescription = null,
+                                    tint = contentColor,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = "Keep as Ink",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = contentColor,
+                                    maxLines = 1
+                                )
+                            }
+                            Spacer(Modifier.width(4.dp))
+                            IconButton(
+                                onClick = onClear,
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Close,
+                                    contentDescription = "Clear ink",
+                                    tint = contentColor,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Floating Zoom Control Pill (visible whenever zoom != 100%, positioned BottomStart to stay clear of bottom-right AI button)
+                val hasOtherBottomBanner = showLassoActionBar
+                val zoomPillBottomPadding by animateDpAsState(
+                    targetValue = CanvasZoomHelper.zoomPillBottomPaddingDp(
+                        hasLivePreviewBanner = showLivePreviewBanner,
+                        hasBottomDockOverlay = hasOtherBottomBanner
+                    ).dp,
+                    label = "zoomPillBottomPadding"
+                )
+                if (abs(canvasZoom - 1f) > 0.02f) {
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = if (eInkMode) {
+                            MaterialTheme.colorScheme.surfaceVariant
+                        } else {
+                            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.94f)
+                        },
+                        shadowElevation = if (eInkMode) 1.dp else 4.dp,
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(start = 14.dp, bottom = zoomPillBottomPadding)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                        ) {
+                            IconButton(
+                                onClick = {
+                                    canvasZoom = CanvasZoomHelper.clampZoom(canvasZoom - 0.25f)
+                                },
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Remove,
+                                    contentDescription = "Zoom out",
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                            Text(
+                                text = CanvasZoomHelper.zoomPercentLabel(canvasZoom),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        canvasZoom = CanvasZoomHelper.DEFAULT_ZOOM
+                                        coroutineScope.launch {
+                                            pageHorizontalScrollState.scrollTo(0)
+                                        }
+                                    }
+                                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                            )
+                            IconButton(
+                                onClick = {
+                                    canvasZoom = CanvasZoomHelper.clampZoom(canvasZoom + 0.25f)
+                                },
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Add,
+                                    contentDescription = "Zoom in",
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (isPaged) {
+                HorizontalDivider(thickness = 0.5.dp)
+                PageThumbnailStrip(
+                    pageCount = computedPageCount,
+                    currentPageIndex = currentPageIndex,
+                    onSelectPage = { idx ->
+                        coroutineScope.launch {
+                            pageScrollState.animateScrollTo((idx * pageStridePx * canvasZoom).roundToInt())
+                        }
+                    },
+                    onAddPage = {
+                        val targetIndex = computedPageCount
+                        manualPageCount = computedPageCount + 1
+                        coroutineScope.launch {
+                            pageScrollState.animateScrollTo((targetIndex * pageStridePx * canvasZoom).roundToInt())
+                        }
+                    },
+                    modifier = Modifier.padding(start = 8.dp, end = 68.dp, top = 6.dp, bottom = 6.dp)
+                )
+            }
+        }
+    }
+}
+
+private fun DrawScope.drawPaperTemplate(
+    template: PaperTemplate,
+    eInkMode: Boolean = false,
+    eInkTone: EInkTone = EInkTone.PAPER,
+    darkMode: Boolean = false,
+    visibleTopPx: Float = 0f,
+    visibleBottomPx: Float = Float.POSITIVE_INFINITY
+) {
+    val useObsidianDark = AdaptiveInkColorPolicy.resolveIsDarkPaper(
+        isDarkPaperTemplate = template == PaperTemplate.DARK,
+        darkMode = darkMode,
+        eInkMode = eInkMode
+    )
+    val paperBg = when {
+        eInkMode -> Color(eInkTone.paperBg)
+        useObsidianDark -> Color(0xFF1A1A1E)
+        else -> Color(0xFFFCFBF8)
+    }
+    val ruledLineColor = when {
+        eInkMode -> Color(eInkTone.ruledLine)
+        useObsidianDark -> Color(0xFF28282E)
+        else -> Color(0xFFE6E3DA)
+    }
+    val marginLineColor = when {
+        eInkMode -> Color(0x664A4843)
+        useObsidianDark -> Color(0x44CF6679)
+        else -> Color(0x33D32F2F)
+    }
+
+    when (template) {
+        PaperTemplate.RULED -> {
+            drawRect(color = paperBg)
+            val lineSpacing = 36.dp.toPx()
+            val yRange = PaperViewportCuller.computeLineRange(
+                stepPx = lineSpacing,
+                totalSpanPx = size.height,
+                visibleStartPx = visibleTopPx,
+                visibleEndPx = visibleBottomPx
+            )
+            if (!yRange.isEmpty) {
+                for (i in yRange.startIndex..yRange.endIndex) {
+                    val y = i * lineSpacing
+                    if (y < size.height) {
+                        drawLine(
+                            color = ruledLineColor,
+                            start = Offset(0f, y),
+                            end = Offset(size.width, y),
+                            strokeWidth = 1.2f
+                        )
+                    }
+                }
+            }
+            val marginX = 56.dp.toPx()
+            if (marginX < size.width) {
+                drawLine(
+                    color = marginLineColor,
+                    start = Offset(marginX, 0f),
+                    end = Offset(marginX, size.height),
+                    strokeWidth = 1.5f
+                )
+            }
+        }
+
+        PaperTemplate.GRID -> {
+            drawRect(color = paperBg)
+            val gridStep = 28.dp.toPx()
+            val gridColor = when {
+                eInkMode -> Color(eInkTone.ruledLine)
+                useObsidianDark -> Color(0xFF28282E)
+                else -> Color(0xFFE4E2DA)
+            }
+            val yRange = PaperViewportCuller.computeLineRange(
+                stepPx = gridStep,
+                totalSpanPx = size.height,
+                visibleStartPx = visibleTopPx,
+                visibleEndPx = visibleBottomPx
+            )
+            if (!yRange.isEmpty) {
+                for (i in yRange.startIndex..yRange.endIndex) {
+                    val y = i * gridStep
+                    if (y < size.height) {
+                        drawLine(
+                            color = gridColor,
+                            start = Offset(0f, y),
+                            end = Offset(size.width, y),
+                            strokeWidth = 1.1f
+                        )
+                    }
+                }
+            }
+            val xRange = PaperViewportCuller.computeLineRange(
+                stepPx = gridStep,
+                totalSpanPx = size.width
+            )
+            if (!xRange.isEmpty) {
+                for (i in xRange.startIndex..xRange.endIndex) {
+                    val x = i * gridStep
+                    if (x < size.width) {
+                        drawLine(
+                            color = gridColor,
+                            start = Offset(x, 0f),
+                            end = Offset(x, size.height),
+                            strokeWidth = 1.1f
+                        )
+                    }
+                }
+            }
+        }
+
+        PaperTemplate.DOTS -> {
+            drawRect(color = paperBg)
+            val dotStep = 24.dp.toPx()
+            val dotColor = when {
+                eInkMode -> Color(eInkTone.ruledLine)
+                useObsidianDark -> Color(0xFF34343D)
+                else -> Color(0xFFC8C5BC)
+            }
+            val dotRadius = 1.6f
+            val yRange = PaperViewportCuller.computeLineRange(
+                stepPx = dotStep,
+                totalSpanPx = size.height,
+                visibleStartPx = visibleTopPx,
+                visibleEndPx = visibleBottomPx
+            )
+            val xRange = PaperViewportCuller.computeLineRange(
+                stepPx = dotStep,
+                totalSpanPx = size.width
+            )
+            if (!yRange.isEmpty && !xRange.isEmpty) {
+                for (row in yRange.startIndex..yRange.endIndex) {
+                    val y = row * dotStep
+                    if (y >= size.height) continue
+                    for (col in xRange.startIndex..xRange.endIndex) {
+                        val x = col * dotStep
+                        if (x >= size.width) continue
+                        drawCircle(
+                            color = dotColor,
+                            radius = dotRadius,
+                            center = Offset(x, y)
+                        )
+                    }
+                }
+            }
+        }
+
+        PaperTemplate.BLANK -> {
+            drawRect(color = paperBg)
+        }
+
+        PaperTemplate.CORNELL -> {
+            drawRect(color = paperBg)
+            val headerY = 72.dp.toPx()
+            val cueX = 150.dp.toPx().coerceAtMost(size.width * 0.35f)
+            val summaryY = (size.height - 160.dp.toPx()).coerceAtLeast(headerY + 240.dp.toPx())
+            val lineSpacing = 36.dp.toPx()
+
+            val bodySpan = (summaryY - headerY).coerceAtLeast(0f)
+            if (bodySpan > 0f && visibleBottomPx > headerY && visibleTopPx < summaryY) {
+                val yRange = PaperViewportCuller.computeLineRange(
+                    stepPx = lineSpacing,
+                    totalSpanPx = bodySpan,
+                    visibleStartPx = (visibleTopPx - headerY).coerceAtLeast(0f),
+                    visibleEndPx = if (visibleBottomPx.isFinite()) (visibleBottomPx - headerY).coerceAtLeast(0f) else bodySpan
+                )
+                if (!yRange.isEmpty) {
+                    for (i in yRange.startIndex..yRange.endIndex) {
+                        val y = headerY + i * lineSpacing
+                        if (y < summaryY) {
+                            drawLine(
+                                color = ruledLineColor,
+                                start = Offset(0f, y),
+                                end = Offset(size.width, y),
+                                strokeWidth = 1.2f
+                            )
+                        }
+                    }
+                }
+            }
+            val cornellHeaderColor = when {
+                eInkMode -> Color(0x664A4843)
+                useObsidianDark -> Color(0x55CF6679)
+                else -> Color(0x55C62828)
+            }
+            val cornellSummaryColor = when {
+                eInkMode -> Color(0x664A4843)
+                useObsidianDark -> Color(0x558AB4F8)
+                else -> Color(0x553F51B5)
+            }
+            drawLine(
+                color = cornellHeaderColor,
+                start = Offset(0f, headerY),
+                end = Offset(size.width, headerY),
+                strokeWidth = 1.8f
+            )
+            drawLine(
+                color = cornellHeaderColor,
+                start = Offset(cueX, headerY),
+                end = Offset(cueX, summaryY),
+                strokeWidth = 1.8f
+            )
+            drawLine(
+                color = cornellSummaryColor,
+                start = Offset(0f, summaryY),
+                end = Offset(size.width, summaryY),
+                strokeWidth = 1.8f
+            )
+        }
+
+        PaperTemplate.DARK -> {
+            val darkBg = if (eInkMode) paperBg else Color(0xFF1A1A1E)
+            val darkLine = if (eInkMode) ruledLineColor else Color(0xFF28282E)
+            drawRect(color = darkBg)
+            val lineSpacing = 36.dp.toPx()
+            val yRange = PaperViewportCuller.computeLineRange(
+                stepPx = lineSpacing,
+                totalSpanPx = size.height,
+                visibleStartPx = visibleTopPx,
+                visibleEndPx = visibleBottomPx
+            )
+            if (!yRange.isEmpty) {
+                for (i in yRange.startIndex..yRange.endIndex) {
+                    val y = i * lineSpacing
+                    if (y < size.height) {
+                        drawLine(
+                            color = darkLine,
+                            start = Offset(0f, y),
+                            end = Offset(size.width, y),
+                            strokeWidth = 1.2f
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PenShortcutsHelpDialog(onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Stylus Gestures & Shortcuts") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("• Double-tap ink or preview bar: Convert handwriting to text (or solve equation in Math mode).")
+                Text("• Draw mode: Freehand sketches preserved separately from handwriting-to-text OCR.")
+                Text("• Scribble back-and-forth: Erase handwriting strokes OR typed words underneath.")
+                Text("• Move tool: Drag any handwritten word, phrase, or shape anywhere on the page.")
+                Text("• Vertical line (|) over text: Insert a space between characters/words.")
+                Text("• Return gesture (↓ then ←) over text: Insert a new line.")
+                Text("• Caret (^) between words: Set insertion point, then write & double-tap to insert words in between.")
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Got it") }
+        }
+    )
+}
+
+private fun normalizePressure(raw: Float): Float {
+    if (!raw.isFinite() || raw <= 0f) return 0.5f
+    return raw.coerceIn(0.2f, 1.5f)
+}
+
+private fun DrawScope.drawInkStroke(stroke: InkStroke, pooledPath: Path, isDarkCanvas: Boolean = false) {
+    val pts = stroke.points
+    if (pts.isEmpty()) return
+
+    val resolvedArgb = AdaptiveInkColorPolicy.resolveStrokeDisplayColor(
+        stroke.colorArgb,
+        isDarkCanvas,
+        stroke.isHighlighter
+    )
+    val baseColor = Color(resolvedArgb).copy(alpha = if (stroke.isHighlighter) 0.35f else 1f)
+
+    if (pts.size == 1) {
+        val pt = pts[0]
+        if (!pt.x.isFinite() || !pt.y.isFinite()) return
+        val dotWidth = VariablePressureNib.computeSegmentWidth(
+            baseWidth = stroke.strokeWidth,
+            pressure = pt.pressure,
+            isHighlighter = stroke.isHighlighter,
+            isShape = stroke.isShape
+        )
+        drawCircle(color = baseColor, radius = dotWidth * 0.5f, center = Offset(pt.x, pt.y))
+        return
+    }
+
+    if (stroke.isShape || stroke.isHighlighter) {
+        pooledPath.reset()
+        var started = false
+        var prevX = 0f
+        var prevY = 0f
+        for (i in pts.indices) {
+            val pt = pts[i]
+            if (!pt.x.isFinite() || !pt.y.isFinite()) continue
+            if (!started) {
+                pooledPath.moveTo(pt.x, pt.y)
+                prevX = pt.x
+                prevY = pt.y
+                started = true
+            } else if (stroke.isShape) {
+                pooledPath.lineTo(pt.x, pt.y)
+                prevX = pt.x
+                prevY = pt.y
+            } else {
+                pooledPath.quadraticTo(
+                    prevX,
+                    prevY,
+                    (prevX + pt.x) * 0.5f,
+                    (prevY + pt.y) * 0.5f
+                )
+                prevX = pt.x
+                prevY = pt.y
+            }
+        }
+        if (started) {
+            drawPath(
+                path = pooledPath,
+                color = baseColor,
+                style = Stroke(width = stroke.strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+        }
+        return
+    }
+
+    val segments = VariablePressureNib.buildVariablePressureSegments(stroke)
+    for (segment in segments) {
+        drawLine(
+            color = baseColor,
+            start = Offset(segment.x0, segment.y0),
+            end = Offset(segment.x1, segment.y1),
+            strokeWidth = segment.width,
+            cap = StrokeCap.Round
+        )
+    }
+}
+
+internal fun isPointInTableExteriorResizeHandle(
+    docX: Float,
+    docY: Float,
+    tableRightPx: Float,
+    tableBottomPx: Float,
+    handleSizePx: Float
+): Boolean {
+    if (!docX.isFinite() || !docY.isFinite() || !handleSizePx.isFinite() || handleSizePx <= 0f) return false
+    return docX in tableRightPx..(tableRightPx + handleSizePx) &&
+        docY in tableBottomPx..(tableBottomPx + handleSizePx)
+}

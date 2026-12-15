@@ -1,0 +1,1199 @@
+package com.ideanotes.pro.ui
+
+import android.app.Application
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.ideanotes.pro.ai.CloudAiDispatcher
+import com.ideanotes.pro.ai.GeminiAssistantClient
+import com.ideanotes.pro.ai.LiveWebSearchClient
+import com.ideanotes.pro.ai.LocalLlmAssistantClient
+import com.ideanotes.pro.ai.LocalLlmCatalog
+import com.ideanotes.pro.ai.LocalLlmDownloadState
+import com.ideanotes.pro.ai.LocalLlmModelManager
+import com.ideanotes.pro.ai.OpenAiCompatibleAssistantClient
+import com.ideanotes.pro.ai.RoutingAiAssistantClient
+import com.ideanotes.pro.cloud.AiBackendMode
+import com.ideanotes.pro.cloud.AppSettings
+import com.ideanotes.pro.cloud.AppSettingsStore
+import com.ideanotes.pro.cloud.CloudAiProvider
+import com.ideanotes.pro.cloud.DriveBackupManager
+import com.ideanotes.pro.data.AppDatabase
+import com.ideanotes.pro.data.AttachmentEntity
+import com.ideanotes.pro.data.AttachmentType
+import com.ideanotes.pro.data.CanvasTableData
+import com.ideanotes.pro.data.CanvasTableGeometry
+import com.ideanotes.pro.data.CanvasTableHitTest
+import com.ideanotes.pro.data.NoteEntity
+import com.ideanotes.pro.data.NoteSummary
+import com.ideanotes.pro.data.PaperTemplate
+import com.ideanotes.pro.data.RoomNoteRepository
+import com.ideanotes.pro.extensions.CoreExtensionId
+import com.ideanotes.pro.extensions.CustomAiActionExtension
+import com.ideanotes.pro.extensions.CustomExtensionPack
+import com.ideanotes.pro.extensions.CustomTemplateExtension
+import com.ideanotes.pro.extensions.DataviewEngine
+import com.ideanotes.pro.extensions.DataviewSummary
+import com.ideanotes.pro.extensions.ExtensionPackCodec
+import com.ideanotes.pro.extensions.ExtensionPreferencesStore
+import com.ideanotes.pro.extensions.FlashcardEngine
+import com.ideanotes.pro.extensions.FlashcardItem
+import com.ideanotes.pro.extensions.RecallRating
+import com.ideanotes.pro.extensions.Sm2ProgressCodec
+import com.ideanotes.pro.extensions.Sm2State
+import com.ideanotes.pro.extensions.TemplateEngine
+import com.ideanotes.pro.ink.HandwritingRecognizer
+import com.ideanotes.pro.ink.InkBounds
+import com.ideanotes.pro.ink.InkStroke
+import com.ideanotes.pro.knowledge.KnowledgeGraph
+import com.ideanotes.pro.knowledge.buildGraph
+import com.ideanotes.pro.knowledge.extractTags
+import com.ideanotes.pro.media.AudioNoteRecorder
+import com.ideanotes.pro.media.CropRect
+import com.ideanotes.pro.media.ImageTransformHelper
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class NotesViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val repository = RoomNoteRepository(AppDatabase.getInstance(application).noteDao())
+    private val settingsStore = AppSettingsStore(application)
+    private val extensionStore = ExtensionPreferencesStore(application)
+    val driveBackup = DriveBackupManager(application)
+    private val audioRecorder = AudioNoteRecorder(application)
+
+    private val localLlmManager = LocalLlmModelManager(application, settingsStore)
+    private val localLlmClient = LocalLlmAssistantClient(application) {
+        localLlmManager.getActiveModelDescriptor()
+    }
+    private val webSearchClient = LiveWebSearchClient()
+    private val geminiClient = GeminiAssistantClient(
+        apiKeyProvider = { settingsStore.getGeminiApiKey() },
+        modelProvider = { settingsStore.getPreferredModel() },
+        webSearchEnabledProvider = { settingsStore.isWebSearchEnabled() }
+    )
+    private val openAiClient = OpenAiCompatibleAssistantClient(
+        providerProvider = { settingsStore.getCloudProvider() },
+        apiKeyProvider = { settingsStore.getGeminiApiKey() },
+        modelProvider = { settingsStore.getPreferredModel() },
+        baseUrlProvider = { settingsStore.settings.value.effectiveCloudBaseUrl }
+    )
+    private val cloudAiDispatcher = CloudAiDispatcher(
+        providerProvider = { settingsStore.getCloudProvider() },
+        geminiClient = geminiClient,
+        openAiClient = openAiClient
+    )
+    private val routingAiClient = RoutingAiAssistantClient(
+        localClient = localLlmClient,
+        cloudClient = cloudAiDispatcher,
+        backendModeProvider = { settingsStore.getAiBackendMode() },
+        isLocalModelInstalledProvider = { localLlmManager.getActiveModelDescriptor() != null },
+        hasCloudApiKeyProvider = { settingsStore.settings.value.hasCloudConfig },
+        webSearchService = webSearchClient,
+        webSearchEnabledProvider = { settingsStore.isWebSearchEnabled() },
+        usesNativeCloudWebSearchProvider = { settingsStore.getCloudProvider() == CloudAiProvider.GEMINI },
+        cloudProviderNameProvider = { settingsStore.getCloudProvider().displayName }
+    )
+
+    private val coordinator = NotesCoordinator(
+        repository = repository,
+        recognizer = HandwritingRecognizer("en-US"),
+        aiService = routingAiClient
+    )
+
+    private var previewJob: Job? = null
+    private var handwritingJob: Job? = null
+    private var autosaveJob: Job? = null
+    private var activeAiJob: Job? = null
+    private var pomodoroJob: Job? = null
+    private var localModelDownloadJob: Job? = null
+    private var recordingNoteId: Long? = null
+    private var lastCursorOffset: Int? = null
+
+    private val _lastPointerPos = MutableStateFlow(24f to -1f)
+    val lastPointerPos: StateFlow<Pair<Float, Float>> = _lastPointerPos.asStateFlow()
+
+    private val _enabledCoreExtensions = MutableStateFlow(extensionStore.loadEnabledCoreIds())
+    val enabledCoreExtensions: StateFlow<Set<String>> = _enabledCoreExtensions.asStateFlow()
+
+    private val _customExtensionPacks = MutableStateFlow(extensionStore.loadCustomPacks())
+    val customExtensionPacks: StateFlow<List<CustomExtensionPack>> = _customExtensionPacks.asStateFlow()
+
+    private val _pomodoroState = MutableStateFlow(PomodoroUiState())
+    val pomodoroState: StateFlow<PomodoroUiState> = _pomodoroState.asStateFlow()
+
+    private val _flashcardProgress = MutableStateFlow(
+        Sm2ProgressCodec.decode(extensionStore.loadFlashcardProgressJson())
+    )
+    val flashcardProgress: StateFlow<Map<String, Sm2State>> = _flashcardProgress.asStateFlow()
+
+    val localLlmDownloadState: StateFlow<LocalLlmDownloadState> = localLlmManager.downloadState
+    val installedLocalModelIds: StateFlow<Set<String>> = localLlmManager.installedModelIds
+    val activeLocalModelId: StateFlow<String?> = localLlmManager.activeModelId
+    val activeLocalModelDisplayLabel: StateFlow<String> = activeLocalModelId
+        .map { id -> if (id.isNullOrBlank()) "" else LocalLlmCatalog.formatDisplayLabel(id) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
+
+    val noteSummaries: StateFlow<List<NoteSummary>> = repository.observeNoteSummaries()
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val notes: StateFlow<List<NoteEntity>> = repository.observeAllNotes()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val availableFolders: StateFlow<List<String>> = noteSummaries
+        .map { allNotes ->
+            val customFolders = allNotes.map { it.folder.trim().ifEmpty { "General" } }
+            (DEFAULT_FOLDERS + customFolders).distinct()
+        }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DEFAULT_FOLDERS)
+
+    val availableTags: StateFlow<List<String>> = noteSummaries
+        .map { allNotes ->
+            allNotes.flatMap { extractTags(it.body) }.distinct().sorted()
+        }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val knowledgeGraph: StateFlow<KnowledgeGraph> = notes
+        .map { allNotes -> buildGraph(allNotes) }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5000),
+            KnowledgeGraph(emptyList(), emptyList(), emptyMap())
+        )
+
+    val activeTemplates: StateFlow<List<CustomTemplateExtension>> = customExtensionPacks
+        .map { packs ->
+            ExtensionPackCodec.builtInTemplates() +
+                packs.filter { it.enabled }.flatMap { it.templates }
+        }
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5000),
+            ExtensionPackCodec.builtInTemplates()
+        )
+
+    val activeCustomAiActions: StateFlow<List<CustomAiActionExtension>> = customExtensionPacks
+        .map { packs ->
+            packs.filter { it.enabled }.flatMap { it.aiActions }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val flashcards: StateFlow<List<FlashcardItem>> = notes
+        .map { allNotes -> FlashcardEngine.extractCards(allNotes) }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val dataviewSummary: StateFlow<DataviewSummary> = notes
+        .map { allNotes -> DataviewEngine.buildSummary(allNotes) }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5000),
+            DataviewSummary(
+                totalNotes = 0,
+                totalWords = 0,
+                pinnedNotes = 0,
+                openTasks = emptyList(),
+                completedTasksCount = 0,
+                notesByFolder = emptyMap(),
+                tagCounts = emptyMap()
+            )
+        )
+
+    val uiState: StateFlow<EditorUiState> = coordinator.uiState
+    val settings: StateFlow<AppSettings> = settingsStore.settings
+
+    val activeAttachments: StateFlow<List<AttachmentEntity>> = coordinator.activeNoteId
+        .flatMapLatest { id ->
+            if (id == null) flowOf(emptyList()) else repository.observeAttachments(id)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val splitReferenceAttachments: StateFlow<List<AttachmentEntity>> = uiState
+        .map { it.splitReferenceNoteId }
+        .distinctUntilChanged()
+        .flatMapLatest { id ->
+            if (id == null) flowOf(emptyList()) else repository.observeAttachments(id)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    init {
+        viewModelScope.launch {
+            coordinator.initializeIfEmpty()
+            scheduleLivePreview(immediate = true)
+        }
+    }
+
+    suspend fun awaitInitialized() {
+        coordinator.awaitInitialized()
+    }
+
+    private fun cancelNoteScopedJobs() {
+        activeAiJob?.cancel()
+        activeAiJob = null
+        previewJob?.cancel()
+        previewJob = null
+        handwritingJob?.cancel()
+        handwritingJob = null
+        lastCursorOffset = null
+        coordinator.cancelAiState()
+    }
+
+    private fun stopActiveRecordingIfNeeded(discardForNoteId: Long? = null) {
+        if (!uiState.value.isRecordingAudio && recordingNoteId == null) return
+        val targetNoteId = recordingNoteId ?: uiState.value.activeNoteId
+        recordingNoteId = null
+        val recordedFile = audioRecorder.stopRecording()
+        coordinator.setRecordingAudio(false)
+        if (recordedFile == null) {
+            if (discardForNoteId == null) {
+                coordinator.showStatus("Recording was too short to save.")
+            }
+            return
+        }
+        if (discardForNoteId != null && targetNoteId == discardForNoteId) {
+            runCatching { recordedFile.delete() }
+            return
+        }
+        if (targetNoteId == null) {
+            runCatching { recordedFile.delete() }
+            return
+        }
+        viewModelScope.launch {
+            if (repository.getNoteById(targetNoteId) != null) {
+                val memoLabel = "Voice Memo (${SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date())})"
+                coordinator.addAttachment(
+                    type = AttachmentType.AUDIO,
+                    uriOrUrl = recordedFile.absolutePath,
+                    label = memoLabel,
+                    targetNoteId = targetNoteId
+                )
+            } else {
+                runCatching { recordedFile.delete() }
+            }
+        }
+    }
+
+    fun selectNote(note: NoteEntity) {
+        if (note.id == uiState.value.activeNoteId) {
+            viewModelScope.launch {
+                flushAutosaveInternal()
+            }
+            return
+        }
+        selectNoteById(note.id)
+    }
+
+    fun selectNoteById(noteId: Long) {
+        cancelNoteScopedJobs()
+        stopActiveRecordingIfNeeded()
+        viewModelScope.launch {
+            flushAutosaveInternal()
+            if (coordinator.selectNoteByIdAsync(noteId) != null) {
+                scheduleLivePreview(immediate = true)
+            }
+        }
+    }
+
+    fun updatePointerPosition(x: Float, y: Float) {
+        if (x.isFinite() && y.isFinite()) {
+            _lastPointerPos.value = x.coerceAtLeast(0f) to y.coerceAtLeast(0f)
+        }
+    }
+
+    fun createNewNote() {
+        cancelNoteScopedJobs()
+        stopActiveRecordingIfNeeded()
+        viewModelScope.launch {
+            flushAutosaveInternal()
+            coordinator.createNewNote()
+        }
+    }
+
+    fun deleteNote(note: NoteEntity) {
+        val isActiveNote = note.id == uiState.value.activeNoteId
+        if (isActiveNote) {
+            cancelNoteScopedJobs()
+        }
+        if (recordingNoteId == note.id || (recordingNoteId == null && isActiveNote)) {
+            stopActiveRecordingIfNeeded(discardForNoteId = note.id)
+        }
+        viewModelScope.launch {
+            val playingUri = uiState.value.playingAudioUri
+            if (playingUri != null) {
+                val noteAttachments = repository.getAttachmentsForNote(note.id)
+                if (noteAttachments.any { it.uriOrUrl == playingUri }) {
+                    audioRecorder.stopPlayback()
+                    coordinator.setPlayingAudioUri(null)
+                }
+            }
+            flushAutosaveInternal()
+            coordinator.deleteNote(note)
+        }
+    }
+
+    fun updateTitle(title: String) {
+        coordinator.updateTitleInMemory(title)
+        scheduleDebouncedAutosave()
+    }
+
+    fun updateBody(body: String) {
+        var finalBody = body
+        if (CoreExtensionId.TEMPLATES.id in _enabledCoreExtensions.value &&
+            (body.endsWith(" ") || body.endsWith("\n"))
+        ) {
+            val state = uiState.value
+            val now = Date()
+            val dateStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(now)
+            val timeStr = SimpleDateFormat("HH:mm", Locale.US).format(now)
+            val templates = ExtensionPackCodec.builtInTemplates() +
+                _customExtensionPacks.value.filter { it.enabled }.flatMap { it.templates }
+            val expanded = TemplateEngine.expandTrailingSlashCommand(
+                body = body.dropLast(1),
+                templates = templates,
+                noteTitle = state.title.ifBlank { "Untitled" },
+                folder = state.folder.ifBlank { "General" },
+                dateStr = dateStr,
+                timeStr = timeStr
+            )
+            if (expanded != null) {
+                finalBody = expanded
+                coordinator.showStatus("Expanded template")
+            }
+        }
+        coordinator.updateBodyInMemory(finalBody)
+        scheduleDebouncedAutosave()
+    }
+
+    fun onBodyChangedAtCursor(body: String, cursorIndex: Int): Pair<String, Int>? {
+        if (CoreExtensionId.TEMPLATES.id in _enabledCoreExtensions.value) {
+            val state = uiState.value
+            val now = Date()
+            val dateStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(now)
+            val timeStr = SimpleDateFormat("HH:mm", Locale.US).format(now)
+            val templates = ExtensionPackCodec.builtInTemplates() +
+                _customExtensionPacks.value.filter { it.enabled }.flatMap { it.templates }
+            val expanded = TemplateEngine.expandSlashCommandAtCursor(
+                body = body,
+                cursorIndex = cursorIndex,
+                templates = templates,
+                noteTitle = state.title.ifBlank { "Untitled" },
+                folder = state.folder.ifBlank { "General" },
+                dateStr = dateStr,
+                timeStr = timeStr
+            )
+            if (expanded != null) {
+                coordinator.updateBodyInMemory(expanded.first)
+                scheduleDebouncedAutosave()
+                coordinator.showStatus("Expanded template")
+                return expanded
+            }
+        }
+        updateBody(body)
+        return null
+    }
+
+    fun togglePomodoroRunning() {
+        val next = PomodoroStateMachine.toggleRunning(_pomodoroState.value)
+        _pomodoroState.value = next
+        pomodoroJob?.cancel()
+        pomodoroJob = null
+        if (next.isRunning) {
+            pomodoroJob = viewModelScope.launch {
+                while (_pomodoroState.value.isRunning) {
+                    delay(1000L)
+                    val (ticked, phaseMessage) = PomodoroStateMachine.tickOneSecond(_pomodoroState.value)
+                    _pomodoroState.value = ticked
+                    if (!phaseMessage.isNullOrBlank()) {
+                        coordinator.showStatus(phaseMessage)
+                    }
+                }
+            }
+        }
+    }
+
+    fun togglePomodoroMode() {
+        _pomodoroState.value = PomodoroStateMachine.toggleMode(_pomodoroState.value)
+    }
+
+    fun resetPomodoro() {
+        pomodoroJob?.cancel()
+        pomodoroJob = null
+        _pomodoroState.value = PomodoroStateMachine.reset(_pomodoroState.value)
+    }
+
+    fun recordFlashcardReview(
+        cardId: String,
+        rating: RecallRating,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Sm2State {
+        val current = _flashcardProgress.value[cardId] ?: Sm2State()
+        val next = FlashcardEngine.review(current, rating, nowMillis)
+        val updated = _flashcardProgress.value + (cardId to next)
+        _flashcardProgress.value = updated
+        extensionStore.saveFlashcardProgressJson(Sm2ProgressCodec.encode(updated))
+        return next
+    }
+
+    private fun scheduleDebouncedAutosave() {
+        autosaveJob?.cancel()
+        autosaveJob = viewModelScope.launch {
+            delay(AUTOSAVE_DEBOUNCE_MS)
+            coordinator.flushPendingAutosave()
+        }
+    }
+
+    fun flushAutosaveNow() {
+        autosaveJob?.cancel()
+        autosaveJob = null
+        if (!coordinator.hasPendingAutosave) return
+        viewModelScope.launch(Dispatchers.IO) {
+            withContext(NonCancellable) {
+                coordinator.flushPendingAutosave()
+            }
+        }
+    }
+
+    private suspend fun flushAutosaveInternal() {
+        autosaveJob?.cancel()
+        autosaveJob = null
+        coordinator.flushPendingAutosave()
+    }
+
+    fun appendToBody(text: String) { viewModelScope.launch { coordinator.appendToBody(text) } }
+    fun updateCursorOffset(offset: Int) { lastCursorOffset = offset }
+    fun beginDictationSession() { coordinator.beginDictationAt(lastCursorOffset) }
+    fun updateDictationPartial(partial: String) { viewModelScope.launch { coordinator.updateDictationPartial(partial) } }
+    fun commitDictationSegment(segment: String) { viewModelScope.launch { coordinator.commitDictationSegment(segment) } }
+    fun commitFallbackDictation(segment: String) { viewModelScope.launch { coordinator.commitFallbackDictation(segment, lastCursorOffset) } }
+    fun endDictationSession() { viewModelScope.launch { coordinator.endDictationSession() } }
+    fun updatePaperTemplate(template: PaperTemplate) { viewModelScope.launch { coordinator.updatePaperTemplate(template) } }
+    fun togglePagedMode() { viewModelScope.launch { coordinator.togglePagedMode() } }
+    fun toggleSplitView() {
+        val activeId = uiState.value.activeNoteId
+        val defaultRefId = notes.value.firstOrNull { it.id != activeId }?.id
+            ?: notes.value.firstOrNull()?.id
+        coordinator.toggleSplitView(defaultRefId)
+    }
+    fun selectSplitReferenceNote(noteId: Long?) = coordinator.selectSplitReferenceNote(noteId)
+    fun swapSplitPanes() {
+        cancelNoteScopedJobs()
+        stopActiveRecordingIfNeeded()
+        viewModelScope.launch {
+            flushAutosaveInternal()
+            coordinator.swapSplitPanes()
+            scheduleLivePreview(immediate = true)
+        }
+    }
+    fun togglePinActiveNote() { viewModelScope.launch { coordinator.togglePinActiveNote() } }
+    fun togglePinNote(noteId: Long) { viewModelScope.launch { coordinator.togglePinNote(noteId) } }
+    fun updateNoteFolder(folder: String) { viewModelScope.launch { coordinator.updateNoteFolder(folder) } }
+    fun selectFolderFilter(folder: String) = coordinator.selectFolderFilter(folder)
+    fun selectTagFilter(tag: String?) = coordinator.selectTagFilter(tag)
+    fun toggleMarkdownPreview(preview: Boolean? = null) = coordinator.toggleMarkdownPreview(preview)
+    fun toggleKnowledgeGraph(show: Boolean) = coordinator.toggleKnowledgeGraph(show)
+    fun togglePalmRejection() = coordinator.togglePalmRejection()
+    fun toggleAiPanel() = coordinator.toggleAiPanel()
+
+    fun downloadLocalModel(modelId: String) {
+        localModelDownloadJob?.cancel()
+        localModelDownloadJob = viewModelScope.launch {
+            val result = localLlmManager.downloadModel(modelId)
+            result.onSuccess {
+                localLlmClient.invalidateCache()
+                val name = LocalLlmCatalog.findById(modelId)?.displayName ?: "Local AI model"
+                coordinator.showStatus("$name installed & active (offline).")
+            }.onFailure { err ->
+                if (err !is CancellationException) {
+                    coordinator.showStatus("Local AI download failed: ${err.message}")
+                }
+            }
+        }
+    }
+
+    fun cancelLocalModelDownload() {
+        localLlmManager.cancelDownload()
+        localModelDownloadJob?.cancel()
+        localModelDownloadJob = null
+        coordinator.showStatus("Canceled model download.")
+    }
+
+    fun selectLocalModel(modelId: String) {
+        if (localLlmManager.setActiveModel(modelId)) {
+            viewModelScope.launch {
+                localLlmClient.invalidateCache()
+            }
+            val name = LocalLlmCatalog.formatDisplayLabel(modelId)
+            coordinator.showStatus("Active on-device AI: $name.")
+        }
+    }
+
+    fun deleteLocalModel(modelId: String) {
+        viewModelScope.launch {
+            if (activeLocalModelId.value == modelId) {
+                localLlmClient.invalidateCache()
+            }
+            localLlmManager.deleteModel(modelId)
+            coordinator.showStatus("Deleted local AI model to free storage.")
+        }
+    }
+
+    fun importLocalModelFromUri(uri: Uri) {
+        localModelDownloadJob?.cancel()
+        localModelDownloadJob = viewModelScope.launch {
+            val result = localLlmManager.importCustomModel(getApplication<Application>().contentResolver, uri)
+            result.onSuccess {
+                localLlmClient.invalidateCache()
+                coordinator.showStatus("Imported custom .task model & enabled Local AI.")
+            }.onFailure { err ->
+                coordinator.showStatus("Model import failed: ${err.message}")
+            }
+        }
+    }
+
+    fun getInstalledLocalModelSizeBytes(modelId: String): Long =
+        localLlmManager.getInstalledSizeBytes(modelId)
+
+    fun setAiBackendMode(mode: AiBackendMode) {
+        settingsStore.setAiBackendMode(mode)
+        val cloudLabel = settingsStore.getCloudProvider().displayName
+        coordinator.showStatus(
+            when (mode) {
+                AiBackendMode.LOCAL_ON_DEVICE -> "Switched AI Assistant to Local AI (Offline)."
+                AiBackendMode.GEMINI_CLOUD -> "Switched AI Assistant to $cloudLabel."
+            }
+        )
+    }
+
+    fun toggleCoreExtension(ext: CoreExtensionId) {
+        val current = _enabledCoreExtensions.value
+        val updated = if (ext.id in current) current - ext.id else current + ext.id
+        _enabledCoreExtensions.value = updated
+        extensionStore.saveEnabledCoreIds(updated)
+        val stateLabel = if (ext.id in updated) "Enabled" else "Disabled"
+        coordinator.showStatus("$stateLabel ${ext.title}.")
+    }
+
+    fun toggleCustomPack(packId: String) {
+        val updated = _customExtensionPacks.value.map { pack ->
+            if (pack.id == packId) pack.copy(enabled = !pack.enabled) else pack
+        }
+        _customExtensionPacks.value = updated
+        extensionStore.saveCustomPacks(updated)
+    }
+
+    fun removeCustomPack(packId: String) {
+        val target = _customExtensionPacks.value.firstOrNull { it.id == packId }
+        val updated = _customExtensionPacks.value.filterNot { it.id == packId }
+        _customExtensionPacks.value = updated
+        extensionStore.saveCustomPacks(updated)
+        if (target != null) {
+            coordinator.showStatus("Removed extension pack: ${target.name}.")
+        }
+    }
+
+    fun installStarterStudyPack() {
+        val starter = ExtensionPackCodec.starterStudyPack()
+        val current = _customExtensionPacks.value
+        val existingIndex = current.indexOfFirst { it.id == starter.id }
+        val updated = if (existingIndex >= 0) {
+            current.mapIndexed { idx, pack ->
+                if (idx == existingIndex) pack.copy(enabled = true) else pack
+            }
+        } else {
+            current + starter
+        }
+        _customExtensionPacks.value = updated
+        extensionStore.saveCustomPacks(updated)
+        coordinator.showStatus(
+            if (existingIndex >= 0) "${starter.name} is already installed and enabled."
+            else "Installed ${starter.name}!"
+        )
+    }
+
+    fun importExtensionPackJson(rawJson: String) {
+        ExtensionPackCodec.decodePack(rawJson)
+            .onSuccess { pack ->
+                val current = _customExtensionPacks.value
+                val exists = current.any { it.id == pack.id }
+                val updated = if (exists) {
+                    current.map { if (it.id == pack.id) pack else it }
+                } else {
+                    current + pack
+                }
+                _customExtensionPacks.value = updated
+                extensionStore.saveCustomPacks(updated)
+                coordinator.showStatus("Imported extension pack: ${pack.name}.")
+            }
+            .onFailure { err ->
+                coordinator.showStatus("Extension import failed: ${err.message}")
+            }
+    }
+
+    fun exportSampleExtensionPackJson(): String =
+        ExtensionPackCodec.encodePack(ExtensionPackCodec.starterStudyPack())
+
+    fun openOrCreateDailyNote() {
+        cancelNoteScopedJobs()
+        stopActiveRecordingIfNeeded()
+        viewModelScope.launch {
+            flushAutosaveInternal()
+            coordinator.openOrCreateDailyNote()
+            scheduleLivePreview(immediate = true)
+        }
+    }
+
+    fun insertTemplate(template: CustomTemplateExtension) {
+        viewModelScope.launch {
+            coordinator.insertRenderedTemplate(template)
+        }
+    }
+
+    fun openOrCreateWikiLink(title: String) {
+        cancelNoteScopedJobs()
+        stopActiveRecordingIfNeeded()
+        viewModelScope.launch {
+            flushAutosaveInternal()
+            coordinator.openOrCreateWikiLink(title)
+            scheduleLivePreview(immediate = true)
+        }
+    }
+
+    fun importPdfPages(pageUris: List<String>) {
+        viewModelScope.launch {
+            coordinator.importPdfPages(pageUris)
+        }
+    }
+
+    fun importPdfDocument(localFileUri: String, displayName: String, pageCount: Int) {
+        viewModelScope.launch {
+            coordinator.importPdfDocument(localFileUri, displayName, pageCount)
+        }
+    }
+
+    fun openPdfDocument(attachment: AttachmentEntity) = coordinator.openPdfDocument(attachment)
+
+    fun closePdfDocument() = coordinator.closePdfDocument()
+
+    fun addStroke(stroke: InkStroke) {
+        previewJob?.cancel()
+        viewModelScope.launch {
+            coordinator.addStroke(stroke)
+            scheduleLivePreview()
+        }
+    }
+
+    fun eraseAt(x: Float, y: Float, radius: Float) {
+        viewModelScope.launch {
+            coordinator.eraseAt(x, y, radius)
+            scheduleLivePreview()
+        }
+    }
+
+    fun beginEraseTransaction() {
+        coordinator.beginEraseTransaction()
+    }
+
+    fun eraseAtInTransaction(x: Float, y: Float, radius: Float) {
+        coordinator.eraseAtInTransaction(x, y, radius)
+    }
+
+    fun endEraseTransaction() {
+        viewModelScope.launch {
+            if (coordinator.endEraseTransaction()) {
+                scheduleLivePreview()
+            }
+        }
+    }
+
+    fun undoStroke() {
+        viewModelScope.launch {
+            coordinator.undoStroke()
+            scheduleLivePreview()
+        }
+    }
+
+    fun redoStroke() {
+        viewModelScope.launch {
+            coordinator.redoStroke()
+            scheduleLivePreview()
+        }
+    }
+
+    fun clearStrokes() {
+        previewJob?.cancel()
+        viewModelScope.launch { coordinator.clearStrokes() }
+    }
+
+    fun findStrokeGroupAt(x: Float, y: Float): Set<Int> = coordinator.findStrokeGroupAt(x, y)
+
+    fun findOcrClusterAt(x: Float, y: Float): Set<Int> = coordinator.findOcrClusterAt(x, y)
+
+    fun keepPendingHandwritingAsInk() {
+        previewJob?.cancel()
+        viewModelScope.launch {
+            coordinator.keepPendingHandwritingAsInk()
+        }
+    }
+
+    fun moveStrokes(indices: Set<Int>, dx: Float, dy: Float) {
+        viewModelScope.launch {
+            coordinator.moveStrokes(indices, dx, dy)
+        }
+    }
+
+    fun deleteSelectedStrokes(indices: Set<Int>) {
+        viewModelScope.launch {
+            coordinator.deleteSelectedStrokes(indices)
+            scheduleLivePreview()
+        }
+    }
+
+    fun recolorSelectedStrokes(indices: Set<Int>, colorArgb: Long) {
+        viewModelScope.launch {
+            coordinator.recolorSelectedStrokes(indices, colorArgb)
+        }
+    }
+
+    fun duplicateSelectedStrokes(indices: Set<Int>, onDuplicated: (Set<Int>) -> Unit = {}) {
+        viewModelScope.launch {
+            val newIndices = coordinator.duplicateSelectedStrokes(indices)
+            onDuplicated(newIndices)
+            scheduleLivePreview()
+        }
+    }
+
+    private val displayDensity: Float
+        get() = getApplication<Application>().resources.displayMetrics.density
+            .takeIf { it.isFinite() && it > 0f } ?: 1f
+
+    fun convertSelectedStrokesToText(indices: Set<Int>) {
+        previewJob?.cancel()
+        handwritingJob?.cancel()
+        handwritingJob = viewModelScope.launch {
+            coordinator.convertSelectedStrokesToText(indices, density = displayDensity)
+            scheduleLivePreview()
+        }
+    }
+
+    fun eraseInBounds(bounds: InkBounds) {
+        viewModelScope.launch {
+            val removed = coordinator.eraseInBounds(bounds)
+            if (removed > 0) {
+                coordinator.showStatus("Erased scribbled handwriting.")
+                scheduleLivePreview()
+            }
+        }
+    }
+
+    fun commitHandwritingPreview(
+        insertAtOffset: Int? = null,
+        isMathMode: Boolean = false,
+        targetStrokeIndices: Set<Int>? = null,
+        forceFreshRecognition: Boolean = false
+    ) {
+        previewJob?.cancel()
+        handwritingJob?.cancel()
+        handwritingJob = viewModelScope.launch {
+            coordinator.commitHandwritingPreview(
+                insertAtOffset = insertAtOffset,
+                isMathMode = isMathMode,
+                targetStrokeIndices = targetStrokeIndices,
+                density = displayDensity,
+                forceFreshRecognition = forceFreshRecognition
+            )
+            if (uiState.value.strokes.any { !it.isHighlighter && !it.isShape && !it.isDrawing }) {
+                scheduleLivePreview(immediate = true)
+            }
+        }
+    }
+
+    fun convertDetectedTableToCanvasTable() {
+        previewJob?.cancel()
+        handwritingJob?.cancel()
+        handwritingJob = viewModelScope.launch {
+            coordinator.convertDetectedTableToCanvasTable(density = displayDensity)
+        }
+    }
+
+    fun insertDetectedTableAsMarkdown() {
+        previewJob?.cancel()
+        handwritingJob?.cancel()
+        handwritingJob = viewModelScope.launch {
+            coordinator.insertDetectedTableAsMarkdown()
+        }
+    }
+
+    fun polishAndInsertHandwriting(density: Float = displayDensity) {
+        previewJob?.cancel()
+        handwritingJob?.cancel()
+        val isLocalActive = settings.value.aiBackendMode == AiBackendMode.LOCAL_ON_DEVICE &&
+            installedLocalModelIds.value.isNotEmpty()
+        val safeDensity = if (density.isFinite() && density > 0f) density else displayDensity
+        handwritingJob = viewModelScope.launch {
+            coordinator.polishAndInsertHandwriting(
+                isLocalAiActive = isLocalActive,
+                density = safeDensity
+            )
+        }
+    }
+
+    private fun scheduleLivePreview(immediate: Boolean = false) {
+        previewJob?.cancel()
+        previewJob = viewModelScope.launch {
+            if (!immediate) delay(480L)
+            coordinator.refreshHandwritingPreview()
+        }
+    }
+
+    fun addAttachment(
+        type: AttachmentType,
+        uriOrUrl: String,
+        label: String,
+        posX: Float? = null,
+        posY: Float? = null
+    ) {
+        val resolvedX = posX ?: if (type == AttachmentType.IMAGE) _lastPointerPos.value.first else -1f
+        val resolvedY = posY ?: if (type == AttachmentType.IMAGE) _lastPointerPos.value.second else -1f
+        viewModelScope.launch {
+            coordinator.addAttachment(type, uriOrUrl, label, resolvedX, resolvedY)
+        }
+    }
+
+    fun addTextBox(
+        initialText: String = "",
+        posX: Float? = null,
+        posY: Float? = null
+    ) {
+        val resolvedX = posX ?: _lastPointerPos.value.first.takeIf { it >= 0f } ?: 40f
+        val resolvedY = posY ?: _lastPointerPos.value.second.takeIf { it >= 0f } ?: 140f
+        viewModelScope.launch {
+            coordinator.addTextBox(initialText, resolvedX, resolvedY)
+        }
+    }
+
+    fun addCanvasTable(
+        tableData: CanvasTableData = CanvasTableData.create(3, 3),
+        posX: Float? = null,
+        posY: Float? = null,
+        widthDp: Float = 360f,
+        heightDp: Float = 180f
+    ) {
+        val resolvedX = posX ?: _lastPointerPos.value.first.takeIf { it >= 0f } ?: 40f
+        val resolvedY = posY ?: _lastPointerPos.value.second.takeIf { it >= 0f } ?: 140f
+        viewModelScope.launch {
+            coordinator.addBlankCanvasTable(
+                tableData = tableData,
+                posX = resolvedX,
+                posY = resolvedY,
+                widthDp = widthDp,
+                heightDp = heightDp
+            )
+        }
+    }
+
+    fun updateCanvasTableData(attachment: AttachmentEntity, tableData: CanvasTableData) {
+        viewModelScope.launch {
+            coordinator.updateCanvasTableData(attachment, tableData)
+        }
+    }
+
+    fun clearTableCellAt(
+        centerX: Float,
+        centerY: Float,
+        density: Float = displayDensity
+    ): Boolean {
+        val safeDensity = if (density.isFinite() && density > 0f) density else displayDensity
+        val hitsNonBlankCell = activeAttachments.value.any { att ->
+            if (att.type != AttachmentType.TABLE.name) return@any false
+            val tableData = CanvasTableData.decode(att.uriOrUrl)
+            val bounds = CanvasTableGeometry.resolveBoundsPx(
+                posX = att.posX,
+                posY = att.posY,
+                widthDp = att.widthDp,
+                heightDp = att.heightDp,
+                density = safeDensity
+            )
+            val hit = CanvasTableHitTest.findTargetCell(
+                strokeCenterX = centerX,
+                strokeCenterY = centerY,
+                tableLeftPx = bounds.left,
+                tableTopPx = bounds.top,
+                tableWidthPx = bounds.width,
+                tableHeightPx = bounds.height,
+                rows = tableData.rows,
+                cols = tableData.cols
+            ) ?: return@any false
+            tableData.cells.getOrNull(hit.first)?.getOrNull(hit.second).orEmpty().isNotBlank()
+        }
+        if (hitsNonBlankCell) {
+            viewModelScope.launch {
+                coordinator.clearTableCellAt(centerX, centerY, safeDensity)
+            }
+        }
+        return hitsNonBlankCell
+    }
+
+    fun updateAttachmentGeometry(
+        attachmentId: Long,
+        posX: Float,
+        posY: Float,
+        widthDp: Float,
+        heightDp: Float
+    ) {
+        viewModelScope.launch {
+            coordinator.updateAttachmentGeometry(attachmentId, posX, posY, widthDp, heightDp)
+        }
+    }
+
+    fun updateAttachmentGeometry(attachment: AttachmentEntity) {
+        viewModelScope.launch { coordinator.updateAttachmentGeometry(attachment) }
+    }
+
+    fun updateAttachment(attachment: AttachmentEntity) {
+        viewModelScope.launch { coordinator.updateAttachment(attachment) }
+    }
+
+    fun cropAndSaveAttachment(attachment: AttachmentEntity, crop: CropRect) {
+        viewModelScope.launch {
+            val normalized = crop.normalized()
+            val result = withContext(Dispatchers.IO) {
+                ImageTransformHelper.cropImageToLocalFile(
+                    getApplication(),
+                    attachment.uriOrUrl,
+                    normalized
+                )
+            }
+            result.onSuccess { croppedUri ->
+                coordinator.updateAttachment(
+                    attachment.copy(
+                        uriOrUrl = croppedUri,
+                        cropLeft = 0f,
+                        cropTop = 0f,
+                        cropRight = 1f,
+                        cropBottom = 1f
+                    )
+                )
+                coordinator.showStatus("Cropped image.")
+            }.onFailure { err ->
+                coordinator.showStatus("Crop failed: ${err.message}")
+            }
+        }
+    }
+
+    fun removeAttachment(attachment: AttachmentEntity) {
+        if (attachment.type == AttachmentType.AUDIO.name &&
+            uiState.value.playingAudioUri == attachment.uriOrUrl
+        ) {
+            audioRecorder.stopPlayback()
+            coordinator.setPlayingAudioUri(null)
+        }
+        viewModelScope.launch { coordinator.removeAttachment(attachment) }
+    }
+
+    fun toggleAudioRecording() {
+        if (uiState.value.isRecordingAudio) {
+            stopActiveRecordingIfNeeded()
+        } else {
+            audioRecorder.stopPlayback()
+            coordinator.setPlayingAudioUri(null)
+            val targetNoteId = uiState.value.activeNoteId
+            runCatching {
+                audioRecorder.startRecording()
+                recordingNoteId = targetNoteId
+                coordinator.setRecordingAudio(true)
+                coordinator.showStatus("Recording voice memo...")
+            }.onFailure { err ->
+                recordingNoteId = null
+                coordinator.setRecordingAudio(false)
+                coordinator.showStatus("Audio recording failed: ${err.message}")
+            }
+        }
+    }
+
+    fun toggleAudioPlayback(uri: String) {
+        if (uiState.value.isRecordingAudio) {
+            stopActiveRecordingIfNeeded()
+        }
+        if (uiState.value.playingAudioUri == uri) {
+            audioRecorder.stopPlayback()
+            coordinator.setPlayingAudioUri(null)
+        } else {
+            coordinator.setPlayingAudioUri(uri)
+            audioRecorder.playAudio(
+                uri,
+                onError = { msg -> coordinator.showStatus(msg) },
+                onFinished = {
+                    if (uiState.value.playingAudioUri == uri) {
+                        coordinator.setPlayingAudioUri(null)
+                    }
+                }
+            )
+        }
+    }
+
+    fun askAi(prompt: String) {
+        activeAiJob?.cancel()
+        activeAiJob = viewModelScope.launch {
+            coordinator.askAi(prompt)
+        }
+    }
+
+    fun cancelAiRequest() {
+        activeAiJob?.cancel()
+        activeAiJob = null
+        coordinator.cancelAiState()
+    }
+
+    fun retryLastAiRequest() {
+        val lastPrompt = uiState.value.lastAiPrompt
+        if (lastPrompt.isNotBlank()) {
+            askAi(lastPrompt)
+        }
+    }
+
+    fun dismissAiError() {
+        coordinator.clearAiError()
+    }
+
+    fun updateGeminiSettings(apiKey: String, model: String) {
+        settingsStore.setGeminiApiKey(apiKey)
+        settingsStore.setPreferredModel(model)
+        coordinator.showStatus("Saved AI settings ($model).")
+    }
+
+    fun updateAiSettings(
+        provider: CloudAiProvider,
+        apiKey: String,
+        model: String,
+        customBaseUrl: String,
+        webSearchEnabled: Boolean
+    ) {
+        val resolvedModel = model.trim().ifBlank { provider.defaultModel }
+        settingsStore.setCloudProvider(provider)
+        settingsStore.setGeminiApiKey(apiKey)
+        settingsStore.setPreferredModel(resolvedModel)
+        settingsStore.setCloudBaseUrl(
+            if (provider == CloudAiProvider.CUSTOM_OPENAI) customBaseUrl.trim() else ""
+        )
+        settingsStore.setWebSearchEnabled(webSearchEnabled)
+        val webLabel = if (webSearchEnabled) "Web ON" else "Web OFF"
+        coordinator.showStatus("Saved AI settings (${provider.displayName} · $resolvedModel · $webLabel).")
+    }
+
+    fun toggleWebSearch() {
+        val nextEnabled = !settingsStore.isWebSearchEnabled()
+        settingsStore.setWebSearchEnabled(nextEnabled)
+        coordinator.showStatus(
+            if (nextEnabled) "Live Web Search enabled for AI Assistant."
+            else "Live Web Search disabled."
+        )
+    }
+
+    fun exportBackupToUri(uri: Uri) {
+        viewModelScope.launch {
+            flushAutosaveInternal()
+            coordinator.setSyncingDrive(true)
+            coordinator.showStatus("Saving backup to Google Drive / storage...")
+            try {
+                val allNotes = repository.getAllNotesSnapshot()
+                val allAttachments = repository.getAllAttachmentsSnapshot()
+                driveBackup.exportBackupToUri(uri, allNotes, allAttachments)
+                    .onSuccess { summary ->
+                        settingsStore.recordBackup(uri.toString(), summary.exportedAt)
+                        coordinator.showStatus(summary.message)
+                    }
+                    .onFailure { err ->
+                        coordinator.showStatus("Backup error: ${err.message}")
+                    }
+            } finally {
+                coordinator.setSyncingDrive(false)
+            }
+        }
+    }
+
+    fun importBackupFromUri(uri: Uri) {
+        cancelNoteScopedJobs()
+        stopActiveRecordingIfNeeded()
+        viewModelScope.launch {
+            flushAutosaveInternal()
+            coordinator.setSyncingDrive(true)
+            coordinator.showStatus("Restoring backup...")
+            try {
+                driveBackup.importBackupFromUri(uri)
+                    .onSuccess { payload ->
+                        try {
+                            coordinator.restoreBackupPayload(payload.notes, payload.attachments)
+                            scheduleLivePreview(immediate = true)
+                            coordinator.showStatus("Restored ${payload.notes.size} notes from backup.")
+                        } catch (ce: CancellationException) {
+                            throw ce
+                        } catch (err: Throwable) {
+                            coordinator.showStatus("Restore error: ${err.message}")
+                        }
+                    }
+                    .onFailure { err ->
+                        coordinator.showStatus("Restore error: ${err.message}")
+                    }
+            } finally {
+                coordinator.setSyncingDrive(false)
+            }
+        }
+    }
+
+    fun showStatus(message: String) = coordinator.showStatus(message)
+    fun clearStatus() = coordinator.clearStatus()
+
+    override fun onCleared() {
+        super.onCleared()
+        autosaveJob?.cancel()
+        autosaveJob = null
+        if (coordinator.hasPendingAutosave) {
+            CoroutineScope(Dispatchers.IO).launch {
+                coordinator.flushPendingAutosave()
+            }
+        }
+        activeAiJob?.cancel()
+        activeAiJob = null
+        pomodoroJob?.cancel()
+        pomodoroJob = null
+        previewJob?.cancel()
+        previewJob = null
+        handwritingJob?.cancel()
+        handwritingJob = null
+        localModelDownloadJob?.cancel()
+        localLlmManager.cancelDownload()
+        localLlmClient.close()
+        audioRecorder.release()
+    }
+
+    companion object {
+        const val AUTOSAVE_DEBOUNCE_MS = 350L
+        val DEFAULT_FOLDERS = listOf("All", "General", "Work", "Study", "Personal")
+    }
+}

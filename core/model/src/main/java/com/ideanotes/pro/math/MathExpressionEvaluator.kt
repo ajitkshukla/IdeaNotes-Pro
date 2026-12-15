@@ -1,0 +1,450 @@
+package com.ideanotes.pro.math
+
+import java.math.BigDecimal
+import java.math.RoundingMode
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.ln
+import kotlin.math.log10
+import kotlin.math.pow
+import kotlin.math.sin
+import kotlin.math.sqrt
+import kotlin.math.tan
+
+data class MathResult(
+    val normalizedExpression: String,
+    val formattedResult: String,
+    val numericValue: Double
+)
+
+/**
+ * Pure-Kotlin handwritten math normalizer and recursive-descent expression evaluator
+ * for IdeaNotes Pro (MyScript-style ink math solving).
+ */
+object MathExpressionEvaluator {
+
+    private val TRAILING_SOLVE_MARKERS = Regex("""[\s=?]+$""")
+    private val UNICODE_SUPERSCRIPT_REGEX = Regex("""[⁺⁻⁰¹²³⁴⁵⁶⁷⁸⁹]+""")
+    private val SQRT_PAREN_REGEX = Regex("""√\s*\(""")
+    private val SQRT_ATOM_REGEX = Regex("""√\s*(\d+(?:\.\d+)?|pi\b|e\b)""", RegexOption.IGNORE_CASE)
+    private val X_MULTIPLY_REGEX = Regex(
+        """([\d\)])(\s*)[xX](\s*)(?=[\d\(]|sqrt\b|abs\b|sin\b|cos\b|tan\b|log\b|ln\b|pi\b|e\b)""",
+        RegexOption.IGNORE_CASE
+    )
+    private val IMPLICIT_MULT_BEFORE_PAREN = Regex("""([\d\)])\s*\(""")
+    private val IMPLICIT_MULT_AFTER_PAREN = Regex("""\)\s*(\d)""")
+    private val IMPLICIT_MULT_BEFORE_IDENT = Regex(
+        """([\d\)])\s*(?=(?:sqrt|abs|sin|cos|tan|log|ln|pi|e)\b)""",
+        RegexOption.IGNORE_CASE
+    )
+    private val IMPLICIT_MULT_CONST_PAREN = Regex("""\b(pi|e)\s*\(""", RegexOption.IGNORE_CASE)
+
+    /**
+     * Cleans common handwritten OCR quirks before parsing:
+     * - strips trailing `=` or `?`
+     * - converts `×`, `·`, and `x`/`X` between digits/parens to `*`
+     * - converts `÷` to `/`
+     * - converts Unicode minus/dashes (`−`, `–`, `—`) to `-`
+     * - converts `√144` / `√(9+16)` to `sqrt(144)` / `sqrt(9+16)`
+     * - converts `π` to `pi`
+     * - inserts explicit `*` for implicit multiplication (`2(3+4)` -> `2*(3+4)`, `3pi` -> `3*pi`)
+     */
+    fun normalizeOcrMath(raw: String): String {
+        var s = raw.trim()
+        if (s.isEmpty()) return ""
+
+        // Strip trailing '=' or '?' prompts often written at the end of an equation
+        s = s.replace(TRAILING_SOLVE_MARKERS, "").trim()
+        if (s.isEmpty()) return ""
+
+        // Normalize Unicode math operators and symbols
+        s = s
+            .replace('×', '*')
+            .replace('·', '*')
+            .replace('∙', '*')
+            .replace('∗', '*')
+            .replace('÷', '/')
+            .replace('−', '-')
+            .replace('–', '-')
+            .replace('—', '-')
+            .replace("π", "pi")
+            .replace("Π", "pi")
+
+        // Convert Unicode superscripts (e.g., 5² -> 5^2, 10⁻³ -> 10^-3)
+        s = UNICODE_SUPERSCRIPT_REGEX.replace(s) { match ->
+            val mapped = buildString(match.value.length) {
+                for (ch in match.value) {
+                    append(
+                        when (ch) {
+                            '⁰' -> '0'
+                            '¹' -> '1'
+                            '²' -> '2'
+                            '³' -> '3'
+                            '⁴' -> '4'
+                            '⁵' -> '5'
+                            '⁶' -> '6'
+                            '⁷' -> '7'
+                            '⁸' -> '8'
+                            '⁹' -> '9'
+                            '⁺' -> '+'
+                            '⁻' -> '-'
+                            else -> ch
+                        }
+                    )
+                }
+            }
+            "^$mapped"
+        }
+
+        // Convert square root symbols: √(9+16) -> sqrt(9+16), √144 -> sqrt(144)
+        s = SQRT_PAREN_REGEX.replace(s, "sqrt(")
+        s = SQRT_ATOM_REGEX.replace(s, "sqrt($1)")
+
+        // Convert 'x' / 'X' used as multiplication between digits/parens/functions
+        while (true) {
+            val next = X_MULTIPLY_REGEX.replace(s, "$1$2*$3")
+            if (next == s) break
+            s = next
+        }
+
+        // Handle implicit multiplication: 2(3+4) -> 2*(3+4), (2+3)(4+5) -> (2+3)*(4+5), 3pi -> 3*pi
+        s = IMPLICIT_MULT_BEFORE_PAREN.replace(s, "$1*(")
+        s = IMPLICIT_MULT_AFTER_PAREN.replace(s, ")*$1")
+        s = IMPLICIT_MULT_BEFORE_IDENT.replace(s, "$1*")
+        s = IMPLICIT_MULT_CONST_PAREN.replace(s, "$1*(")
+
+        return s.trim()
+    }
+
+    /**
+     * Normalizes, parses, and evaluates [rawInput].
+     * Returns [Result.failure] on empty/non-math text, syntax errors, division by zero,
+     * domain errors, or non-finite results (NaN / Infinite).
+     */
+    fun evaluate(rawInput: String): Result<MathResult> = runCatching {
+        val normalized = normalizeOcrMath(rawInput)
+        require(normalized.isNotBlank()) { "Expression is empty." }
+
+        val tokens = tokenize(normalized)
+        require(tokens.isNotEmpty()) { "Expression contains no valid math tokens." }
+
+        val parser = Parser(tokens)
+        val rawValue = parser.parse()
+
+        if (!rawValue.isFinite()) {
+            throw ArithmeticException("Result is not a finite number.")
+        }
+
+        val cleanValue = when {
+            rawValue == 0.0 -> 0.0
+            abs(rawValue) < 1e-15 -> 0.0
+            else -> rawValue
+        }
+
+        MathResult(
+            normalizedExpression = normalized,
+            formattedResult = formatNumber(cleanValue),
+            numericValue = cleanValue
+        )
+    }
+
+    internal fun formatNumber(value: Double): String {
+        if (!value.isFinite()) return value.toString()
+        if (value == 0.0 || abs(value) < 1e-15) return "0"
+
+        val absVal = abs(value)
+        if (absVal >= 1e15 || absVal < 1e-6) {
+            return String.format(Locale.US, "%.6g", value)
+        }
+
+        val rounded = BigDecimal.valueOf(value)
+            .setScale(6, RoundingMode.HALF_UP)
+            .stripTrailingZeros()
+
+        val plain = rounded.toPlainString()
+        return if (plain == "-0") "0" else plain
+    }
+
+    private enum class TokenType {
+        NUMBER,
+        IDENT,
+        PLUS,
+        MINUS,
+        STAR,
+        SLASH,
+        CARET,
+        PERCENT,
+        LPAREN,
+        RPAREN
+    }
+
+    private data class Token(
+        val type: TokenType,
+        val text: String,
+        val numberValue: Double = Double.NaN
+    )
+
+    private fun tokenize(input: String): List<Token> {
+        val tokens = ArrayList<Token>()
+        var i = 0
+        val n = input.length
+
+        while (i < n) {
+            val ch = input[i]
+            when {
+                ch.isWhitespace() -> i++
+                ch == '+' -> {
+                    tokens.add(Token(TokenType.PLUS, "+"))
+                    i++
+                }
+                ch == '-' -> {
+                    tokens.add(Token(TokenType.MINUS, "-"))
+                    i++
+                }
+                ch == '*' -> {
+                    tokens.add(Token(TokenType.STAR, "*"))
+                    i++
+                }
+                ch == '/' -> {
+                    tokens.add(Token(TokenType.SLASH, "/"))
+                    i++
+                }
+                ch == '^' -> {
+                    tokens.add(Token(TokenType.CARET, "^"))
+                    i++
+                }
+                ch == '%' -> {
+                    tokens.add(Token(TokenType.PERCENT, "%"))
+                    i++
+                }
+                ch == '(' -> {
+                    tokens.add(Token(TokenType.LPAREN, "("))
+                    i++
+                }
+                ch == ')' -> {
+                    tokens.add(Token(TokenType.RPAREN, ")"))
+                    i++
+                }
+                ch.isDigit() || ch == '.' -> {
+                    val start = i
+                    var dotCount = 0
+                    while (i < n && (input[i].isDigit() || input[i] == '.')) {
+                        if (input[i] == '.') dotCount++
+                        i++
+                    }
+                    val numStr = input.substring(start, i)
+                    if (dotCount > 1 || numStr == ".") {
+                        throw IllegalArgumentException("Invalid number literal: '$numStr'")
+                    }
+                    val parsed = numStr.toDoubleOrNull()
+                        ?: throw IllegalArgumentException("Invalid number literal: '$numStr'")
+                    tokens.add(Token(TokenType.NUMBER, numStr, parsed))
+                }
+                ch.isLetter() -> {
+                    val start = i
+                    while (i < n && input[i].isLetter()) {
+                        i++
+                    }
+                    val ident = input.substring(start, i)
+                    tokens.add(Token(TokenType.IDENT, ident.lowercase(Locale.US)))
+                }
+                else -> {
+                    throw IllegalArgumentException("Unexpected character '$ch' in expression.")
+                }
+            }
+        }
+        return tokens
+    }
+
+    /**
+     * Recursive-descent grammar:
+     *   expression     := term ( ('+' | '-') term )*
+     *   term           := unary ( ('*' | '/' | binary '%') unary )*
+     *   unary          := ('+' | '-') unary | power
+     *   power          := postfix ( '^' unary )?     // right-associative
+     *   postfix        := primary ( postfix '%' )*
+     *   primary        := NUMBER | '(' expression ')' | constant | function '(' expression ')'
+     */
+    private class Parser(private val tokens: List<Token>) {
+        private var pos: Int = 0
+
+        fun parse(): Double {
+            val result = parseExpression()
+            if (pos < tokens.size) {
+                throw IllegalArgumentException("Unexpected token '${tokens[pos].text}' at position $pos.")
+            }
+            return result
+        }
+
+        private fun peek(offset: Int = 0): Token? {
+            val idx = pos + offset
+            return if (idx in tokens.indices) tokens[idx] else null
+        }
+
+        private fun consume(): Token {
+            if (pos >= tokens.size) {
+                throw IllegalArgumentException("Unexpected end of expression.")
+            }
+            return tokens[pos++]
+        }
+
+        private fun parseExpression(): Double {
+            var left = parseTerm()
+            while (true) {
+                when (peek()?.type) {
+                    TokenType.PLUS -> {
+                        consume()
+                        left += parseTerm()
+                    }
+                    TokenType.MINUS -> {
+                        consume()
+                        left -= parseTerm()
+                    }
+                    else -> return left
+                }
+            }
+        }
+
+        private fun parseTerm(): Double {
+            var left = parseUnary()
+            while (true) {
+                when (peek()?.type) {
+                    TokenType.STAR -> {
+                        consume()
+                        left *= parseUnary()
+                    }
+                    TokenType.SLASH -> {
+                        consume()
+                        val right = parseUnary()
+                        if (right == 0.0) {
+                            throw ArithmeticException("Division by zero.")
+                        }
+                        left /= right
+                    }
+                    TokenType.PERCENT -> {
+                        consume()
+                        val right = parseUnary()
+                        if (right == 0.0) {
+                            throw ArithmeticException("Modulo by zero.")
+                        }
+                        left %= right
+                    }
+                    else -> return left
+                }
+            }
+        }
+
+        private fun parseUnary(): Double {
+            return when (peek()?.type) {
+                TokenType.PLUS -> {
+                    consume()
+                    parseUnary()
+                }
+                TokenType.MINUS -> {
+                    consume()
+                    -parseUnary()
+                }
+                else -> parsePower()
+            }
+        }
+
+        private fun parsePower(): Double {
+            val base = parsePostfix()
+            if (peek()?.type == TokenType.CARET) {
+                consume()
+                val exponent = parseUnary()
+                val powered = base.pow(exponent)
+                if (!powered.isFinite()) {
+                    throw ArithmeticException("Power result is not finite.")
+                }
+                return powered
+            }
+            return base
+        }
+
+        private fun parsePostfix(): Double {
+            var value = parsePrimary()
+            while (peek()?.type == TokenType.PERCENT && !isBinaryModuloFollowing()) {
+                consume()
+                value /= 100.0
+            }
+            return value
+        }
+
+        /**
+         * Disambiguates binary modulo (`10 % 3`, `17 % (2+3)`) from postfix percentage (`50%`, `200 * 15%`, `50% + 10`).
+         */
+        private fun isBinaryModuloFollowing(): Boolean {
+            val afterPercent = peek(1)?.type ?: return false
+            return afterPercent == TokenType.NUMBER ||
+                afterPercent == TokenType.IDENT ||
+                afterPercent == TokenType.LPAREN
+        }
+
+        private fun parsePrimary(): Double {
+            val token = peek() ?: throw IllegalArgumentException("Unexpected end of expression.")
+            return when (token.type) {
+                TokenType.NUMBER -> {
+                    consume()
+                    token.numberValue
+                }
+                TokenType.LPAREN -> {
+                    consume()
+                    val inner = parseExpression()
+                    val closing = peek()
+                    if (closing?.type != TokenType.RPAREN) {
+                        throw IllegalArgumentException("Missing closing parenthesis ')'.")
+                    }
+                    consume()
+                    inner
+                }
+                TokenType.IDENT -> {
+                    consume()
+                    when (token.text) {
+                        "pi" -> Math.PI
+                        "e" -> Math.E
+                        "sqrt", "abs", "sin", "cos", "tan", "log", "ln" -> {
+                            val open = peek()
+                            if (open?.type != TokenType.LPAREN) {
+                                throw IllegalArgumentException("Function '${token.text}' requires parentheses.")
+                            }
+                            consume()
+                            val arg = parseExpression()
+                            val close = peek()
+                            if (close?.type != TokenType.RPAREN) {
+                                throw IllegalArgumentException("Missing closing parenthesis for '${token.text}'.")
+                            }
+                            consume()
+                            evaluateFunction(token.text, arg)
+                        }
+                        else -> throw IllegalArgumentException("Unknown identifier '${token.text}'.")
+                    }
+                }
+                else -> throw IllegalArgumentException("Unexpected token '${token.text}'.")
+            }
+        }
+
+        private fun evaluateFunction(name: String, arg: Double): Double {
+            return when (name) {
+                "sqrt" -> {
+                    if (arg < 0.0) throw ArithmeticException("Square root of negative number.")
+                    sqrt(arg)
+                }
+                "abs" -> abs(arg)
+                "sin" -> sin(arg)
+                "cos" -> cos(arg)
+                "tan" -> tan(arg)
+                "log" -> {
+                    if (arg <= 0.0) throw ArithmeticException("Logarithm of non-positive number.")
+                    log10(arg)
+                }
+                "ln" -> {
+                    if (arg <= 0.0) throw ArithmeticException("Natural log of non-positive number.")
+                    ln(arg)
+                }
+                else -> throw IllegalArgumentException("Unsupported function '$name'.")
+            }
+        }
+    }
+}

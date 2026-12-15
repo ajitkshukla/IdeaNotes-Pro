@@ -1,0 +1,2155 @@
+package com.ideanotes.pro.ui
+
+import android.graphics.Bitmap
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Redo
+import androidx.compose.material.icons.automirrored.filled.StickyNote2
+import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.automirrored.filled.ViewSidebar
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.BorderColor
+import androidx.compose.material.icons.filled.Brush
+import androidx.compose.material.icons.filled.CleaningServices
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.Crop
+import androidx.compose.material.icons.filled.CropSquare
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.HorizontalRule
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.PanTool
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.TextFields
+import androidx.compose.material.icons.filled.TouchApp
+import androidx.compose.material.icons.filled.ZoomIn
+import androidx.compose.material.icons.filled.ZoomOut
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.ideanotes.pro.ai.WebAiService
+import com.ideanotes.pro.pdf.PdfAnnotationStore
+import com.ideanotes.pro.pdf.PdfDocumentAnnotations
+import com.ideanotes.pro.pdf.PdfMarkupTool
+import com.ideanotes.pro.pdf.PdfNormPoint
+import com.ideanotes.pro.pdf.PdfPageAnnotationEngine
+import com.ideanotes.pro.pdf.PdfPageBookmark
+import com.ideanotes.pro.pdf.PdfPageRendererEngine
+import com.ideanotes.pro.pdf.PdfPageStroke
+import com.ideanotes.pro.pdf.PdfSearchHit
+import com.ideanotes.pro.pdf.PdfStickyNote
+import com.ideanotes.pro.pdf.PdfViewportCachePolicy
+import java.io.File
+import java.util.UUID
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private val PDF_COLOR_SWATCHES = listOf(
+    "Black" to 0xFF1A1C1EL,
+    "Blue" to 0xFF1565C0L,
+    "Red" to 0xFFD32F2FL,
+    "Green" to 0xFF2E7D32L,
+    "Yellow" to 0xFFFFEB3BL,
+    "Pink" to 0xFFEC407AL,
+    "Orange" to 0xFFFB8C00L
+)
+
+private val PDF_WIDTH_PRESETS = listOf(
+    "Thin" to 0.0028f,
+    "Med" to 0.0055f,
+    "Thick" to 0.0110f
+)
+
+private const val PDF_HIGHLIGHTER_ALPHA = 0.35f
+private const val PDF_HIGHLIGHTER_WIDTH_MULTIPLIER = 3.2f
+private const val PDF_ERASER_RADIUS_NORM = 0.022f
+
+private val PDF_INLINE_NOTE_COLORS = listOf(
+    "Cream" to 0xFFFFF9C4L,
+    "Sky" to 0xFFE3F2FDL,
+    "Mint" to 0xFFE8F5E9L,
+    "Rose" to 0xFFFCE4ECL,
+    "White" to 0xFFFFFFFFL
+)
+
+private val PDF_INLINE_NOTE_FONT_SIZES = listOf(
+    "Small" to 11f,
+    "Med" to 13f,
+    "Large" to 16f
+)
+
+private data class StickyNoteDialogState(
+    val pageIndex: Int,
+    val existingNote: PdfStickyNote?,
+    val nx: Float,
+    val ny: Float,
+    val isInlineBox: Boolean = existingNote?.isInlineBox ?: false
+)
+
+private data class SnipSelection(
+    val startNx: Float,
+    val startNy: Float,
+    val endNx: Float,
+    val endNy: Float
+)
+
+@Composable
+fun PdfDocumentAnnotatorPane(
+    pdfFile: File,
+    displayName: String,
+    onClose: () -> Unit,
+    onExportAnnotatedPdf: (File, PdfDocumentAnnotations) -> Unit,
+    onShowStatus: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    isFullScreen: Boolean = false,
+    onToggleFullScreen: () -> Unit = {},
+    onSnipRegionToNote: (imageUri: String, pageNumber: Int) -> Unit = { _, _ -> },
+    onInsertTextToNote: (text: String, pageNumber: Int) -> Unit = { _, _ -> },
+    selectedWebAi: WebAiService = WebAiService.GEMINI,
+    onAskWebAiWithPage: (pdfName: String, pageNumber: Int, pageText: String) -> Unit = { _, _, _ -> },
+    pendingClipboardAiReply: String? = null,
+    onConsumeClipboardAiReplyAsPdfNote: () -> Unit = {}
+) {
+    val fileKey = pdfFile.absolutePath
+    val coroutineScope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
+
+    val engineResult = remember(fileKey) {
+        runCatching { PdfPageRendererEngine(pdfFile) }
+    }
+    val engine = engineResult.getOrNull()
+
+    if (engine == null || engine.pageCount <= 0) {
+        Surface(
+            modifier = modifier
+                .clip(RoundedCornerShape(12.dp))
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp)),
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(24.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = "Unable to open PDF: $displayName",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = engineResult.exceptionOrNull()?.message
+                        ?: "The PDF file may be missing or corrupted.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(16.dp))
+                Button(onClick = onClose) {
+                    Text("Back to Notes")
+                }
+            }
+        }
+        return
+    }
+
+    val pageCount = engine.pageCount
+    val listState = rememberLazyListState()
+
+    var annotationEngine by remember(fileKey) { mutableStateOf(PdfPageAnnotationEngine()) }
+    var annotationsLoaded by remember(fileKey) { mutableStateOf(false) }
+    var annotationRevision by remember(fileKey) { mutableIntStateOf(0) }
+    var currentPage by remember(fileKey) { mutableIntStateOf(0) }
+
+    var activeTool by remember(fileKey) { mutableStateOf(PdfMarkupTool.PEN) }
+    var allowFingerDraw by remember(fileKey) { mutableStateOf(false) }
+    var activeColorArgb by remember(fileKey) { mutableStateOf(0xFF1565C0L) }
+    var activeWidthNorm by remember(fileKey) { mutableFloatStateOf(0.0055f) }
+    var zoomScale by remember(fileKey) { mutableFloatStateOf(1.0f) }
+
+    var showSidebar by remember(fileKey) { mutableStateOf(false) }
+    var sidebarTab by remember(fileKey) { mutableIntStateOf(0) } // 0 = All Pages, 1 = Bookmarks
+    var showSearchBar by remember(fileKey) { mutableStateOf(false) }
+    var searchQuery by remember(fileKey) { mutableStateOf("") }
+    var isSearching by remember(fileKey) { mutableStateOf(false) }
+    var searchHits by remember(fileKey) { mutableStateOf<List<PdfSearchHit>>(emptyList()) }
+    var activeHitIndex by remember(fileKey) { mutableIntStateOf(0) }
+    var hasSearched by remember(fileKey) { mutableStateOf(false) }
+
+    var showGoToPageDialog by remember(fileKey) { mutableStateOf(false) }
+    var goToPageInput by remember(fileKey) { mutableStateOf("") }
+    var stickyDialog by remember(fileKey) { mutableStateOf<StickyNoteDialogState?>(null) }
+    var showPageTextDialog by remember(fileKey) { mutableStateOf(false) }
+    var pageTextDialogPage by remember(fileKey) { mutableIntStateOf(0) }
+    var extractedPageText by remember(fileKey) { mutableStateOf("") }
+    var isExtractingPageText by remember(fileKey) { mutableStateOf(false) }
+
+    var isScrubbing by remember(fileKey) { mutableStateOf(false) }
+    var scrubPageFloat by remember(fileKey) { mutableFloatStateOf(0f) }
+
+    // Load sidecar annotations on IO and jump to lastOpenedPage
+    LaunchedEffect(fileKey) {
+        val loaded = withContext(Dispatchers.IO) {
+            PdfAnnotationStore.load(pdfFile)
+        }
+        val restoredEngine = PdfPageAnnotationEngine(loaded)
+        val startPage = PdfViewportCachePolicy.clampPageIndex(loaded.lastOpenedPage, pageCount)
+        restoredEngine.lastOpenedPage = startPage
+        annotationEngine = restoredEngine
+        currentPage = startPage
+        scrubPageFloat = startPage.toFloat()
+        annotationsLoaded = true
+        annotationRevision++
+        if (startPage > 0) {
+            listState.scrollToItem(startPage)
+        }
+    }
+
+    // Track current visible page from LazyColumn
+    LaunchedEffect(listState, pageCount) {
+        snapshotFlow {
+            val layoutInfo = listState.layoutInfo
+            val visible = layoutInfo.visibleItemsInfo
+            if (visible.isEmpty()) {
+                listState.firstVisibleItemIndex
+            } else {
+                val viewportCenter = (layoutInfo.viewportStartOffset + layoutInfo.viewportEndOffset) / 2
+                visible.minByOrNull { item ->
+                    abs((item.offset + item.size / 2) - viewportCenter)
+                }?.index ?: listState.firstVisibleItemIndex
+            }
+        }
+            .distinctUntilChanged()
+            .collect { visibleIdx ->
+                val clamped = PdfViewportCachePolicy.clampPageIndex(visibleIdx, pageCount)
+                currentPage = clamped
+                if (!isScrubbing) {
+                    scrubPageFloat = clamped.toFloat()
+                }
+            }
+    }
+
+    // Persist annotations asynchronously when modified or when page changes
+    LaunchedEffect(annotationRevision, currentPage, annotationsLoaded) {
+        if (!annotationsLoaded) return@LaunchedEffect
+        annotationEngine.lastOpenedPage = currentPage
+        delay(250L)
+        val snap = annotationEngine.snapshot()
+        withContext(Dispatchers.IO) {
+            runCatching { PdfAnnotationStore.saveAtomic(pdfFile, snap) }
+        }
+    }
+
+    // Flush final snapshot and close PdfPageRendererEngine cleanly on dispose
+    val latestEngine by rememberUpdatedState(annotationEngine)
+    val latestLoaded by rememberUpdatedState(annotationsLoaded)
+    val latestCurrentPage by rememberUpdatedState(currentPage)
+    DisposableEffect(fileKey) {
+        onDispose {
+            if (latestLoaded) {
+                latestEngine.lastOpenedPage = latestCurrentPage
+                val finalSnapshot = latestEngine.snapshot()
+                CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                    runCatching { PdfAnnotationStore.saveAtomic(pdfFile, finalSnapshot) }
+                }
+            }
+            engine.close()
+        }
+    }
+
+    val jumpToPage: (Int) -> Unit = { target ->
+        val clamped = PdfViewportCachePolicy.clampPageIndex(target, pageCount)
+        currentPage = clamped
+        scrubPageFloat = clamped.toFloat()
+        coroutineScope.launch {
+            listState.scrollToItem(clamped)
+        }
+    }
+
+    val askWebAiCurrentPage: () -> Unit = {
+        val targetPage = currentPage
+        coroutineScope.launch {
+            val pageText = withContext(Dispatchers.IO) {
+                engine.extractPageText(targetPage)
+            }
+            onAskWebAiWithPage(displayName, targetPage + 1, pageText)
+        }
+    }
+
+    val isCurrentBookmarked = remember(annotationRevision, currentPage) {
+        annotationEngine.isBookmarked(currentPage)
+    }
+    val annotatedPagesCount = remember(annotationRevision) {
+        annotationEngine.totalAnnotatedPages()
+    }
+    val canUndo = remember(annotationRevision) { annotationEngine.canUndo() }
+    val canRedo = remember(annotationRevision) { annotationEngine.canRedo() }
+    val bookmarksList = remember(annotationRevision) { annotationEngine.bookmarks() }
+
+    // Go-to-Page Dialog
+    if (showGoToPageDialog) {
+        AlertDialog(
+            onDismissRequest = { showGoToPageDialog = false },
+            title = { Text("Go to Page") },
+            text = {
+                OutlinedTextField(
+                    value = goToPageInput,
+                    onValueChange = { input ->
+                        goToPageInput = input.filter { it.isDigit() }.take(5)
+                    },
+                    label = { Text("Page number (1 - $pageCount)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Number,
+                        imeAction = ImeAction.Go
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onGo = {
+                            val parsed = goToPageInput.toIntOrNull()
+                            if (parsed != null && parsed in 1..pageCount) {
+                                jumpToPage(parsed - 1)
+                                showGoToPageDialog = false
+                            } else {
+                                onShowStatus("Enter a page between 1 and $pageCount.")
+                            }
+                        }
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val parsed = goToPageInput.toIntOrNull()
+                        if (parsed != null && parsed in 1..pageCount) {
+                            jumpToPage(parsed - 1)
+                            showGoToPageDialog = false
+                        } else {
+                            onShowStatus("Enter a page between 1 and $pageCount.")
+                        }
+                    }
+                ) {
+                    Text("Go")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showGoToPageDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    // Sticky Note & Inline Typed Note Add / Edit / Delete Dialog
+    stickyDialog?.let { dlg ->
+        var noteText by remember(dlg) { mutableStateOf(dlg.existingNote?.text.orEmpty()) }
+        var noteColorArgb by remember(dlg) {
+            mutableStateOf(
+                dlg.existingNote?.colorArgb
+                    ?: if (dlg.isInlineBox) 0xFFFFF9C4L else 0xFFFFF59DL
+            )
+        }
+        var noteFontSizeSp by remember(dlg) {
+            mutableFloatStateOf(dlg.existingNote?.fontSizeSp ?: 13f)
+        }
+        val noteWidthNorm = dlg.existingNote?.widthNorm ?: if (dlg.isInlineBox) 0.32f else 0.28f
+
+        AlertDialog(
+            onDismissRequest = { stickyDialog = null },
+            title = {
+                Text(
+                    when {
+                        dlg.isInlineBox && dlg.existingNote != null ->
+                            "Edit Note on Page ${dlg.pageIndex + 1}"
+                        dlg.isInlineBox ->
+                            "Write Note on Page ${dlg.pageIndex + 1}"
+                        dlg.existingNote != null ->
+                            "Edit Sticky Note (Page ${dlg.pageIndex + 1})"
+                        else ->
+                            "Add Sticky Note (Page ${dlg.pageIndex + 1})"
+                    }
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = noteText,
+                        onValueChange = { noteText = it },
+                        label = { Text(if (dlg.isInlineBox) "Typed note on PDF" else "Note text") },
+                        minLines = 3,
+                        maxLines = 6,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (dlg.isInlineBox) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("Tint:", style = MaterialTheme.typography.labelSmall)
+                            for ((_, argb) in PDF_INLINE_NOTE_COLORS) {
+                                val selected = noteColorArgb == argb
+                                Box(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(argb))
+                                        .border(
+                                            width = if (selected) 2.5.dp else 1.dp,
+                                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                                            shape = CircleShape
+                                        )
+                                        .clickable { noteColorArgb = argb }
+                                )
+                            }
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text("Size:", style = MaterialTheme.typography.labelSmall)
+                            for ((label, spVal) in PDF_INLINE_NOTE_FONT_SIZES) {
+                                FilterChip(
+                                    selected = abs(noteFontSizeSp - spVal) < 0.5f,
+                                    onClick = { noteFontSizeSp = spVal },
+                                    label = { Text(label, style = MaterialTheme.typography.labelSmall) }
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val trimmed = noteText.trim()
+                        if (trimmed.isNotEmpty()) {
+                            val updated = PdfStickyNote(
+                                id = dlg.existingNote?.id ?: UUID.randomUUID().toString(),
+                                pageIndex = dlg.pageIndex,
+                                nx = dlg.nx,
+                                ny = dlg.ny,
+                                text = trimmed,
+                                colorArgb = noteColorArgb,
+                                isInlineBox = dlg.isInlineBox,
+                                widthNorm = noteWidthNorm,
+                                fontSizeSp = noteFontSizeSp
+                            )
+                            annotationEngine.addOrUpdateStickyNote(updated)
+                            annotationRevision++
+                        } else if (dlg.existingNote != null) {
+                            annotationEngine.deleteStickyNote(dlg.pageIndex, dlg.existingNote.id)
+                            annotationRevision++
+                        }
+                        stickyDialog = null
+                    }
+                ) {
+                    Text("Save")
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (dlg.existingNote != null) {
+                        TextButton(
+                            onClick = {
+                                annotationEngine.deleteStickyNote(dlg.pageIndex, dlg.existingNote.id)
+                                annotationRevision++
+                                stickyDialog = null
+                            }
+                        ) {
+                            Text("Delete", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                    TextButton(onClick = { stickyDialog = null }) {
+                        Text("Cancel")
+                    }
+                }
+            }
+        )
+    }
+
+    // Copy & Paste Page Text Dialog
+    if (showPageTextDialog) {
+        AlertDialog(
+            onDismissRequest = { showPageTextDialog = false },
+            title = { Text("Page ${pageTextDialogPage + 1} Text") },
+            text = {
+                if (isExtractingPageText) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 20.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                        Text(
+                            text = "Extracting text from Page ${pageTextDialogPage + 1}...",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                } else {
+                    SelectionContainer {
+                        OutlinedTextField(
+                            value = extractedPageText,
+                            onValueChange = { extractedPageText = it },
+                            label = { Text("Select or trim excerpt") },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 120.dp, max = 300.dp)
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            clipboardManager.setText(AnnotatedString(extractedPageText))
+                            onShowStatus("Copied page text.")
+                        },
+                        enabled = !isExtractingPageText && extractedPageText.isNotBlank()
+                    ) {
+                        Text("Copy")
+                    }
+                    Button(
+                        onClick = {
+                            onInsertTextToNote(extractedPageText.trim(), pageTextDialogPage + 1)
+                            showPageTextDialog = false
+                        },
+                        enabled = !isExtractingPageText && extractedPageText.isNotBlank()
+                    ) {
+                        Text("Paste to Note")
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPageTextDialog = false }) {
+                    Text("Close")
+                }
+            }
+        )
+    }
+
+    val cornerRadius = if (isFullScreen) 0.dp else 12.dp
+    Surface(
+        modifier = modifier
+            .clip(RoundedCornerShape(cornerRadius))
+            .then(
+                if (isFullScreen) Modifier
+                else Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(cornerRadius))
+            ),
+        shape = RoundedCornerShape(cornerRadius),
+        color = MaterialTheme.colorScheme.surfaceContainerLowest
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            // 1. Top Bar: Close, Title, Page Chip, Bookmark, Sidebar, Search, Copy Text, Full Screen, Export
+            if (!isFullScreen) {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                tonalElevation = 1.dp
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    TextButton(
+                        onClick = onClose,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back to Notes",
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("Notes", style = MaterialTheme.typography.labelLarge)
+                    }
+
+                    Text(
+                        text = displayName,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+
+                    AssistChip(
+                        onClick = {
+                            goToPageInput = (currentPage + 1).toString()
+                            showGoToPageDialog = true
+                        },
+                        label = {
+                            Text(
+                                text = "Page ${currentPage + 1} / $pageCount",
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                    )
+
+                    IconButton(
+                        onClick = {
+                            val added = annotationEngine.toggleBookmark(
+                                pageIndex = currentPage,
+                                label = "Page ${currentPage + 1}"
+                            )
+                            annotationRevision++
+                            onShowStatus(
+                                if (added) "Bookmarked page ${currentPage + 1}."
+                                else "Removed bookmark from page ${currentPage + 1}."
+                            )
+                        }
+                    ) {
+                        Icon(
+                            imageVector = if (isCurrentBookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                            contentDescription = if (isCurrentBookmarked) "Remove Bookmark" else "Bookmark Page",
+                            tint = if (isCurrentBookmarked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    IconButton(onClick = { showSidebar = !showSidebar }) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ViewSidebar,
+                            contentDescription = "Thumbnails and Bookmarks",
+                            tint = if (showSidebar) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    IconButton(onClick = { showSearchBar = !showSearchBar }) {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = "Search PDF Text",
+                            tint = if (showSearchBar) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    IconButton(
+                        onClick = {
+                            val targetPage = currentPage
+                            pageTextDialogPage = targetPage
+                            extractedPageText = ""
+                            isExtractingPageText = true
+                            showPageTextDialog = true
+                            coroutineScope.launch {
+                                val textResult = engine.extractPageText(targetPage)
+                                extractedPageText = if (textResult.isNotBlank()) {
+                                    textResult
+                                } else if (!engine.isNativeSearchSupported()) {
+                                    "PDF text extraction requires Android 15 (API 35) or newer. You can still use Snip to capture any region as an image."
+                                } else {
+                                    "No embedded text layer found on Page ${targetPage + 1} (it may be a scanned image). You can use Snip to capture a region."
+                                }
+                                isExtractingPageText = false
+                            }
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ContentCopy,
+                            contentDescription = "Copy Page Text",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    IconButton(onClick = onToggleFullScreen) {
+                        Icon(
+                            imageVector = if (isFullScreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
+                            contentDescription = if (isFullScreen) "Exit Full Screen" else "Full Screen",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    FilledTonalButton(
+                        onClick = askWebAiCurrentPage,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.AutoAwesome,
+                            contentDescription = "Ask ${selectedWebAi.shortLabel}",
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = "Ask ${selectedWebAi.shortLabel}",
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            annotationEngine.lastOpenedPage = currentPage
+                            onExportAnnotatedPdf(pdfFile, annotationEngine.snapshot())
+                        },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.FileDownload,
+                            contentDescription = "Export Annotated PDF",
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("Export", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
+            }
+
+            // 2. Inline Search Bar (optional)
+            if (!isFullScreen && showSearchBar) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    tonalElevation = 1.dp
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        if (!engine.isNativeSearchSupported()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "In-PDF text search requires Android 15 (API 35) or newer.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                IconButton(onClick = { showSearchBar = false }) {
+                                    Icon(Icons.Default.Close, contentDescription = "Close Search")
+                                }
+                            }
+                        } else {
+                            val runSearch: () -> Unit = {
+                                val trimmed = searchQuery.trim()
+                                if (trimmed.isNotEmpty()) {
+                                    isSearching = true
+                                    hasSearched = true
+                                    coroutineScope.launch {
+                                        val results = engine.searchDocumentText(trimmed)
+                                        searchHits = results
+                                        activeHitIndex = 0
+                                        isSearching = false
+                                        if (results.isNotEmpty()) {
+                                            jumpToPage(results.first().pageIndex)
+                                        }
+                                    }
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = searchQuery,
+                                    onValueChange = { searchQuery = it },
+                                    placeholder = { Text("Search inside PDF...") },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                    keyboardActions = KeyboardActions(onSearch = { runSearch() }),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Button(
+                                    onClick = runSearch,
+                                    enabled = searchQuery.isNotBlank() && !isSearching
+                                ) {
+                                    Text(if (isSearching) "Searching..." else "Find")
+                                }
+                                if (hasSearched && !isSearching) {
+                                    Text(
+                                        text = if (searchHits.isEmpty()) "0 hits"
+                                        else "${activeHitIndex + 1} / ${searchHits.size}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                IconButton(
+                                    onClick = {
+                                        if (searchHits.isNotEmpty()) {
+                                            val prev = if (activeHitIndex <= 0) searchHits.lastIndex else activeHitIndex - 1
+                                            activeHitIndex = prev
+                                            jumpToPage(searchHits[prev].pageIndex)
+                                        }
+                                    },
+                                    enabled = searchHits.isNotEmpty()
+                                ) {
+                                    Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Previous Hit")
+                                }
+                                IconButton(
+                                    onClick = {
+                                        if (searchHits.isNotEmpty()) {
+                                            val next = (activeHitIndex + 1) % searchHits.size
+                                            activeHitIndex = next
+                                            jumpToPage(searchHits[next].pageIndex)
+                                        }
+                                    },
+                                    enabled = searchHits.isNotEmpty()
+                                ) {
+                                    Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Next Hit")
+                                }
+                                IconButton(onClick = { showSearchBar = false }) {
+                                    Icon(Icons.Default.Close, contentDescription = "Close Search")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 3. Markup Toolbar
+            if (!isFullScreen) {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                tonalElevation = 0.dp
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    val toolItems = listOf(
+                        Triple(PdfMarkupTool.PAN_ONLY, "Pan", Icons.Default.PanTool),
+                        Triple(PdfMarkupTool.PEN, "Pen", Icons.Default.Brush),
+                        Triple(PdfMarkupTool.HIGHLIGHTER, "Highlight", Icons.Default.BorderColor),
+                        Triple(PdfMarkupTool.TEXT_NOTE, "Type", Icons.Default.TextFields),
+                        Triple(PdfMarkupTool.SNIP_TO_NOTE, "Snip", Icons.Default.Crop),
+                        Triple(PdfMarkupTool.SHAPE_LINE, "Line", Icons.Default.HorizontalRule),
+                        Triple(PdfMarkupTool.SHAPE_RECT, "Rect", Icons.Default.CropSquare),
+                        Triple(PdfMarkupTool.STICKY_NOTE, "Note", Icons.AutoMirrored.Filled.StickyNote2),
+                        Triple(PdfMarkupTool.ERASER, "Eraser", Icons.Default.CleaningServices)
+                    )
+                    for ((tool, label, icon) in toolItems) {
+                        FilterChip(
+                            selected = activeTool == tool,
+                            onClick = { activeTool = tool },
+                            label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = label,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                        )
+                    }
+
+                    VerticalDivider(modifier = Modifier.height(24.dp))
+
+                    FilterChip(
+                        selected = allowFingerDraw,
+                        onClick = { allowFingerDraw = !allowFingerDraw },
+                        label = { Text("Finger Draw", style = MaterialTheme.typography.labelSmall) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.TouchApp,
+                                contentDescription = "Toggle Finger Draw",
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                    )
+
+                    VerticalDivider(modifier = Modifier.height(24.dp))
+
+                    IconButton(
+                        onClick = {
+                            if (annotationEngine.undo()) {
+                                annotationRevision++
+                            }
+                        },
+                        enabled = canUndo
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Undo,
+                            contentDescription = "Undo"
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            if (annotationEngine.redo()) {
+                                annotationRevision++
+                            }
+                        },
+                        enabled = canRedo
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Redo,
+                            contentDescription = "Redo"
+                        )
+                    }
+
+                    VerticalDivider(modifier = Modifier.height(24.dp))
+
+                    // Zoom Controls: - / 100% / +
+                    IconButton(
+                        onClick = { zoomScale = (zoomScale - 0.25f).coerceIn(1.0f, 3.5f) },
+                        enabled = zoomScale > 1.01f
+                    ) {
+                        Icon(Icons.Default.ZoomOut, contentDescription = "Zoom Out")
+                    }
+                    TextButton(
+                        onClick = { zoomScale = 1.0f },
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = "${(zoomScale * 100f).roundToInt()}%",
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+                    IconButton(
+                        onClick = { zoomScale = (zoomScale + 0.25f).coerceIn(1.0f, 3.5f) },
+                        enabled = zoomScale < 3.49f
+                    ) {
+                        Icon(Icons.Default.ZoomIn, contentDescription = "Zoom In")
+                    }
+
+                    VerticalDivider(modifier = Modifier.height(24.dp))
+
+                    // Color Swatches
+                    for ((colorName, argb) in PDF_COLOR_SWATCHES) {
+                        val isSelected = activeColorArgb == argb
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(Color(argb))
+                                .border(
+                                    width = if (isSelected) 2.5.dp else 1.dp,
+                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                                    shape = CircleShape
+                                )
+                                .clickable { activeColorArgb = argb }
+                        )
+                    }
+
+                    VerticalDivider(modifier = Modifier.height(24.dp))
+
+                    // Width Presets
+                    for ((wLabel, wNorm) in PDF_WIDTH_PRESETS) {
+                        FilterChip(
+                            selected = abs(activeWidthNorm - wNorm) < 0.0005f,
+                            onClick = { activeWidthNorm = wNorm },
+                            label = { Text(wLabel, style = MaterialTheme.typography.labelSmall) }
+                        )
+                    }
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            }
+
+            // 4. Main Content Area: Optional Thumbnails/Bookmarks Sidebar + Virtualized 500+ Page LazyColumn
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
+                AnimatedVisibility(
+                    visible = !isFullScreen && showSidebar,
+                    enter = expandHorizontally(),
+                    exit = shrinkHorizontally()
+                ) {
+                    Row(modifier = Modifier.fillMaxHeight()) {
+                        PdfNavigationSidebar(
+                            engine = engine,
+                            pageCount = pageCount,
+                            currentPage = currentPage,
+                            selectedTab = sidebarTab,
+                            bookmarks = bookmarksList,
+                            annotationEngine = annotationEngine,
+                            annotationRevision = annotationRevision,
+                            onSelectTab = { sidebarTab = it },
+                            onSelectPage = jumpToPage,
+                            onRemoveBookmark = { pageIdx ->
+                                annotationEngine.toggleBookmark(pageIdx)
+                                annotationRevision++
+                            },
+                            modifier = Modifier
+                                .width(220.dp)
+                                .fillMaxHeight()
+                        )
+                        VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    }
+                }
+
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.45f))
+                ) {
+                    val viewportWidthDp = maxWidth
+                    val contentWidthDp = (viewportWidthDp * zoomScale).coerceAtLeast(viewportWidthDp)
+                    val horizontalPaddingDp = 16.dp
+                    val pageRenderWidthPx = with(density) {
+                        ((contentWidthDp - horizontalPaddingDp * 2).coerceAtLeast(240.dp))
+                            .toPx()
+                            .roundToInt()
+                            .coerceIn(320, PdfViewportCachePolicy.MAX_BITMAP_LONG_EDGE_PX)
+                    }
+                    val hScrollState = rememberScrollState()
+
+                    // Prefetch nearby pages using PdfViewportCachePolicy
+                    LaunchedEffect(currentPage, pageRenderWidthPx, pageCount) {
+                        val prefetchPages = PdfViewportCachePolicy.pagesToPrefetch(
+                            currentPage = currentPage,
+                            pageCount = pageCount
+                        )
+                        for (idx in prefetchPages) {
+                            engine.renderPage(
+                                pageIndex = idx,
+                                requestedWidthPx = pageRenderWidthPx,
+                                currentCenterPage = currentPage
+                            )
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .horizontalScroll(hScrollState, enabled = zoomScale > 1.01f)
+                    ) {
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier
+                                .width(contentWidthDp)
+                                .fillMaxHeight(),
+                            contentPadding = PaddingValues(
+                                horizontal = horizontalPaddingDp,
+                                vertical = 14.dp
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            items(
+                                count = pageCount,
+                                key = { pageIdx -> "pdf_page_$pageIdx" }
+                            ) { pageIndex ->
+                                val pageStrokes = remember(annotationRevision, pageIndex) {
+                                    annotationEngine.strokesForPage(pageIndex)
+                                }
+                                val pageStickyNotes = remember(annotationRevision, pageIndex) {
+                                    annotationEngine.stickyNotesForPage(pageIndex)
+                                }
+                                PdfAnnotatablePageItem(
+                                    engine = engine,
+                                    pageIndex = pageIndex,
+                                    pageCount = pageCount,
+                                    currentCenterPage = currentPage,
+                                    requestedWidthPx = pageRenderWidthPx,
+                                    strokes = pageStrokes,
+                                    stickyNotes = pageStickyNotes,
+                                    activeTool = activeTool,
+                                    allowFingerDraw = allowFingerDraw,
+                                    activeColorArgb = activeColorArgb,
+                                    activeWidthNorm = activeWidthNorm,
+                                    onStrokeCommitted = { stroke ->
+                                        annotationEngine.addStroke(stroke)
+                                        annotationRevision++
+                                    },
+                                    onEraseAt = { nx, ny ->
+                                        val removed = annotationEngine.eraseNear(
+                                            pageIndex = pageIndex,
+                                            nx = nx,
+                                            ny = ny,
+                                            radiusNorm = PDF_ERASER_RADIUS_NORM
+                                        )
+                                        if (removed > 0) {
+                                            annotationRevision++
+                                        }
+                                    },
+                                    onTapAddStickyNote = { nx, ny, isInlineBox ->
+                                        stickyDialog = StickyNoteDialogState(
+                                            pageIndex = pageIndex,
+                                            existingNote = null,
+                                            nx = nx,
+                                            ny = ny,
+                                            isInlineBox = isInlineBox
+                                        )
+                                    },
+                                    onTapExistingStickyNote = { existing ->
+                                        stickyDialog = StickyNoteDialogState(
+                                            pageIndex = pageIndex,
+                                            existingNote = existing,
+                                            nx = existing.nx,
+                                            ny = existing.ny,
+                                            isInlineBox = existing.isInlineBox
+                                        )
+                                    },
+                                    onSnipRegion = { startNx, startNy, endNx, endNy ->
+                                        coroutineScope.launch {
+                                            val result = engine.captureRegionScreenshot(
+                                                context = context,
+                                                pageIndex = pageIndex,
+                                                startNx = startNx,
+                                                startNy = startNy,
+                                                endNx = endNx,
+                                                endNy = endNy
+                                            )
+                                            result.onSuccess { uri ->
+                                                onSnipRegionToNote(uri, pageIndex + 1)
+                                                onShowStatus("Snipped Page ${pageIndex + 1} region to note.")
+                                                activeTool = PdfMarkupTool.PEN
+                                            }.onFailure { err ->
+                                                onShowStatus(err.message ?: "Unable to snip PDF region.")
+                                            }
+                                        }
+                                    },
+                                    onPinchZoom = { zoomChange ->
+                                        zoomScale = (zoomScale * zoomChange).coerceIn(1.0f, 3.5f)
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (!isFullScreen) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            // 5. Bottom Fast Page-Jump Scrubber
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                tonalElevation = 1.dp
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    val displayedPage = if (isScrubbing) {
+                        scrubPageFloat.roundToInt().coerceIn(0, pageCount - 1)
+                    } else {
+                        currentPage
+                    }
+                    Text(
+                        text = "Page ${displayedPage + 1} / $pageCount",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.widthIn(min = 96.dp)
+                    )
+
+                    Slider(
+                        value = scrubPageFloat.coerceIn(0f, (pageCount - 1).coerceAtLeast(1).toFloat()),
+                        onValueChange = { value ->
+                            isScrubbing = true
+                            scrubPageFloat = value
+                        },
+                        onValueChangeFinished = {
+                            val target = scrubPageFloat.roundToInt().coerceIn(0, pageCount - 1)
+                            isScrubbing = false
+                            jumpToPage(target)
+                        },
+                        valueRange = 0f..(pageCount - 1).coerceAtLeast(1).toFloat(),
+                        enabled = pageCount > 1,
+                        modifier = Modifier.weight(1f)
+                    )
+
+                    Text(
+                        text = "$annotatedPagesCount annotated",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            }
+        }
+
+        // Sleek Floating Full-Screen Pill Overlay at TopEnd
+        if (isFullScreen) {
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                tonalElevation = 4.dp,
+                shadowElevation = 6.dp,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = "Page ${currentPage + 1}/$pageCount",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 6.dp)
+                    )
+
+                    VerticalDivider(modifier = Modifier.height(20.dp))
+
+                    val quickTools = listOf(
+                        Triple(PdfMarkupTool.PEN, "Pen", Icons.Default.Brush),
+                        Triple(PdfMarkupTool.HIGHLIGHTER, "Highlighter", Icons.Default.BorderColor),
+                        Triple(PdfMarkupTool.TEXT_NOTE, "Type", Icons.Default.TextFields),
+                        Triple(PdfMarkupTool.SNIP_TO_NOTE, "Snip", Icons.Default.Crop),
+                        Triple(PdfMarkupTool.ERASER, "Eraser", Icons.Default.CleaningServices)
+                    )
+                    for ((tool, label, icon) in quickTools) {
+                        val selected = activeTool == tool
+                        IconButton(
+                            onClick = { activeTool = tool },
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (selected) MaterialTheme.colorScheme.primaryContainer
+                                    else Color.Transparent
+                                )
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = label,
+                                tint = if (selected) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+
+                    VerticalDivider(modifier = Modifier.height(20.dp))
+
+                    IconButton(
+                        onClick = {
+                            if (annotationEngine.undo()) {
+                                annotationRevision++
+                            }
+                        },
+                        enabled = canUndo,
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Undo,
+                            contentDescription = "Undo",
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
+                    IconButton(
+                        onClick = askWebAiCurrentPage,
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.AutoAwesome,
+                            contentDescription = "Ask ${selectedWebAi.shortLabel}",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
+                    IconButton(
+                        onClick = onToggleFullScreen,
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.FullscreenExit,
+                            contentDescription = "Exit Full Screen",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Floating Paste AI Reply onto current PDF page chip
+        if (!pendingClipboardAiReply.isNullOrBlank()) {
+            Surface(
+                onClick = {
+                    val replyText = pendingClipboardAiReply.trim().take(1500)
+                    if (replyText.isNotEmpty()) {
+                        val aiNote = PdfStickyNote(
+                            id = UUID.randomUUID().toString(),
+                            pageIndex = currentPage,
+                            nx = 0.08f,
+                            ny = 0.12f,
+                            text = replyText,
+                            colorArgb = 0xFFE3F2FDL,
+                            isInlineBox = true,
+                            widthNorm = 0.45f,
+                            fontSizeSp = 12f
+                        )
+                        annotationEngine.addOrUpdateStickyNote(aiNote)
+                        annotationRevision++
+                        onShowStatus("Pasted AI reply onto Page ${currentPage + 1}.")
+                        onConsumeClipboardAiReplyAsPdfNote()
+                    }
+                },
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                tonalElevation = 4.dp,
+                shadowElevation = 6.dp,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 84.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.ContentPaste,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "Paste AI Reply onto Page ${currentPage + 1}",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
+        }
+    }
+}
+
+@Composable
+private fun PdfNavigationSidebar(
+    engine: PdfPageRendererEngine,
+    pageCount: Int,
+    currentPage: Int,
+    selectedTab: Int,
+    bookmarks: List<PdfPageBookmark>,
+    annotationEngine: PdfPageAnnotationEngine,
+    annotationRevision: Int,
+    onSelectTab: (Int) -> Unit,
+    onSelectPage: (Int) -> Unit,
+    onRemoveBookmark: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .padding(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            FilterChip(
+                selected = selectedTab == 0,
+                onClick = { onSelectTab(0) },
+                label = { Text("All Pages", style = MaterialTheme.typography.labelSmall) },
+                modifier = Modifier.weight(1f)
+            )
+            FilterChip(
+                selected = selectedTab == 1,
+                onClick = { onSelectTab(1) },
+                label = { Text("Bookmarks (${bookmarks.size})", style = MaterialTheme.typography.labelSmall) },
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        Spacer(Modifier.height(8.dp))
+
+        if (selectedTab == 0) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(
+                    count = pageCount,
+                    key = { idx -> "thumb_$idx" }
+                ) { pageIdx ->
+                    val isSelected = pageIdx == currentPage
+                    val isBookmarked = remember(annotationRevision, pageIdx) {
+                        annotationEngine.isBookmarked(pageIdx)
+                    }
+                    val hasAnnotations = remember(annotationRevision, pageIdx) {
+                        annotationEngine.strokesForPage(pageIdx).isNotEmpty() ||
+                            annotationEngine.stickyNotesForPage(pageIdx).isNotEmpty()
+                    }
+                    var thumbBitmap by remember(engine, pageIdx) { mutableStateOf<Bitmap?>(null) }
+
+                    LaunchedEffect(engine, pageIdx) {
+                        thumbBitmap = engine.renderThumbnail(pageIdx, currentPage)
+                    }
+
+                    Surface(
+                        onClick = { onSelectPage(pageIdx) },
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+                        } else {
+                            MaterialTheme.colorScheme.surface
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(
+                                width = if (isSelected) 2.dp else 1.dp,
+                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                shape = RoundedCornerShape(8.dp)
+                            )
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(112.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(Color.White),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                val bmp = thumbBitmap
+                                if (bmp != null && !bmp.isRecycled) {
+                                    Image(
+                                        bitmap = bmp.asImageBitmap(),
+                                        contentDescription = "Page ${pageIdx + 1} thumbnail",
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                } else {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "Page ${pageIdx + 1}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    if (hasAnnotations) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(7.dp)
+                                                .clip(CircleShape)
+                                                .background(MaterialTheme.colorScheme.tertiary)
+                                        )
+                                    }
+                                    if (isBookmarked) {
+                                        Icon(
+                                            imageVector = Icons.Default.Bookmark,
+                                            contentDescription = "Bookmarked",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            if (bookmarks.isEmpty()) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "No bookmarks yet.\nTap the bookmark icon in the top bar.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(
+                        items = bookmarks,
+                        key = { bm -> "bm_${bm.pageIndex}" }
+                    ) { bm ->
+                        Surface(
+                            onClick = { onSelectPage(bm.pageIndex) },
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (bm.pageIndex == currentPage) {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+                            } else {
+                                MaterialTheme.colorScheme.surface
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(
+                                    1.dp,
+                                    MaterialTheme.colorScheme.outlineVariant,
+                                    RoundedCornerShape(8.dp)
+                                )
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Bookmark,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = bm.label.ifBlank { "Page ${bm.pageIndex + 1}" },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                IconButton(
+                                    onClick = { onRemoveBookmark(bm.pageIndex) },
+                                    modifier = Modifier.size(28.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Delete,
+                                        contentDescription = "Remove Bookmark",
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PdfAnnotatablePageItem(
+    engine: PdfPageRendererEngine,
+    pageIndex: Int,
+    pageCount: Int,
+    currentCenterPage: Int,
+    requestedWidthPx: Int,
+    strokes: List<PdfPageStroke>,
+    stickyNotes: List<PdfStickyNote>,
+    activeTool: PdfMarkupTool,
+    allowFingerDraw: Boolean,
+    activeColorArgb: Long,
+    activeWidthNorm: Float,
+    onStrokeCommitted: (PdfPageStroke) -> Unit,
+    onEraseAt: (Float, Float) -> Unit,
+    onTapAddStickyNote: (Float, Float, Boolean) -> Unit,
+    onTapExistingStickyNote: (PdfStickyNote) -> Unit,
+    onSnipRegion: (Float, Float, Float, Float) -> Unit,
+    onPinchZoom: (Float) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val density = LocalDensity.current
+    var aspectRatio by remember(engine, pageIndex) { mutableFloatStateOf(0.7727f) }
+    var pageBitmap by remember(engine, pageIndex) { mutableStateOf<Bitmap?>(null) }
+    var liveStroke by remember(pageIndex) { mutableStateOf<PdfPageStroke?>(null) }
+    var liveSnip by remember(pageIndex) { mutableStateOf<SnipSelection?>(null) }
+
+    val latestTool by rememberUpdatedState(activeTool)
+    val latestAllowFinger by rememberUpdatedState(allowFingerDraw)
+    val latestColor by rememberUpdatedState(activeColorArgb)
+    val latestWidth by rememberUpdatedState(activeWidthNorm)
+    val latestCommit by rememberUpdatedState(onStrokeCommitted)
+    val latestErase by rememberUpdatedState(onEraseAt)
+    val latestTapSticky by rememberUpdatedState(onTapAddStickyNote)
+    val latestSnipRegion by rememberUpdatedState(onSnipRegion)
+    val latestPinchZoom by rememberUpdatedState(onPinchZoom)
+
+    LaunchedEffect(engine, pageIndex) {
+        aspectRatio = engine.getPageAspectRatio(pageIndex)
+    }
+
+    LaunchedEffect(engine, pageIndex, requestedWidthPx) {
+        val rendered = engine.renderPage(
+            pageIndex = pageIndex,
+            requestedWidthPx = requestedWidthPx,
+            currentCenterPage = currentCenterPage
+        )
+        if (rendered != null) {
+            pageBitmap = rendered
+        }
+    }
+
+    Column(modifier = modifier) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(aspectRatio.coerceIn(0.35f, 3.0f))
+                .shadow(elevation = 3.dp, shape = RoundedCornerShape(4.dp))
+                .clip(RoundedCornerShape(4.dp))
+                .background(Color.White)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(4.dp))
+                .pointerInput(pageIndex) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val pressedChanges = event.changes.filter { it.pressed }
+                            if (pressedChanges.size >= 2) {
+                                liveStroke = null
+                                liveSnip = null
+                                val zoomChange = event.calculateZoom()
+                                if (zoomChange.isFinite() && abs(zoomChange - 1f) > 0.005f) {
+                                    latestPinchZoom(zoomChange)
+                                }
+                                event.changes.forEach { change ->
+                                    if (change.positionChanged()) change.consume()
+                                }
+                                continue
+                            }
+
+                            val down = event.changes.firstOrNull { it.pressed && !it.previousPressed }
+                                ?: continue
+                            val pointerType = down.type
+                            val isStylusOrEraser = pointerType == PointerType.Stylus ||
+                                pointerType == PointerType.Eraser
+                            val currentTool = latestTool
+                            val isEffectiveEraser = pointerType == PointerType.Eraser ||
+                                currentTool == PdfMarkupTool.ERASER
+                            val shouldHandle = when {
+                                isStylusOrEraser ->
+                                    currentTool != PdfMarkupTool.PAN_ONLY || pointerType == PointerType.Eraser
+                                currentTool == PdfMarkupTool.SNIP_TO_NOTE || currentTool == PdfMarkupTool.TEXT_NOTE ->
+                                    true
+                                else ->
+                                    latestAllowFinger && currentTool != PdfMarkupTool.PAN_ONLY
+                            }
+                            if (!shouldHandle) continue
+
+                            val pageW = size.width.toFloat().coerceAtLeast(1f)
+                            val pageH = size.height.toFloat().coerceAtLeast(1f)
+                            val startNx = (down.position.x / pageW).coerceIn(0f, 1f)
+                            val startNy = (down.position.y / pageH).coerceIn(0f, 1f)
+                            val startPressure = down.pressure.takeIf { it.isFinite() && it > 0f } ?: 0.5f
+                            down.consume()
+
+                            val pointerId = down.id
+
+                            if (isEffectiveEraser) {
+                                latestErase(startNx, startNy)
+                                while (true) {
+                                    val moveEvent = awaitPointerEvent()
+                                    if (moveEvent.changes.count { it.pressed } >= 2) break
+                                    val change = moveEvent.changes.firstOrNull { it.id == pointerId } ?: break
+                                    if (!change.pressed) {
+                                        change.consume()
+                                        break
+                                    }
+                                    val nx = (change.position.x / pageW).coerceIn(0f, 1f)
+                                    val ny = (change.position.y / pageH).coerceIn(0f, 1f)
+                                    latestErase(nx, ny)
+                                    change.consume()
+                                }
+                                continue
+                            }
+
+                            if (currentTool == PdfMarkupTool.SNIP_TO_NOTE) {
+                                var endNx = startNx
+                                var endNy = startNy
+                                liveSnip = SnipSelection(startNx, startNy, endNx, endNy)
+                                var aborted = false
+                                while (true) {
+                                    val moveEvent = awaitPointerEvent()
+                                    if (moveEvent.changes.count { it.pressed } >= 2) {
+                                        aborted = true
+                                        liveSnip = null
+                                        break
+                                    }
+                                    val change = moveEvent.changes.firstOrNull { it.id == pointerId } ?: break
+                                    endNx = (change.position.x / pageW).coerceIn(0f, 1f)
+                                    endNy = (change.position.y / pageH).coerceIn(0f, 1f)
+                                    liveSnip = SnipSelection(startNx, startNy, endNx, endNy)
+                                    change.consume()
+                                    if (!change.pressed) break
+                                }
+                                liveSnip = null
+                                if (!aborted) {
+                                    latestSnipRegion(startNx, startNy, endNx, endNy)
+                                }
+                                continue
+                            }
+
+                            if (currentTool == PdfMarkupTool.STICKY_NOTE || currentTool == PdfMarkupTool.TEXT_NOTE) {
+                                val startPos = down.position
+                                var maxDrag = 0f
+                                var cancelled = false
+                                while (true) {
+                                    val moveEvent = awaitPointerEvent()
+                                    if (moveEvent.changes.count { it.pressed } >= 2) {
+                                        cancelled = true
+                                        break
+                                    }
+                                    val change = moveEvent.changes.firstOrNull { it.id == pointerId } ?: break
+                                    val dist = hypot(
+                                        (change.position.x - startPos.x).toDouble(),
+                                        (change.position.y - startPos.y).toDouble()
+                                    ).toFloat()
+                                    if (dist > maxDrag) maxDrag = dist
+                                    change.consume()
+                                    if (!change.pressed) break
+                                }
+                                if (!cancelled && maxDrag < 28f) {
+                                    latestTapSticky(startNx, startNy, currentTool == PdfMarkupTool.TEXT_NOTE)
+                                }
+                                continue
+                            }
+
+                            // PEN, HIGHLIGHTER, SHAPE_LINE, SHAPE_RECT
+                            val isHighlighter = currentTool == PdfMarkupTool.HIGHLIGHTER
+                            val isShape = currentTool == PdfMarkupTool.SHAPE_LINE ||
+                                currentTool == PdfMarkupTool.SHAPE_RECT
+                            val shapeType = when (currentTool) {
+                                PdfMarkupTool.SHAPE_LINE -> "LINE"
+                                PdfMarkupTool.SHAPE_RECT -> "RECT"
+                                else -> ""
+                            }
+                            val strokeWidthNorm = if (isHighlighter) {
+                                latestWidth * PDF_HIGHLIGHTER_WIDTH_MULTIPLIER
+                            } else {
+                                latestWidth
+                            }
+                            val strokeId = UUID.randomUUID().toString()
+                            val startPoint = PdfNormPoint(startNx, startNy, startPressure)
+                            val points = mutableListOf(startPoint)
+
+                            liveStroke = PdfPageStroke(
+                                id = strokeId,
+                                pageIndex = pageIndex,
+                                points = points.toList(),
+                                colorArgb = latestColor,
+                                widthNorm = strokeWidthNorm,
+                                isHighlighter = isHighlighter,
+                                isShape = isShape,
+                                shapeType = shapeType
+                            )
+
+                            var abortedForPinch = false
+                            while (true) {
+                                val moveEvent = awaitPointerEvent()
+                                if (moveEvent.changes.count { it.pressed } >= 2) {
+                                    abortedForPinch = true
+                                    liveStroke = null
+                                    break
+                                }
+                                val change = moveEvent.changes.firstOrNull { it.id == pointerId } ?: break
+                                val nx = (change.position.x / pageW).coerceIn(0f, 1f)
+                                val ny = (change.position.y / pageH).coerceIn(0f, 1f)
+                                val pressure = change.pressure.takeIf { it.isFinite() && it > 0f } ?: 0.5f
+                                val nextPt = PdfNormPoint(nx, ny, pressure)
+
+                                if (isShape) {
+                                    if (points.size == 1) {
+                                        points.add(nextPt)
+                                    } else {
+                                        points[points.lastIndex] = nextPt
+                                    }
+                                } else {
+                                    val last = points.last()
+                                    val dx = nx - last.nx
+                                    val dy = ny - last.ny
+                                    if (dx * dx + dy * dy >= 0.000004f) {
+                                        points.add(nextPt)
+                                    }
+                                }
+
+                                liveStroke = PdfPageStroke(
+                                    id = strokeId,
+                                    pageIndex = pageIndex,
+                                    points = points.toList(),
+                                    colorArgb = latestColor,
+                                    widthNorm = strokeWidthNorm,
+                                    isHighlighter = isHighlighter,
+                                    isShape = isShape,
+                                    shapeType = shapeType
+                                )
+                                change.consume()
+                                if (!change.pressed) break
+                            }
+
+                            val finished = liveStroke
+                            liveStroke = null
+                            if (!abortedForPinch && finished != null && finished.points.isNotEmpty()) {
+                                latestCommit(finished)
+                            }
+                        }
+                    }
+                }
+        ) {
+            val bmp = pageBitmap
+            if (bmp != null && !bmp.isRecycled) {
+                Image(
+                    bitmap = bmp.asImageBitmap(),
+                    contentDescription = "PDF Page ${pageIndex + 1}",
+                    contentScale = ContentScale.FillBounds,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = "Rendering page ${pageIndex + 1}...",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.Gray
+                        )
+                    }
+                }
+            }
+
+            // Vector Markup & Live Snip Marquee Overlay
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val ordered = strokes.sortedBy { if (it.isHighlighter) 0 else 1 }
+                for (stroke in ordered) {
+                    drawNormalizedPdfPageStroke(stroke)
+                }
+                liveStroke?.let { current ->
+                    drawNormalizedPdfPageStroke(current)
+                }
+                liveSnip?.let { sel ->
+                    val left = min(sel.startNx, sel.endNx) * size.width
+                    val top = min(sel.startNy, sel.endNy) * size.height
+                    val rectW = max(1f, abs(sel.endNx - sel.startNx) * size.width)
+                    val rectH = max(1f, abs(sel.endNy - sel.startNy) * size.height)
+                    val accent = Color(0xFF1565C0)
+                    drawRect(
+                        color = accent.copy(alpha = 0.16f),
+                        topLeft = Offset(left, top),
+                        size = Size(rectW, rectH)
+                    )
+                    drawRect(
+                        color = accent,
+                        topLeft = Offset(left, top),
+                        size = Size(rectW, rectH),
+                        style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Square, join = StrokeJoin.Miter)
+                    )
+                    val cornerLen = min(14.dp.toPx(), min(rectW, rectH) * 0.45f)
+                    val cornerStroke = 3.5.dp.toPx()
+                    val right = left + rectW
+                    val bottom = top + rectH
+                    // Top-left corner
+                    drawLine(accent, Offset(left, top), Offset(left + cornerLen, top), strokeWidth = cornerStroke)
+                    drawLine(accent, Offset(left, top), Offset(left, top + cornerLen), strokeWidth = cornerStroke)
+                    // Top-right corner
+                    drawLine(accent, Offset(right, top), Offset(right - cornerLen, top), strokeWidth = cornerStroke)
+                    drawLine(accent, Offset(right, top), Offset(right, top + cornerLen), strokeWidth = cornerStroke)
+                    // Bottom-left corner
+                    drawLine(accent, Offset(left, bottom), Offset(left + cornerLen, bottom), strokeWidth = cornerStroke)
+                    drawLine(accent, Offset(left, bottom), Offset(left, bottom - cornerLen), strokeWidth = cornerStroke)
+                    // Bottom-right corner
+                    drawLine(accent, Offset(right, bottom), Offset(right - cornerLen, bottom), strokeWidth = cornerStroke)
+                    drawLine(accent, Offset(right, bottom), Offset(right, bottom - cornerLen), strokeWidth = cornerStroke)
+                }
+            }
+
+            // Clickable Inline Typed Notes & Pin-Style Sticky Note Badges
+            val boxWidthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+            val boxHeightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+            for (note in stickyNotes) {
+                if (note.isInlineBox) {
+                    val inlineWidthPx = (note.widthNorm.coerceIn(0.15f, 0.85f) * boxWidthPx)
+                    val inlineWidthDp = with(density) { inlineWidthPx.toDp() }
+                    val offsetX = (note.nx * boxWidthPx)
+                        .roundToInt()
+                        .coerceIn(0, (boxWidthPx - inlineWidthPx).roundToInt().coerceAtLeast(0))
+                    val offsetY = (note.ny * boxHeightPx)
+                        .roundToInt()
+                        .coerceIn(0, (boxHeightPx - 36f).roundToInt().coerceAtLeast(0))
+                    Surface(
+                        onClick = { onTapExistingStickyNote(note) },
+                        shape = RoundedCornerShape(6.dp),
+                        color = Color(note.colorArgb).copy(alpha = 0.94f),
+                        shadowElevation = 2.dp,
+                        modifier = Modifier
+                            .offset { IntOffset(offsetX, offsetY) }
+                            .width(inlineWidthDp)
+                            .border(1.dp, Color(0xFF795548).copy(alpha = 0.45f), RoundedCornerShape(6.dp))
+                    ) {
+                        Text(
+                            text = note.text,
+                            fontSize = note.fontSizeSp.coerceIn(9f, 24f).sp,
+                            lineHeight = (note.fontSizeSp.coerceIn(9f, 24f) * 1.28f).sp,
+                            color = Color(0xFF1F1F1F),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                        )
+                    }
+                } else {
+                    val offsetX = (note.nx * boxWidthPx).roundToInt().coerceIn(0, (boxWidthPx - 28f).roundToInt().coerceAtLeast(0))
+                    val offsetY = (note.ny * boxHeightPx).roundToInt().coerceIn(0, (boxHeightPx - 28f).roundToInt().coerceAtLeast(0))
+                    Surface(
+                        onClick = { onTapExistingStickyNote(note) },
+                        shape = RoundedCornerShape(6.dp),
+                        color = Color(note.colorArgb),
+                        shadowElevation = 3.dp,
+                        modifier = Modifier
+                            .offset { IntOffset(offsetX, offsetY) }
+                            .border(1.dp, Color(0xFFB7950B), RoundedCornerShape(6.dp))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.StickyNote2,
+                                contentDescription = "Sticky Note",
+                                tint = Color(0xFF5D4037),
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = note.text.take(24),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFF3E2723),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = 120.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Subtle Page Footer Label
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 4.dp, start = 4.dp, end = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Page ${pageIndex + 1} of $pageCount",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (strokes.isNotEmpty() || stickyNotes.isNotEmpty()) {
+                Text(
+                    text = "${strokes.size} strokes · ${stickyNotes.size} notes",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+    }
+}
+
+private fun DrawScope.drawNormalizedPdfPageStroke(stroke: PdfPageStroke) {
+    val pts = stroke.points
+    if (pts.isEmpty()) return
+
+    val baseColor = Color(stroke.colorArgb)
+    val drawColor = if (stroke.isHighlighter) {
+        baseColor.copy(alpha = PDF_HIGHLIGHTER_ALPHA)
+    } else {
+        baseColor
+    }
+    val strokeWidthPx = (stroke.widthNorm * size.width).coerceAtLeast(1.5f)
+    val w = size.width
+    val h = size.height
+
+    if (stroke.isShape && pts.size >= 2) {
+        val a = pts.first()
+        val b = pts.last()
+        val ax = a.nx * w
+        val ay = a.ny * h
+        val bx = b.nx * w
+        val by = b.ny * h
+        if (stroke.shapeType.equals("RECT", ignoreCase = true)) {
+            val left = min(ax, bx)
+            val top = min(ay, by)
+            val rectW = max(1f, abs(bx - ax))
+            val rectH = max(1f, abs(by - ay))
+            drawRect(
+                color = drawColor,
+                topLeft = Offset(left, top),
+                size = Size(rectW, rectH),
+                style = Stroke(width = strokeWidthPx, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+            return
+        }
+        if (stroke.shapeType.equals("LINE", ignoreCase = true)) {
+            drawLine(
+                color = drawColor,
+                start = Offset(ax, ay),
+                end = Offset(bx, by),
+                strokeWidth = strokeWidthPx,
+                cap = StrokeCap.Round
+            )
+            return
+        }
+    }
+
+    if (pts.size == 1) {
+        drawCircle(
+            color = drawColor,
+            radius = strokeWidthPx / 2f,
+            center = Offset(pts[0].nx * w, pts[0].ny * h)
+        )
+        return
+    }
+
+    val path = Path().apply {
+        moveTo(pts[0].nx * w, pts[0].ny * h)
+        for (i in 1 until pts.size) {
+            val prev = pts[i - 1]
+            val curr = pts[i]
+            val px = prev.nx * w
+            val py = prev.ny * h
+            val cx = curr.nx * w
+            val cy = curr.ny * h
+            quadraticTo(px, py, (px + cx) / 2f, (py + cy) / 2f)
+        }
+        val last = pts.last()
+        lineTo(last.nx * w, last.ny * h)
+    }
+    drawPath(
+        path = path,
+        color = drawColor,
+        style = Stroke(
+            width = strokeWidthPx,
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round
+        )
+    )
+}

@@ -1,0 +1,381 @@
+package com.ideanotes.pro.pdf
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.pdf.PdfRenderer
+import android.graphics.pdf.content.PdfPageTextContent
+import android.net.Uri
+import android.os.Build
+import android.os.ParcelFileDescriptor
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
+import java.io.Closeable
+import java.io.File
+import java.io.FileOutputStream
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Thread-safe, memory-bounded native Android [PdfRenderer] engine for 500+ page PDF documents.
+ *
+ * - Serializes all [PdfRenderer] operations through a coroutine [Mutex].
+ * - Maintains bounded LRU/distance-evicted bitmap caches for full pages and thumbnails.
+ * - Never calls [Bitmap.recycle] on evicted UI cache bitmaps so Compose cannot crash on recycled bitmaps.
+ * - Supports native on-device PDF text search and text extraction on Android 15+ (API 35 / VANILLA_ICE_CREAM).
+ */
+class PdfPageRendererEngine(val pdfFile: File) : Closeable {
+
+    private data class CachedPageBitmap(
+        val bitmap: Bitmap,
+        val widthPx: Int
+    )
+
+    private val parcelFileDescriptor: ParcelFileDescriptor
+    private val pdfRenderer: PdfRenderer
+    private val mutex = Mutex()
+    private val cacheLock = Any()
+    private val closed = AtomicBoolean(false)
+
+    private val aspectRatioCache = ConcurrentHashMap<Int, Float>()
+    private val renderCache = LinkedHashMap<Int, CachedPageBitmap>()
+    private val thumbnailCache = LinkedHashMap<Int, Bitmap>()
+
+    val pageCount: Int
+    val isClosed: Boolean
+        get() = closed.get()
+
+    init {
+        require(pdfFile.exists() && pdfFile.isFile) {
+            "PDF file does not exist: ${pdfFile.absolutePath}"
+        }
+        val pfd = ParcelFileDescriptor.open(pdfFile, ParcelFileDescriptor.MODE_READ_ONLY)
+        try {
+            val renderer = PdfRenderer(pfd)
+            parcelFileDescriptor = pfd
+            pdfRenderer = renderer
+            pageCount = renderer.pageCount
+        } catch (t: Throwable) {
+            runCatching { pfd.close() }
+            throw t
+        }
+    }
+
+    fun isNativeSearchSupported(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM
+
+    suspend fun getPageAspectRatio(pageIndex: Int): Float {
+        if (isClosed || pageIndex !in 0 until pageCount) {
+            return DEFAULT_ASPECT_RATIO
+        }
+        aspectRatioCache[pageIndex]?.let { return it }
+
+        return withContext(Dispatchers.IO) {
+            mutex.withLock {
+                if (isClosed || pageIndex !in 0 until pageCount) {
+                    return@withLock DEFAULT_ASPECT_RATIO
+                }
+                aspectRatioCache[pageIndex]?.let { return@withLock it }
+                runCatching {
+                    pdfRenderer.openPage(pageIndex).use { page ->
+                        val ratio = computeSafeAspectRatio(page.width, page.height)
+                        aspectRatioCache[pageIndex] = ratio
+                        ratio
+                    }
+                }.getOrDefault(DEFAULT_ASPECT_RATIO)
+            }
+        }
+    }
+
+    suspend fun renderPage(
+        pageIndex: Int,
+        requestedWidthPx: Int,
+        currentCenterPage: Int
+    ): Bitmap? {
+        if (isClosed || pageIndex !in 0 until pageCount) return null
+        val safeRequestedWidth = requestedWidthPx.coerceAtLeast(1)
+        val minAcceptableWidth = (safeRequestedWidth * 0.9f).toInt().coerceAtLeast(1)
+
+        synchronized(cacheLock) {
+            val cached = renderCache[pageIndex]
+            if (cached != null && !cached.bitmap.isRecycled && cached.widthPx >= minAcceptableWidth) {
+                return cached.bitmap
+            }
+        }
+
+        return withContext(Dispatchers.IO) {
+            mutex.withLock {
+                if (isClosed || pageIndex !in 0 until pageCount) return@withLock null
+
+                synchronized(cacheLock) {
+                    val cached = renderCache[pageIndex]
+                    if (cached != null && !cached.bitmap.isRecycled && cached.widthPx >= minAcceptableWidth) {
+                        return@withLock cached.bitmap
+                    }
+                }
+
+                runCatching {
+                    pdfRenderer.openPage(pageIndex).use { page ->
+                        aspectRatioCache.putIfAbsent(
+                            pageIndex,
+                            computeSafeAspectRatio(page.width, page.height)
+                        )
+                        val (targetW, targetH) = PdfViewportCachePolicy.computeTargetBitmapSize(
+                            pageWidthPt = page.width,
+                            pageHeightPt = page.height,
+                            requestedWidthPx = safeRequestedWidth
+                        )
+                        val bitmap = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
+                        bitmap.eraseColor(Color.WHITE)
+                        page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+
+                        synchronized(cacheLock) {
+                            if (!isClosed) {
+                                renderCache[pageIndex] = CachedPageBitmap(bitmap = bitmap, widthPx = targetW)
+                                val evictKeys = PdfViewportCachePolicy.computeEvictionCandidates(
+                                    cachedPages = renderCache.keys.toSet(),
+                                    currentPage = currentCenterPage,
+                                    maxCached = PdfViewportCachePolicy.MAX_RENDER_CACHE_PAGES
+                                )
+                                for (key in evictKeys) {
+                                    if (key != pageIndex) {
+                                        renderCache.remove(key)
+                                    }
+                                }
+                            }
+                        }
+                        bitmap
+                    }
+                }.getOrNull()
+            }
+        }
+    }
+
+    suspend fun renderThumbnail(
+        pageIndex: Int,
+        currentCenterPage: Int
+    ): Bitmap? {
+        if (isClosed || pageIndex !in 0 until pageCount) return null
+
+        synchronized(cacheLock) {
+            val cached = thumbnailCache[pageIndex]
+            if (cached != null && !cached.isRecycled) {
+                return cached
+            }
+        }
+
+        return withContext(Dispatchers.IO) {
+            mutex.withLock {
+                if (isClosed || pageIndex !in 0 until pageCount) return@withLock null
+
+                synchronized(cacheLock) {
+                    val cached = thumbnailCache[pageIndex]
+                    if (cached != null && !cached.isRecycled) {
+                        return@withLock cached
+                    }
+                }
+
+                runCatching {
+                    pdfRenderer.openPage(pageIndex).use { page ->
+                        aspectRatioCache.putIfAbsent(
+                            pageIndex,
+                            computeSafeAspectRatio(page.width, page.height)
+                        )
+                        val (targetW, targetH) = PdfViewportCachePolicy.computeTargetBitmapSize(
+                            pageWidthPt = page.width,
+                            pageHeightPt = page.height,
+                            requestedWidthPx = PdfViewportCachePolicy.MAX_THUMBNAIL_LONG_EDGE_PX,
+                            maxLongEdgePx = PdfViewportCachePolicy.MAX_THUMBNAIL_LONG_EDGE_PX
+                        )
+                        val bitmap = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
+                        bitmap.eraseColor(Color.WHITE)
+                        page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+
+                        synchronized(cacheLock) {
+                            if (!isClosed) {
+                                thumbnailCache[pageIndex] = bitmap
+                                val evictKeys = PdfViewportCachePolicy.computeEvictionCandidates(
+                                    cachedPages = thumbnailCache.keys.toSet(),
+                                    currentPage = currentCenterPage,
+                                    maxCached = PdfViewportCachePolicy.MAX_THUMBNAIL_CACHE_PAGES
+                                )
+                                for (key in evictKeys) {
+                                    if (key != pageIndex) {
+                                        thumbnailCache.remove(key)
+                                    }
+                                }
+                            }
+                        }
+                        bitmap
+                    }
+                }.getOrNull()
+            }
+        }
+    }
+
+    suspend fun extractPageText(pageIndex: Int): String {
+        if (isClosed || pageIndex !in 0 until pageCount) return ""
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return ""
+
+        return withContext(Dispatchers.IO) {
+            mutex.withLock {
+                if (isClosed || pageIndex !in 0 until pageCount) return@withLock ""
+                runCatching {
+                    pdfRenderer.openPage(pageIndex).use { page ->
+                        val contents: List<PdfPageTextContent> = page.textContents
+                        contents
+                            .map { it.text.trim() }
+                            .filter { it.isNotBlank() }
+                            .joinToString("\n\n")
+                    }
+                }.getOrDefault("")
+            }
+        }
+    }
+
+    suspend fun captureRegionScreenshot(
+        context: Context,
+        pageIndex: Int,
+        startNx: Float,
+        startNy: Float,
+        endNx: Float,
+        endNy: Float
+    ): Result<String> = runCatching {
+        check(!isClosed && pageIndex in 0 until pageCount) {
+            "PDF renderer is closed or page index $pageIndex is out of bounds."
+        }
+
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                check(!isClosed && pageIndex in 0 until pageCount) {
+                    "PDF renderer is closed or page index $pageIndex is out of bounds."
+                }
+
+                pdfRenderer.openPage(pageIndex).use { page ->
+                    val (targetW, targetH) = PdfViewportCachePolicy.computeTargetBitmapSize(
+                        pageWidthPt = page.width,
+                        pageHeightPt = page.height,
+                        requestedWidthPx = PdfViewportCachePolicy.MAX_BITMAP_LONG_EDGE_PX,
+                        maxLongEdgePx = PdfViewportCachePolicy.MAX_BITMAP_LONG_EDGE_PX
+                    )
+                    val fullBitmap = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
+                    var croppedBitmap: Bitmap? = null
+                    try {
+                        fullBitmap.eraseColor(Color.WHITE)
+                        page.render(fullBitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+
+                        val cropRect = PdfViewportCachePolicy.computeNormalizedCropRect(
+                            startNx = startNx,
+                            startNy = startNy,
+                            endNx = endNx,
+                            endNy = endNy,
+                            bitmapWidth = fullBitmap.width,
+                            bitmapHeight = fullBitmap.height
+                        ) ?: throw IllegalArgumentException("Selection too small to snip.")
+
+                        croppedBitmap = Bitmap.createBitmap(
+                            fullBitmap,
+                            cropRect[0],
+                            cropRect[1],
+                            cropRect[2],
+                            cropRect[3]
+                        )
+
+                        val capturesDir = File(context.filesDir, "captures").apply {
+                            if (!exists()) mkdirs()
+                        }
+                        val outFile = File(
+                            capturesDir,
+                            "pdf_snip_p${pageIndex + 1}_${System.currentTimeMillis()}.png"
+                        )
+                        FileOutputStream(outFile).use { fos ->
+                            val compressed = croppedBitmap.compress(Bitmap.CompressFormat.PNG, 100, fos)
+                            check(compressed) { "Failed to encode PDF region snip as PNG." }
+                            fos.flush()
+                        }
+                        Uri.fromFile(outFile).toString()
+                    } finally {
+                        if (croppedBitmap != null && !croppedBitmap.isRecycled) {
+                            croppedBitmap.recycle()
+                        }
+                        if (!fullBitmap.isRecycled) {
+                            fullBitmap.recycle()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    suspend fun searchDocumentText(
+        query: String,
+        maxHits: Int = 200
+    ): List<PdfSearchHit> {
+        val trimmedQuery = query.trim()
+        if (isClosed || trimmedQuery.isEmpty() || maxHits <= 0 || !isNativeSearchSupported()) {
+            return emptyList()
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            return emptyList()
+        }
+
+        return withContext(Dispatchers.IO) {
+            val hits = ArrayList<PdfSearchHit>()
+            for (idx in 0 until pageCount) {
+                yield()
+                if (isClosed || hits.size >= maxHits) break
+
+                mutex.withLock {
+                    if (isClosed || hits.size >= maxHits) return@withLock
+                    runCatching {
+                        pdfRenderer.openPage(idx).use { page ->
+                            val matches = page.searchText(trimmedQuery)
+                            for (mIdx in matches.indices) {
+                                if (hits.size >= maxHits) break
+                                hits.add(
+                                    PdfSearchHit(
+                                        pageIndex = idx,
+                                        matchIndex = mIdx,
+                                        snippet = "Page ${idx + 1} (match ${mIdx + 1})"
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            hits
+        }
+    }
+
+    override fun close() {
+        if (!closed.compareAndSet(false, true)) return
+        synchronized(cacheLock) {
+            renderCache.clear()
+            thumbnailCache.clear()
+        }
+        aspectRatioCache.clear()
+        runCatching {
+            runBlocking {
+                mutex.withLock {
+                    runCatching { pdfRenderer.close() }
+                    runCatching { parcelFileDescriptor.close() }
+                }
+            }
+        }
+    }
+
+    private fun computeSafeAspectRatio(width: Int, height: Int): Float {
+        if (width <= 0 || height <= 0) return DEFAULT_ASPECT_RATIO
+        val ratio = width.toFloat() / height.toFloat()
+        return if (ratio.isFinite() && ratio > 0f) ratio else DEFAULT_ASPECT_RATIO
+    }
+
+    companion object {
+        private const val DEFAULT_ASPECT_RATIO = 0.7727f
+    }
+}

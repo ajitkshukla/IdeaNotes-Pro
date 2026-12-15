@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">IdeaNotes Pro</string>
+    <string name="quick_note_tile_label">Quick Note</string>
+    <string name="widget_description">Pinned note preview and 1-tap quick ink launch</string>
+    <string name="shortcut_new_note_short">Quick Ink</string>
+    <string name="shortcut_new_note_long">New Quick Ink Note</string>
+    <string name="shortcut_open_short">Open Notes</string>
+    <string name="shortcut_open_long">Open IdeaNotes Pro</string>
+</resources>
