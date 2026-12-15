@@ -2,21 +2,25 @@ package com.ideanotes.pro.data
 
 import android.database.sqlite.SQLiteConstraintException
 import androidx.room.Room
-import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.SQLiteMode
 
-@RunWith(AndroidJUnit4::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], manifest = Config.NONE)
+@SQLiteMode(SQLiteMode.Mode.NATIVE)
 class RoomRestoreTest {
     private val note = NoteEntity(id = 1, title = "Local")
     private val memo = AttachmentEntity(10, 1, "AUDIO", "content://memo", "Memo")
 
     private fun withDatabase(check: suspend (NoteDao) -> Unit) {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val context = RuntimeEnvironment.getApplication()
         val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         try {
             db.openHelper.writableDatabase.query("PRAGMA foreign_keys").use {

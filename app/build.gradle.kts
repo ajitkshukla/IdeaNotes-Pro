@@ -20,7 +20,6 @@ android {
         applicationId = "com.ideanotes.pro"
         minSdk = 29
         targetSdk = 35
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionCode = 56
         versionName = "3.2.3"
 
@@ -90,8 +89,7 @@ dependencies {
     implementation("org.json:json:20240303")
     implementation("io.coil-kt:coil-compose:2.7.0")
 
-    androidTestImplementation("androidx.test:runner:1.6.2")
-    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    testImplementation("org.robolectric:robolectric:4.14.1")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
