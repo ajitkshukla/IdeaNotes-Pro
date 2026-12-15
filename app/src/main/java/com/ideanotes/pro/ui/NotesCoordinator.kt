@@ -86,6 +86,9 @@ class NotesCoordinator(
     private val inkEngine = InkEngine()
     private val persistenceMutex = Mutex()
     private val dictationMutex = Mutex()
+    // An import must never overwrite a draft flushed while the file was being read.
+    private val savedRevision = AtomicLong()
+    internal val autosaveRevision: Long get() = savedRevision.get()
     private val selectionVersion = AtomicLong(0L)
     private val initializedDeferred = CompletableDeferred<Unit>()
 
@@ -291,6 +294,16 @@ class NotesCoordinator(
         }
         _uiState.value = _uiState.value.copy(body = newBody)
         pendingEdit.set(Any())
+    }
+
+    internal suspend fun tryFlushAutosave(): Boolean = try {
+        flushPendingAutosave()
+        true
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        showStatus("Save failed. Keep this note open and retry.")
+        false
     }
 
     suspend fun flushPendingAutosave() {
@@ -1930,7 +1943,8 @@ class NotesCoordinator(
 
     suspend fun restoreBackupPayload(
         notes: List<NoteEntity>,
-        attachments: List<AttachmentEntity>
+        attachments: List<AttachmentEntity>,
+        expectedRevision: Long = autosaveRevision
     ) {
         val firstNote = notes.firstOrNull()
         val recovered = persistenceMutex.withLock {
@@ -1939,6 +1953,10 @@ class NotesCoordinator(
             val decoded = if (firstNote == null) emptyList() else withContext(computeDispatcher) {
                 StrokeJsonCodec.decode(firstNote.inkStrokesJson)
             }
+            check(autosaveRevision == expectedRevision) {
+                "Notes changed while reading the backup. Review your edits before retrying."
+            }
+            savedRevision.incrementAndGet()
             repository.restoreSnapshot(notes, attachments)
             initialTextBoxContent.clear()
             supersededTextBoxContent.clear()
@@ -1957,11 +1975,12 @@ class NotesCoordinator(
     }
 
     suspend fun restoreFromBackupJson(rawJson: String): Result<BackupPayload> {
+        val revision = autosaveRevision
         return runCatching {
             val payload = withContext(computeDispatcher) {
                 BackupCodec.decode(rawJson)
             }
-            restoreBackupPayload(payload.notes, payload.attachments)
+            restoreBackupPayload(payload.notes, payload.attachments, revision)
             payload
         }.onFailure { err ->
             showStatus("Restore failed: ${err.message}")
@@ -2026,6 +2045,8 @@ class NotesCoordinator(
             paperTemplate = state.paperTemplate.name,
             isPaged = state.isPaged
         )
+        // Advance before the suspension, including writes cancelled after the DB commit.
+        savedRevision.incrementAndGet()
         if (recoverySourceId == id) {
             // Reserve the restored ID for the backup. Any edits made during
             // insertion will be drained to the newly assigned ID instead.

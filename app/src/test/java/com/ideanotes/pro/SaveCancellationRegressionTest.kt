@@ -147,6 +147,37 @@ class SaveCancellationRegressionTest {
     }
 
     @Test
+    fun uiFlush_reportsFailureAndAllowsRetry() = runTest {
+        val editor = editor()
+        editor.updateBodyInMemory("keep this")
+        repository.failNextWrite = true
+        assertFalse(editor.tryFlushAutosave())
+        assertTrue(editor.uiState.value.statusMessage.orEmpty().contains("Save failed"))
+        assertTrue(editor.hasPendingAutosave)
+        assertTrue(editor.tryFlushAutosave())
+        assertEquals("keep this", stored.getNoteById(a.id)?.body)
+    }
+
+    @Test
+    fun delayedImport_cannotOverwriteAlreadyFlushedDraft() = runTest {
+        val editor = editor()
+        val read = Gate()
+        val restore = async {
+            val revision = editor.autosaveRevision
+            read.pause()
+            runCatching { editor.restoreBackupPayload(listOf(a), emptyList(), revision) }
+        }
+        read.entered.await()
+        editor.updateBodyInMemory("edited during download")
+        assertTrue(editor.tryFlushAutosave())
+        assertFalse(editor.hasPendingAutosave)
+        read.release.complete(Unit)
+        assertTrue(restore.await().exceptionOrNull() is IllegalStateException)
+        assertEquals("edited during download", stored.getNoteById(a.id)?.body)
+        assertEquals("edited during download", editor.uiState.value.body)
+    }
+
+    @Test
     fun olderWriteCompletion_cannotAcknowledgeANewerEdit() = runTest {
         val editor = editor()
         editor.updateBodyInMemory("first")

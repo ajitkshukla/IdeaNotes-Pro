@@ -2712,7 +2712,7 @@ class IdeaNotesProUatSuiteTest {
         )
         assertTrue(
             "NotesCoordinator.restoreFromBackupJson must delegate to restoreBackupPayload calling repository.restoreSnapshot atomically",
-            coordinatorSrc.contains("restoreBackupPayload(payload.notes, payload.attachments)") &&
+            coordinatorSrc.contains("restoreBackupPayload(payload.notes, payload.attachments, revision)") &&
                 coordinatorSrc.contains("repository.restoreSnapshot(notes, attachments)")
         )
         val scopedAttachmentCalls = Regex("""repository\.getAttachmentsForNote\(""").findAll(coordinatorSrc).count()
@@ -2763,7 +2763,7 @@ class IdeaNotesProUatSuiteTest {
         )
         assertTrue(
             "NotesViewModel.onCleared must flush pending autosave on Dispatchers.IO",
-            Regex("""override fun onCleared\(\)[\s\S]{0,350}?coordinator\.hasPendingAutosave[\s\S]{0,160}?CoroutineScope\(Dispatchers\.IO\)\.launch[\s\S]{0,120}?coordinator\.flushPendingAutosave\(\)""")
+            Regex("""override fun onCleared\(\)[\s\S]{0,350}?coordinator\.hasPendingAutosave[\s\S]{0,160}?CoroutineScope\(Dispatchers\.IO\)\.launch[\s\S]{0,120}?coordinator\.tryFlushAutosave\(\)""")
                 .containsMatchIn(viewModelSrc)
         )
         assertTrue(
@@ -5164,7 +5164,7 @@ class IdeaNotesProUatSuiteTest {
         )
         assertTrue(
             "NotesViewModel.importBackupFromUri must delegate to coordinator.restoreBackupPayload (preserving atomic FK rollback in repository.restoreSnapshot) and clear syncing state in finally",
-            Regex("""fun importBackupFromUri\([\s\S]{0,1200}?coordinator\.restoreBackupPayload\(payload\.notes, payload\.attachments\)[\s\S]{0,900}?finally\s*\{[\s\S]{0,120}?setSyncingDrive\(false\)""")
+            Regex("""fun importBackupFromUri\([\s\S]{0,1200}?coordinator\.restoreBackupPayload\(payload\.notes, payload\.attachments, revision\)[\s\S]{0,900}?finally\s*\{[\s\S]{0,120}?setSyncingDrive\(false\)""")
                 .containsMatchIn(viewModelSrc) &&
                 coordinatorSrc.contains("repository.restoreSnapshot(notes, attachments)")
         )
