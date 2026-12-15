@@ -1200,9 +1200,6 @@ class NotesCoordinator(
         inkEngine.deleteStrokeReferences(consumed.mapNotNull { submitted.getOrNull(it) })
     }
 
-ble.rows} × ${table.cols})")
-    }
-
     private fun computeStrokesCenter(strokes: List<InkStroke>): Pair<Float, Float>? {
         var minX = Float.POSITIVE_INFINITY
         var minY = Float.POSITIVE_INFINITY
