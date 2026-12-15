@@ -6,6 +6,8 @@ Critical denotes potential permanent loss of stored content. High denotes lost o
 
 ## Candidate fixes
 
+**Independent review decision** — Approved BACKUP-01, PDF-01, SAVE-02, SAVE-03, INK-01 and AI-01 at `8c220ad` after QA and Actions passed. This is an agent review recorded here. No GitHub PR approval, merge or release was performed.
+
 | ID | Severity | Evidence on baseline | Commits | Regression coverage |
 | --- | --- | --- | --- | --- |
 | BACKUP-01 | Critical | NoteDao.restoreSnapshotAtomic replaced the parent. SQLite cascaded deletion to newer attachments omitted by an older backup. | 09eedc1, bc7681a | Story02PersistenceModuleTest checks retention and ownership. RoomRestoreTest checks a newer memo, owner conflict and orphan rollback with foreign keys enabled. |
@@ -28,7 +30,11 @@ Critical denotes potential permanent loss of stored content. High denotes lost o
 | 6e307a4 | [49647971295](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49647971295) | 958 passed, zero errors or skips. Unsigned build verified. |
 | 095345a | [49648148012](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49648148012) | 964 passed, zero errors or skips. Unsigned build verified. |
 | 8c220ad | [Attempt 1](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49648334198/attempts/1) | Blocked before app tests. Maven Central returned HTTP 429 fetching Robolectric nativeruntime-dist-compat 1.0.16. Other modules passed 219 tests. |
-| 8c220ad | [Attempt 2](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49648334198/attempts/2) | Pending on the same code. No approval. |
+| 8c220ad | [Attempt 2](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49648334198/attempts/2) | Passed all 965 tests across seven modules with zero failures, errors or skips. Unsigned APK verified. Signing skipped. |
+
+[Final verification job](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49648334198/job/152917828233) for `8c220ad8907abb4695233b4cadfa000170b07944` ran 746 app tests and 219 other module tests. The total includes 40 JVM UAT, 23 JVM end-to-end, 17 save regression and 2 save/reopen cases. QA and CI overlap. Do not add the two totals.
+
+The unsigned APK is version 3.2.3 (56), SHA-256 `2ab5b261f2616a68c3eafc5526fccc17ef3245748cff123745c35867df5c4b18`. This digest identifies the build only.
 
 ## Outstanding work
 
