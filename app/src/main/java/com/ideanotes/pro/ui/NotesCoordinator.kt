@@ -84,6 +84,9 @@ class NotesCoordinator(
     private val computeDispatcher: CoroutineDispatcher = Dispatchers.Default
 ) {
     private val inkEngine = InkEngine()
+    // An edit (including an equal-looking replacement), note load or newer
+    // request invalidates any recognition result still in flight.
+    private val previewVersion = AtomicLong(0L)
     private val persistenceMutex = Mutex()
     private val dictationMutex = Mutex()
     private val selectionVersion = AtomicLong(0L)
@@ -179,6 +182,7 @@ class NotesCoordinator(
     }
 
     private fun applySelectedNote(note: NoteEntity, decodedStrokes: List<InkStroke>) {
+        previewVersion.incrementAndGet()
         inkEngine.load(decodedStrokes)
         recoverySourceId = null
         pendingEdit.set(null)
@@ -610,7 +614,7 @@ class NotesCoordinator(
     fun eraseAtInTransaction(x: Float, y: Float, radius: Float): Int {
         val removed = inkEngine.eraseNearInTransaction(x, y, radius)
         if (removed > 0) {
-            _uiState.value = _uiState.value.copy(strokes = inkEngine.strokes)
+            publishInkChange()
         }
         return removed
     }
@@ -800,6 +804,7 @@ class NotesCoordinator(
      * The user commits this preview to the note by double-tapping.
      */
     suspend fun refreshHandwritingPreview(): Result<String> {
+        val request = previewVersion.incrementAndGet()
         val strokes = inkEngine.ocrStrokes()
         if (strokes.isEmpty()) {
             _uiState.value = _uiState.value.copy(
@@ -823,6 +828,7 @@ class NotesCoordinator(
         }
         _uiState.value = _uiState.value.copy(isPreviewLoading = true, detectedTable = null)
         val result = recognizer.recognize(strokes)
+        if (previewVersion.get() != request) return Result.success("")
         result.onSuccess { recognized ->
             val trimmed = recognized.trim()
             val mathSolved = MathExpressionEvaluator.evaluate(trimmed)
@@ -957,6 +963,7 @@ class NotesCoordinator(
             }
         }
 
+        val existingPreview = _uiState.value.liveHandwritingPreview.trim()
         val indexedPending = inkEngine.ocrStrokesWithIndices()
         val strokes = indexedPending.map { it.second }
         val detectedTable = HandDrawnTableDetector.detectTable(strokes) ?: _uiState.value.detectedTable
@@ -981,7 +988,6 @@ class NotesCoordinator(
             }
         }
 
-        val existingPreview = _uiState.value.liveHandwritingPreview.trim()
         if (forceFreshRecognition) {
             if (strokes.isEmpty()) {
                 return Result.success("")
@@ -1364,6 +1370,7 @@ class NotesCoordinator(
         val indexedPending = inkEngine.ocrStrokesWithIndices()
         val strokes = indexedPending.map { it.second }
         val table = HandDrawnTableDetector.detectTable(strokes) ?: _uiState.value.detectedTable
+        val existingPreview = _uiState.value.liveHandwritingPreview.trim()
 
         if (table != null) {
             _uiState.update { it.copy(isPolishingHandwriting = true) }
@@ -1520,7 +1527,6 @@ class NotesCoordinator(
             }
         }
 
-        val existingPreview = _uiState.value.liveHandwritingPreview.trim()
         if (existingPreview.isBlank() && strokes.isEmpty()) {
             return Result.success("")
         }
@@ -1593,9 +1599,11 @@ class NotesCoordinator(
                     val current = _uiState.value.body
                     val separator = if (current.isBlank() || current.endsWith("\n")) "" else "\n"
                     if (clearCanvasAfter) inkEngine.deleteStrokeReferences(strokes)
+                    previewVersion.incrementAndGet()
                     _uiState.update {
                         it.copy(
                             body = current + separator + recognized.trim(),
+                            isPreviewLoading = false,
                             strokes = inkEngine.strokes,
                             canUndo = inkEngine.canUndo,
                             canRedo = inkEngine.canRedo,
@@ -1988,13 +1996,24 @@ class NotesCoordinator(
         _uiState.update { it.copy(statusMessage = null) }
     }
 
+    private fun publishInkChange() {
+        previewVersion.incrementAndGet()
+        _uiState.update {
+            it.copy(
+                strokes = inkEngine.strokes,
+                canUndo = inkEngine.canUndo,
+                canRedo = inkEngine.canRedo,
+                liveHandwritingPreview = "",
+                mathSolutionPreview = "",
+                detectedTable = null,
+                isPreviewLoading = false
+            )
+        }
+    }
+
     private suspend fun syncInkStateAndPersist() {
         val targetNoteId = _uiState.value.activeNoteId
-        _uiState.value = _uiState.value.copy(
-            strokes = inkEngine.strokes,
-            canUndo = inkEngine.canUndo,
-            canRedo = inkEngine.canRedo
-        )
+        publishInkChange()
         persistActiveNote(expectedNoteId = targetNoteId)
     }
 
