@@ -11,6 +11,8 @@ jobs:
   verify:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    outputs:
+      unsigned_sha256: ${{ steps.digest.outputs.sha256 }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -46,15 +48,21 @@ jobs:
       - name: Inspect unsigned build metadata
         run: |
           "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging app/build/outputs/apk/release/app-release-unsigned.apk > "$RUNNER_TEMP/badging"
-          grep -E '^(package:|sdkVersion:|targetSdkVersion:)' "$RUNNER_TEMP/badging"
-          grep -q "^package: name='com.ideanotes.pro' versionCode='56' versionName='3.2.3' " "$RUNNER_TEMP/badging"
-          grep -qx "sdkVersion:'29'" "$RUNNER_TEMP/badging"
-          grep -qx "targetSdkVersion:'35'" "$RUNNER_TEMP/badging"
+          grep -E '^(package:|sdkVersion:|minSdkVersion:|targetSdkVersion:)' "$RUNNER_TEMP/badging"
+          grep -Eq "^package: name='com[.]ideanotes[.]pro' versionCode='56' versionName='3[.]2[.]3'( |$)" "$RUNNER_TEMP/badging"
+          grep -Eq "^package: .* compileSdkVersion='35'( |$)" "$RUNNER_TEMP/badging"
+          min_sdk=$("$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest min-sdk app/build/outputs/apk/release/app-release-unsigned.apk)
+          echo "Manifest minSdkVersion: $min_sdk"
+          [[ "$min_sdk" == "29" ]]
+          grep -Fxq "targetSdkVersion:'35'" "$RUNNER_TEMP/badging"
 
-      - name: Record digest for offline signing
+      - name: Record unsigned APK digest
+        id: digest
         working-directory: app/build/outputs/apk/release
-        run: sha256sum app-release-unsigned.apk | tee SHA256SUMS
-      - name: Retain verification build for offline signing
+        run: |
+          sha256sum app-release-unsigned.apk | tee SHA256SUMS
+          echo "sha256=$(cut -d ' ' -f1 SHA256SUMS)" >> "$GITHUB_OUTPUT"
+      - name: Transfer unsigned build to the signing job
         uses: actions/upload-artifact@v4
         with:
           name: unsigned-apk-${{ github.sha }}
@@ -64,3 +72,94 @@ jobs:
           path: |
             app/build/outputs/apk/release/app-release-unsigned.apk
             app/build/outputs/apk/release/SHA256SUMS
+      - name: Stage tracked source from this commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/source"
+          git archive --format=tar HEAD | tar -xf - -C "$RUNNER_TEMP/source"
+          if find "$RUNNER_TEMP/source" \( -iname '*.keystore' -o -iname '*.jks' -o -iname '*.p12' \
+            -o -iname '*.pfx' -o -iname '*.pem' -o -iname '*.key' -o -iname '.env*' \
+            -o -iname 'local.properties' -o -iname 'signing.properties' -o -iname 'keystore.properties' \
+            -o -iname '*.apk' -o -iname '*.zip' -o -type l \) -print -quit | grep -q .; then
+            echo "::error::Source export contains a restricted file."
+            exit 1
+          fi
+      - name: Package source
+        uses: actions/upload-artifact@v4
+        with:
+          name: IdeaNotesPro-v3.2.3-Source
+          path: ${{ runner.temp }}/source/
+          include-hidden-files: true
+          if-no-files-found: error
+
+  sign:
+    needs: verify
+    if: github.ref == 'refs/heads/fix/save-01'
+    runs-on: ubuntu-24.04
+    environment: android-signing
+    timeout-minutes: 10
+    permissions: {}
+    env:
+      APK: IdeaNotesPro-v3.2.3.apk
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned-apk-${{ github.sha }}
+          path: unsigned
+      - name: Check build identity and align APK
+        shell: bash
+        env:
+          EXPECTED_DIGEST: ${{ needs.verify.outputs.unsigned_sha256 }}
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          [[ "$EXPECTED_DIGEST" =~ ^[0-9a-f]{64}$ ]]
+          printf '%s  unsigned/app-release-unsigned.apk\n' "$EXPECTED_DIGEST" | sha256sum --check --strict
+          "$tools/zipalign" -P 16 4 unsigned/app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
+          mkdir signed
+      - name: Sign with the original IdeaNotes key
+        shell: bash
+        env:
+          STORE_B64: ${{ secrets.IDEANOTES_KEYSTORE_B64 }}
+          STORE_PASSWORD: ${{ secrets.IDEANOTES_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          : "${STORE_B64:?Missing IDEANOTES_KEYSTORE_B64}" "${STORE_PASSWORD:?Missing IDEANOTES_KEYSTORE_PASSWORD}"
+          store=$(mktemp "$RUNNER_TEMP/signing.XXXXXXXX")
+          trap 'rm -f -- "$store"' EXIT
+          printf '%s' "$STORE_B64" | base64 --decode > "$store"
+          unset STORE_B64
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign \
+            --ks "$store" --ks-type PKCS12 --ks-key-alias androiddebugkey \
+            --ks-pass env:STORE_PASSWORD --key-pass env:STORE_PASSWORD \
+            --out "signed/$APK" "$RUNNER_TEMP/aligned.apk"
+      - name: Verify signer, alignment and signed package metadata
+        shell: bash
+        working-directory: signed
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/zipalign" -c -P 16 4 "$APK"
+          "$tools/apksigner" verify --verbose --print-certs "$APK" | tee "$RUNNER_TEMP/signature"
+          grep -Fxq 'Number of signers: 1' "$RUNNER_TEMP/signature"
+          grep -Fixq 'Signer #1 certificate SHA-256 digest: cfc6282d5801e9356a2911cf14413efa95af4f0a1431e1f86eb2467d4c1323ce' "$RUNNER_TEMP/signature"
+          "$tools/aapt2" dump badging "$APK" > "$RUNNER_TEMP/badging"
+          grep -E '^(package:|sdkVersion:|minSdkVersion:|targetSdkVersion:)' "$RUNNER_TEMP/badging"
+          grep -Eq "^package: name='com[.]ideanotes[.]pro' versionCode='56' versionName='3[.]2[.]3'( |$)" "$RUNNER_TEMP/badging"
+          grep -Eq "^package: .* compileSdkVersion='35'( |$)" "$RUNNER_TEMP/badging"
+          min_sdk=$("$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest min-sdk "$APK")
+          echo "Manifest minSdkVersion: $min_sdk"
+          [[ "$min_sdk" == "29" ]]
+          grep -Fxq "targetSdkVersion:'35'" "$RUNNER_TEMP/badging"
+          sha256sum "$APK" | tee SHA256SUMS
+      - name: Package verified APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: IdeaNotesPro-v3.2.3-APK
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            signed/IdeaNotesPro-v3.2.3.apk
+            signed/SHA256SUMS
