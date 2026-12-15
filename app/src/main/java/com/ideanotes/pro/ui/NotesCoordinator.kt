@@ -211,6 +211,11 @@ class NotesCoordinator(
         )
     }
 
+    suspend fun createNoteFromAiReply(reply: String) {
+        createNewNote(initialBody = reply)
+        showStatus("Created new note with AI reply.")
+    }
+
     suspend fun createNewNote(
         initialTitle: String = "",
         initialBody: String = "",
