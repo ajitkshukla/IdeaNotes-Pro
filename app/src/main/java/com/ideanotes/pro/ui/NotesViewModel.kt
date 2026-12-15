@@ -1163,7 +1163,7 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
                 } catch (ce: CancellationException) {
                     throw ce
                 } catch (err: Exception) {
-                    coordinator.showStatus("Could not read notes for backup: ${err.message}")
+                    coordinator.showStatus("Could not read notes for backup. Please retry.")
                     return@launch
                 }
                 driveBackup.exportBackupToUri(uri, allNotes, allAttachments)
