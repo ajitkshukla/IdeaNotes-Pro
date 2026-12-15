@@ -4,10 +4,10 @@ import android.content.Context
 import android.net.Uri
 import com.ideanotes.pro.data.AttachmentEntity
 import com.ideanotes.pro.data.NoteEntity
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.OutputStream
-import java.nio.charset.StandardCharsets
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -38,24 +38,19 @@ class DriveBackupManager(
         notes: List<NoteEntity>,
         attachments: List<AttachmentEntity>
     ): Result<BackupSummary> = withContext(Dispatchers.IO) {
-        runCatching {
+        backupTransfer("Could not write the backup. Check the destination and retry.") {
             val exportedAt = System.currentTimeMillis()
             val jsonPayload = BackupCodec.encode(
                 notes = notes,
                 attachments = attachments,
                 exportedAt = exportedAt
             )
-            val bytes = jsonPayload.toByteArray(StandardCharsets.UTF_8)
-
-            openWritableStream(uri).use { output ->
-                output.write(bytes)
-                output.flush()
-            }
+            val bytesWritten = writeBackupText(jsonPayload) { openWritableStream(uri) }
 
             BackupSummary(
                 noteCount = notes.size,
                 attachmentCount = attachments.size,
-                bytesWritten = bytes.size,
+                bytesWritten = bytesWritten,
                 exportedAt = exportedAt,
                 message = "Saved backup (${notes.size} notes, ${attachments.size} attachments) to Google Drive / storage."
             )
@@ -63,20 +58,27 @@ class DriveBackupManager(
     }
 
     suspend fun importBackupFromUri(uri: Uri): Result<BackupPayload> = withContext(Dispatchers.IO) {
-        runCatching {
-            val rawJson = context.contentResolver.openInputStream(uri)?.use { input ->
-                input.bufferedReader(StandardCharsets.UTF_8).readText()
-            } ?: error("Could not open selected backup file for reading.")
-
+        backupTransfer("Could not read or verify this backup. Check the file and retry.") {
+            val rawJson = readBackupText {
+                context.contentResolver.openInputStream(uri)
+                    ?: error("Could not open selected backup file for reading.")
+            }
             BackupCodec.decode(rawJson)
         }
     }
 
     private fun openWritableStream(uri: Uri): OutputStream {
         val resolver = context.contentResolver
-        return runCatching { resolver.openOutputStream(uri, "wt") }.getOrNull()
-            ?: runCatching { resolver.openOutputStream(uri, "w") }.getOrNull()
-            ?: resolver.openOutputStream(uri)
+        for (mode in listOf("wt", "w")) {
+            try {
+                resolver.openOutputStream(uri, mode)?.let { return it }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Some providers only support the default mode.
+            }
+        }
+        return resolver.openOutputStream(uri)
             ?: error("Could not open selected backup destination for writing.")
     }
 }
