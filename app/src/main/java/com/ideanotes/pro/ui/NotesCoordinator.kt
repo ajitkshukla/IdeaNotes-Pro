@@ -90,7 +90,11 @@ class NotesCoordinator(
     private val persistenceMutex = Mutex()
     private val dictationMutex = Mutex()
     // Identity distinguishes a new session even after returning to the same note.
-    class DictationSession internal constructor(val noteId: Long)
+    class DictationSession internal constructor(
+        val noteId: Long,
+        internal val cursor: Int?,
+        internal val originalBody: String
+    )
     private var liveSession: DictationSession? = null
 
     internal fun ownsEditor(session: DictationSession?): Boolean =
@@ -354,7 +358,8 @@ class NotesCoordinator(
     }
 
     fun beginDictationAt(cursorOffset: Int?): DictationSession? {
-        liveSession = _uiState.value.activeNoteId?.let { DictationSession(it) }
+        val state = _uiState.value
+        liveSession = state.activeNoteId?.let { DictationSession(it, cursorOffset, state.body) }
         val len = _uiState.value.body.length
         dictationAnchorOffset = (cursorOffset ?: len).coerceIn(0, len)
         dictationLiveSpanLength = 0
@@ -397,7 +402,14 @@ class NotesCoordinator(
     internal suspend fun commitFallbackDictation(segment: String, session: DictationSession): Boolean =
         dictationMutex.withLock {
             if (!ownsEditor(session)) return@withLock false
-            insertFallback(segment, null)
+            // stop() clears the live anchor before automatic fallback. Only reuse
+            // its original offset if the editor still contains the original text.
+            val cursor = session.cursor.takeIf { _uiState.value.body == session.originalBody }
+            if (_uiState.value.body != session.originalBody) {
+                dictationAnchorOffset = null
+                dictationLiveSpanLength = 0
+            }
+            insertFallback(segment, cursor)
             true
         }
 

@@ -206,4 +206,19 @@ class LiveDictationSessionTest {
         assertEquals(true, editor.commitFallbackDictation("only", fresh))
         assertEquals("Keep only this", repository.getNoteById(b.id)!!.body)
     }
+
+    @Test
+    fun fallbackAfterManualEditAppendsInsteadOfReusingTheOldCursor() = runTest {
+        val repository = InMemoryNoteRepository()
+        val editor = createCoordinator(repository)
+        val note = editor.createNewNote(initialTitle = "A", initialBody = "Keep this")
+        val request = DictationRequest(editor)
+        request.begin(4)
+        editor.endDictationSession(request.live)
+        request.stopLive()
+        val session = requireNotNull(request.takeFallback())
+        editor.updateBodyInMemory("Changed text")
+        assertEquals(true, editor.commitFallbackDictation("only", session))
+        assertEquals("Changed text only", repository.getNoteById(note.id)!!.body)
+    }
 }
