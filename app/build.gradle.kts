@@ -20,8 +20,8 @@ android {
         applicationId = "com.ideanotes.pro"
         minSdk = 29
         targetSdk = 35
-        versionCode = 55
-        versionName = "3.2.2"
+        versionCode = 56
+        versionName = "3.2.3"
 
         val geminiKey = localProps.getProperty("GEMINI_API_KEY", "")
         buildConfigField("String", "GEMINI_API_KEY", "\"$geminiKey\"")
