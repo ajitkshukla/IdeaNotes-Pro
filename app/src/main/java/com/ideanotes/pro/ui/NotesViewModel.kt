@@ -313,7 +313,7 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
         cancelNoteScopedJobs()
         stopActiveRecordingIfNeeded()
         viewModelScope.launch {
-            flushAutosaveInternal()
+            if (!flushAutosaveInternal()) return@launch
             if (coordinator.selectNoteByIdAsync(noteId) != null) {
                 scheduleLivePreview(immediate = true)
             }
@@ -357,7 +357,7 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
         cancelNoteScopedJobs()
         stopActiveRecordingIfNeeded()
         viewModelScope.launch {
-            flushAutosaveInternal()
+            if (!flushAutosaveInternal()) return@launch
             coordinator.createNewNote()
         }
     }
@@ -379,7 +379,7 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
                     coordinator.setPlayingAudioUri(null)
                 }
             }
-            flushAutosaveInternal()
+            if (!flushAutosaveInternal()) return@launch
             coordinator.deleteNote(note)
         }
     }
@@ -491,7 +491,7 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
         autosaveJob?.cancel()
         autosaveJob = viewModelScope.launch {
             delay(AUTOSAVE_DEBOUNCE_MS)
-            coordinator.flushPendingAutosave()
+            coordinator.tryFlushAutosave()
         }
     }
 
@@ -501,15 +501,15 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
         if (!coordinator.hasPendingAutosave) return
         viewModelScope.launch(Dispatchers.IO) {
             withContext(NonCancellable) {
-                coordinator.flushPendingAutosave()
+                coordinator.tryFlushAutosave()
             }
         }
     }
 
-    private suspend fun flushAutosaveInternal() {
+    private suspend fun flushAutosaveInternal(): Boolean {
         autosaveJob?.cancel()
         autosaveJob = null
-        coordinator.flushPendingAutosave()
+        return coordinator.tryFlushAutosave()
     }
 
     fun appendToBody(text: String) { viewModelScope.launch { coordinator.appendToBody(text) } }
@@ -532,7 +532,7 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
         cancelNoteScopedJobs()
         stopActiveRecordingIfNeeded()
         viewModelScope.launch {
-            flushAutosaveInternal()
+            if (!flushAutosaveInternal()) return@launch
             coordinator.swapSplitPanes()
             scheduleLivePreview(immediate = true)
         }
@@ -689,7 +689,7 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
         cancelNoteScopedJobs()
         stopActiveRecordingIfNeeded()
         viewModelScope.launch {
-            flushAutosaveInternal()
+            if (!flushAutosaveInternal()) return@launch
             coordinator.openOrCreateDailyNote()
             scheduleLivePreview(immediate = true)
         }
@@ -705,7 +705,7 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
         cancelNoteScopedJobs()
         stopActiveRecordingIfNeeded()
         viewModelScope.launch {
-            flushAutosaveInternal()
+            if (!flushAutosaveInternal()) return@launch
             coordinator.openOrCreateWikiLink(title)
             scheduleLivePreview(immediate = true)
         }
@@ -1144,7 +1144,7 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
 
     fun exportBackupToUri(uri: Uri) {
         viewModelScope.launch {
-            flushAutosaveInternal()
+            if (!flushAutosaveInternal()) return@launch
             coordinator.setSyncingDrive(true)
             coordinator.showStatus("Saving backup to Google Drive / storage...")
             try {
@@ -1168,14 +1168,15 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
         cancelNoteScopedJobs()
         stopActiveRecordingIfNeeded()
         viewModelScope.launch {
-            flushAutosaveInternal()
+            if (!flushAutosaveInternal()) return@launch
             coordinator.setSyncingDrive(true)
             coordinator.showStatus("Restoring backup...")
             try {
+                val revision = coordinator.autosaveRevision
                 driveBackup.importBackupFromUri(uri)
                     .onSuccess { payload ->
                         try {
-                            coordinator.restoreBackupPayload(payload.notes, payload.attachments)
+                            coordinator.restoreBackupPayload(payload.notes, payload.attachments, revision)
                             scheduleLivePreview(immediate = true)
                         } catch (ce: CancellationException) {
                             throw ce
@@ -1201,7 +1202,7 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
         autosaveJob = null
         if (coordinator.hasPendingAutosave) {
             CoroutineScope(Dispatchers.IO).launch {
-                coordinator.flushPendingAutosave()
+                coordinator.tryFlushAutosave()
             }
         }
         activeAiJob?.cancel()
