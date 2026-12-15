@@ -178,6 +178,30 @@ class SaveCancellationRegressionTest {
     }
 
     @Test
+    fun failedLateWrite_keepsEditorDuringSelectionAndCreation() = runTest {
+        for (create in listOf(false, true)) {
+            val editor = editor()
+            val read = Gate()
+            repository.nextRead = read
+            val transition = async {
+                editor.tryEditorOperation {
+                    if (create) editor.createNewNote() else editor.selectNoteByIdAsync(b.id)
+                }
+            }
+            read.entered.await()
+            editor.updateBodyInMemory("late edit $create")
+            repository.failNextWrite = true
+            read.release.complete(Unit)
+            assertFalse(transition.await())
+            assertEquals(a.id, editor.uiState.value.activeNoteId)
+            assertTrue(editor.hasPendingAutosave)
+            assertTrue(editor.tryFlushAutosave())
+            assertEquals("late edit $create", stored.getNoteById(a.id)?.body)
+            assertEquals(b, stored.getNoteById(b.id))
+        }
+    }
+
+    @Test
     fun olderWriteCompletion_cannotAcknowledgeANewerEdit() = runTest {
         val editor = editor()
         editor.updateBodyInMemory("first")
