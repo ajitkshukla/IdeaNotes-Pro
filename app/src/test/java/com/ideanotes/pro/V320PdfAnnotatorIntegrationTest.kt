@@ -180,6 +180,50 @@ class V320PdfAnnotatorIntegrationTest {
     }
 
     @Test
+    fun editableLoadRejectsDamagedSidecarsWithoutChangingBytes() {
+        val pdf = tempFolder.newFile("damaged.pdf")
+        val sidecar = PdfAnnotationStore.sidecarFileForPdf(pdf)
+        val valid = PdfAnnotationStore.encodeJson(sampleMultiPageAnnotations())
+        for (raw in listOf("", "{", "{}", valid + "junk", valid.replace("pen-0", ""))) {
+            sidecar.writeText(raw)
+            assertTrue(runCatching { PdfAnnotationStore.load(pdf) }.isFailure)
+            assertEquals(raw, sidecar.readText())
+        }
+    }
+
+    @Test
+    fun queuedReopenWaitsForDelayedWriteAndFinalSnapshot() = kotlinx.coroutines.runBlocking {
+        val pdf = tempFolder.newFile("delayed.pdf")
+        val old = sampleMultiPageAnnotations()
+        val latest = old.copy(lastOpenedPage = 77)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val delayed = PdfAnnotationStore.enqueue {
+            check(release.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            PdfAnnotationStore.saveAtomic(pdf, old)
+        }
+        val close = PdfAnnotationStore.enqueue { PdfAnnotationStore.saveAtomic(pdf, latest) }
+        val reopen = PdfAnnotationStore.enqueue { PdfAnnotationStore.load(pdf) }
+        release.countDown()
+        delayed.await()
+        close.await()
+        assertEquals(latest, reopen.await())
+        assertEquals(latest, PdfAnnotationStore.load(pdf))
+    }
+
+    @Test
+    fun failedEncodingKeepsLastGoodSnapshotAndCleansTemporaryFile() {
+        val pdf = tempFolder.newFile("failed.pdf")
+        val old = sampleMultiPageAnnotations()
+        PdfAnnotationStore.saveAtomic(pdf, old)
+        val bad = old.copy(strokesByPage = mapOf(
+            0 to listOf(old.strokesByPage.getValue(0).first().copy(widthNorm = Float.NaN))
+        ))
+        assertTrue(runCatching { PdfAnnotationStore.saveAtomic(pdf, bad) }.isFailure)
+        assertEquals(old, PdfAnnotationStore.load(pdf))
+        assertTrue(tempFolder.root.listFiles()!!.none { it.extension == "tmp" })
+    }
+
+    @Test
     fun pdfAnnotationStore_saveAtomicAndLoad_persistsWithoutLeavingTmpArtifact() {
         val dir = tempFolder.newFolder("pdf_store_test")
         val pdfFile = File(dir, "textbook_520p.pdf").apply { writeText("%PDF-1.4") }
