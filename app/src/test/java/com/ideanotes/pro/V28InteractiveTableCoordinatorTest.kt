@@ -76,6 +76,42 @@ class V28InteractiveTableCoordinatorTest {
     }
 
     @Test
+    fun initialTableConversionsRetainOutsideAndFailedCellInkAfterReopen() = runTest {
+        for (format in listOf("canvas", "markdown", "polish")) {
+            val repo = InMemoryNoteRepository()
+            val recognizer = StubRecognizer(cellResults = mapOf((0 to 0) to "OK", (0 to 1) to "  "))
+            val editor = NotesCoordinator(repo, recognizer, FakeAiService())
+            val note = editor.createNewNote(initialTitle = format)
+            val outside = wordStroke(50f, 145f)
+            val blank = wordStroke(280f, 140f)
+            val failed = wordStroke(400f, 140f)
+            editor.addStroke(outside)
+            editor.addStroke(rectStroke(100f, 100f, 460f, 260f))
+            editor.addStroke(lineStroke(100f, 180f, 460f, 180f))
+            editor.addStroke(lineStroke(220f, 100f, 220f, 260f))
+            editor.addStroke(lineStroke(340f, 100f, 340f, 260f))
+            editor.addStroke(wordStroke(160f, 140f))
+            editor.addStroke(blank)
+            editor.addStroke(failed)
+            when (format) {
+                "canvas" -> {
+                    editor.convertDetectedTableToCanvasTable().getOrThrow()
+                    val table = CanvasTableData.decode(repo.getAllAttachmentsSnapshot().single().uriOrUrl)
+                    assertEquals("OK", table.cells[0][0])
+                }
+                "markdown" -> editor.insertDetectedTableAsMarkdown()
+                "polish" -> editor.polishAndInsertHandwriting().getOrThrow()
+            }
+            val expected = listOf(outside, blank, failed)
+            assertEquals(format, expected, editor.uiState.value.strokes)
+            val reopened = NotesCoordinator(repo, recognizer, FakeAiService())
+            reopened.selectNoteByIdAsync(note.id)
+            assertEquals(format, expected.map { it.points }, reopened.uiState.value.strokes.map { it.points })
+            if (format != "canvas") assertTrue(format, reopened.uiState.value.body.contains("OK"))
+        }
+    }
+
+    @Test
     fun editDuringOcrPreservesNewerTableAndInkAfterReopen() = runTest {
         val repo = InMemoryNoteRepository()
         val started = CompletableDeferred<Unit>()
