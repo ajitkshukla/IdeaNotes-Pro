@@ -1200,6 +1200,25 @@ class NotesCoordinator(
         inkEngine.deleteStrokeReferences(consumed.mapNotNull { submitted.getOrNull(it) })
     }
 
+    // Only accept formatting changes. A valid-looking table can still drop,
+    // replace or reorder OCR results. Ambiguous escaped pipes use the raw table.
+    private fun preservesTableCells(raw: String, polished: String, columns: Int): Boolean {
+        val expected = raw.lines()
+        val actual = polished.lines()
+        if (actual.size != expected.size) return false
+        val separator = Regex(":?-{3,}:?")
+        return actual.indices.all { i ->
+            val line = actual[i].trim()
+            if (!line.startsWith('|') || !line.endsWith('|') || line.length < 2) return@all false
+            val cells = line.drop(1).dropLast(1).split('|').map { it.trim() }
+            cells.size == columns && if (i == 1) {
+                cells.all { separator.matches(it) }
+            } else {
+                cells == expected[i].drop(1).dropLast(1).split('|').map { it.trim() }
+            }
+        }
+    }
+
     private fun computeStrokesCenter(strokes: List<InkStroke>): Pair<Float, Float>? {
         var minX = Float.POSITIVE_INFINITY
         var minY = Float.POSITIVE_INFINITY
@@ -1465,7 +1484,7 @@ class NotesCoordinator(
                     ?.trim()
                     .orEmpty()
                 if (_uiState.value.activeNoteId != originNoteId) return Result.success("")
-                val usedAi = polished.isNotBlank() && polished.contains('|')
+                val usedAi = preservesTableCells(rawMarkdown, polished, table.cols)
                 val finalMarkdown = if (usedAi) polished else rawMarkdown
                 appendToBody(finalMarkdown)
                 if (_uiState.value.activeNoteId != originNoteId) return Result.success("")

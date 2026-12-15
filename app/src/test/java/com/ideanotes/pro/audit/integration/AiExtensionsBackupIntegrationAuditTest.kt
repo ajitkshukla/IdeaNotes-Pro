@@ -636,7 +636,7 @@ class AiExtensionsBackupIntegrationAuditTest {
         val aiService = ConfigurableAiService(
             polishHandler = { _, isMarkdownTable ->
                 assertTrue(isMarkdownTable)
-                Result.success("| Col A | Col B |\n| --- | --- |\n| Val 1 | Val 2 |")
+                Result.success("| CelVal |  |\n| :--- | ---: |\n|  |  |")
             }
         )
         val coordinator = NotesCoordinator(repo, recognizer, aiService)
@@ -659,7 +659,7 @@ class AiExtensionsBackupIntegrationAuditTest {
         assertNotNull(HandDrawnTableDetector.detectTable(coordinator.uiState.value.strokes))
         val successRes = coordinator.polishAndInsertHandwriting(isLocalAiActive = true)
         assertTrue(successRes.isSuccess)
-        assertTrue(coordinator.uiState.value.body.contains("| Col A | Col B |"))
+        assertTrue(coordinator.uiState.value.body.contains("| CelVal |  |\n| :--- | ---: |"))
         assertEquals("Polished with Local AI", coordinator.uiState.value.statusMessage)
         assertTrue(coordinator.uiState.value.strokes.isEmpty())
 

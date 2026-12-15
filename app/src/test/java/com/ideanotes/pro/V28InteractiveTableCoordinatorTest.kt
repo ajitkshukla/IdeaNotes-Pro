@@ -76,6 +76,37 @@ class V28InteractiveTableCoordinatorTest {
     }
 
     @Test
+    fun polishRejectsMissingRowOrReplacedCellAndPersistsCompleteRawTable() = runTest {
+        for (response in listOf(
+            "| Task |  |\n| --- | --- |",
+            "| Task |  |\n| --- | --- |\n|  | replacement |"
+        )) {
+            val repo = InMemoryNoteRepository()
+            val recognizer = StubRecognizer(cellResults = mapOf((0 to 0) to "Task", (1 to 1) to "Important"))
+            val ai = object : AiAssistantService by FakeAiService() {
+                override suspend fun polishHandwriting(rawOcrText: String, isMarkdownTable: Boolean): Result<String> {
+                    assertTrue(isMarkdownTable)
+                    return Result.success(response)
+                }
+            }
+            val editor = NotesCoordinator(repo, recognizer, ai)
+            val note = editor.createNewNote(initialTitle = "Preserve rows")
+            editor.addStroke(rectStroke(100f, 100f, 460f, 260f))
+            editor.addStroke(lineStroke(100f, 180f, 460f, 180f))
+            editor.addStroke(lineStroke(280f, 100f, 280f, 260f))
+            editor.addStroke(wordStroke(160f, 140f))
+            editor.addStroke(wordStroke(400f, 220f))
+            val expected = "| Task |  |\n| --- | --- |\n|  | Important |"
+            assertEquals(expected, editor.polishAndInsertHandwriting().getOrThrow())
+            assertEquals("Inserted 2×2 Markdown table", editor.uiState.value.statusMessage)
+            val reopened = NotesCoordinator(repo, recognizer, ai)
+            reopened.selectNoteByIdAsync(note.id)
+            assertEquals(expected, reopened.uiState.value.body)
+            assertTrue(reopened.uiState.value.strokes.isEmpty())
+        }
+    }
+
+    @Test
     fun initialTableConversionsRetainOutsideAndFailedCellInkAfterReopen() = runTest {
         for (format in listOf("canvas", "markdown", "polish")) {
             val repo = InMemoryNoteRepository()
