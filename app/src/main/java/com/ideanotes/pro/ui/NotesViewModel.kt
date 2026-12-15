@@ -314,8 +314,10 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
         stopActiveRecordingIfNeeded()
         viewModelScope.launch {
             if (!flushAutosaveInternal()) return@launch
-            if (coordinator.selectNoteByIdAsync(noteId) != null) {
-                scheduleLivePreview(immediate = true)
+            coordinator.tryEditorOperation {
+                if (coordinator.selectNoteByIdAsync(noteId) != null) {
+                    scheduleLivePreview(immediate = true)
+                }
             }
         }
     }
@@ -358,7 +360,9 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
         stopActiveRecordingIfNeeded()
         viewModelScope.launch {
             if (!flushAutosaveInternal()) return@launch
-            coordinator.createNewNote()
+            coordinator.tryEditorOperation {
+                coordinator.createNewNote()
+            }
         }
     }
 
@@ -533,8 +537,10 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
         stopActiveRecordingIfNeeded()
         viewModelScope.launch {
             if (!flushAutosaveInternal()) return@launch
-            coordinator.swapSplitPanes()
-            scheduleLivePreview(immediate = true)
+            coordinator.tryEditorOperation {
+                coordinator.swapSplitPanes()
+                scheduleLivePreview(immediate = true)
+            }
         }
     }
     fun togglePinActiveNote() { viewModelScope.launch { coordinator.togglePinActiveNote() } }
@@ -690,8 +696,10 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
         stopActiveRecordingIfNeeded()
         viewModelScope.launch {
             if (!flushAutosaveInternal()) return@launch
-            coordinator.openOrCreateDailyNote()
-            scheduleLivePreview(immediate = true)
+            coordinator.tryEditorOperation {
+                coordinator.openOrCreateDailyNote()
+                scheduleLivePreview(immediate = true)
+            }
         }
     }
 
@@ -706,8 +714,10 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
         stopActiveRecordingIfNeeded()
         viewModelScope.launch {
             if (!flushAutosaveInternal()) return@launch
-            coordinator.openOrCreateWikiLink(title)
-            scheduleLivePreview(immediate = true)
+            coordinator.tryEditorOperation {
+                coordinator.openOrCreateWikiLink(title)
+                scheduleLivePreview(immediate = true)
+            }
         }
     }
 

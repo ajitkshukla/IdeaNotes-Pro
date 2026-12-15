@@ -305,13 +305,21 @@ class NotesCoordinator(
         pendingEdit.set(Any())
     }
 
-    internal suspend fun tryFlushAutosave(): Boolean = try {
-        flushPendingAutosave()
+    internal suspend fun tryFlushAutosave(): Boolean =
+        tryEditorOperation("Save failed. Keep this note open and retry.") { flushPendingAutosave() }
+
+    // A second write can become necessary after the initial flush while a
+    // destination loads. Guard the whole operation, including that final drain.
+    internal suspend fun tryEditorOperation(
+        errorMessage: String = "Could not finish changing notes. Check your notes before retrying.",
+        operation: suspend () -> Unit
+    ): Boolean = try {
+        operation()
         true
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: Exception) {
-        showStatus("Save failed. Keep this note open and retry.")
+        showStatus(errorMessage)
         false
     }
 
