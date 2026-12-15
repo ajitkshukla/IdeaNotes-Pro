@@ -145,9 +145,8 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
-import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -299,10 +298,35 @@ fun PdfDocumentAnnotatorPane(
     var isScrubbing by remember(fileKey) { mutableStateOf(false) }
     var scrubPageFloat by remember(fileKey) { mutableFloatStateOf(0f) }
 
+    var loadFailed by remember(fileKey) { mutableStateOf(false) }
+    DisposableEffect(fileKey) {
+        onDispose {
+            if (annotationsLoaded) {
+                annotationEngine.lastOpenedPage = currentPage
+                val finalSnapshot = annotationEngine.snapshot()
+                PdfAnnotationStore.enqueue {
+                    PdfAnnotationStore.saveAtomic(pdfFile, finalSnapshot)
+                }.invokeOnCompletion { failure ->
+                    if (failure != null) {
+                        android.os.Handler(context.mainLooper).post {
+                            onShowStatus("Could not save PDF annotations for $displayName")
+                        }
+                    }
+                }
+            }
+            engine.close()
+        }
+    }
+
     // Load sidecar annotations on IO and jump to lastOpenedPage
     LaunchedEffect(fileKey) {
-        val loaded = withContext(Dispatchers.IO) {
-            PdfAnnotationStore.load(pdfFile)
+        val loaded = try {
+            PdfAnnotationStore.enqueue { PdfAnnotationStore.load(pdfFile) }.await()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            loadFailed = true
+            return@LaunchedEffect
         }
         val restoredEngine = PdfPageAnnotationEngine(loaded)
         val startPage = PdfViewportCachePolicy.clampPageIndex(loaded.lastOpenedPage, pageCount)
@@ -315,6 +339,18 @@ fun PdfDocumentAnnotatorPane(
         if (startPage > 0) {
             listState.scrollToItem(startPage)
         }
+    }
+
+    if (!annotationsLoaded) {
+        Column(modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (loadFailed) {
+                Text("Could not read PDF annotations. The original file is unchanged.")
+            } else {
+                CircularProgressIndicator()
+            }
+            Button(onClick = onClose) { Text("Back to Notes") }
+        }
+        return
     }
 
     // Track current visible page from LazyColumn
@@ -342,30 +378,16 @@ fun PdfDocumentAnnotatorPane(
     }
 
     // Persist annotations asynchronously when modified or when page changes
-    LaunchedEffect(annotationRevision, currentPage, annotationsLoaded) {
-        if (!annotationsLoaded) return@LaunchedEffect
+    LaunchedEffect(fileKey, annotationRevision, currentPage) {
         annotationEngine.lastOpenedPage = currentPage
         delay(250L)
         val snap = annotationEngine.snapshot()
-        withContext(Dispatchers.IO) {
-            runCatching { PdfAnnotationStore.saveAtomic(pdfFile, snap) }
-        }
-    }
-
-    // Flush final snapshot and close PdfPageRendererEngine cleanly on dispose
-    val latestEngine by rememberUpdatedState(annotationEngine)
-    val latestLoaded by rememberUpdatedState(annotationsLoaded)
-    val latestCurrentPage by rememberUpdatedState(currentPage)
-    DisposableEffect(fileKey) {
-        onDispose {
-            if (latestLoaded) {
-                latestEngine.lastOpenedPage = latestCurrentPage
-                val finalSnapshot = latestEngine.snapshot()
-                CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-                    runCatching { PdfAnnotationStore.saveAtomic(pdfFile, finalSnapshot) }
-                }
-            }
-            engine.close()
+        try {
+            PdfAnnotationStore.enqueue { PdfAnnotationStore.saveAtomic(pdfFile, snap) }.await()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            onShowStatus("Could not save PDF annotations for $displayName")
         }
     }
 
