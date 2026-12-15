@@ -12,7 +12,15 @@ internal fun requireSameOwner(existingOwner: Long?, incoming: AttachmentEntity) 
     }
 }
 
+data class BackupSnapshot(
+    val notes: List<NoteEntity>,
+    val attachments: List<AttachmentEntity>
+)
+
 interface NoteRepository {
+    /** Both collections must reflect the same committed state. */
+    suspend fun getBackupSnapshot(): BackupSnapshot
+
     fun observeAllNotes(): Flow<List<NoteEntity>>
     suspend fun getAllNotesSnapshot(): List<NoteEntity>
     fun observeNoteSummaries(): Flow<List<NoteSummary>> =
@@ -94,6 +102,8 @@ class RoomNoteRepository(
     private val dao: NoteDao
 ) : NoteRepository {
 
+    override suspend fun getBackupSnapshot(): BackupSnapshot = dao.getBackupSnapshot()
+
     override fun observeAllNotes(): Flow<List<NoteEntity>> = dao.observeAllNotes()
     override suspend fun getAllNotesSnapshot(): List<NoteEntity> = dao.getAllNotesSnapshot()
     override fun observeNoteSummaries(): Flow<List<NoteSummary>> = dao.observeNoteSummaries()
@@ -169,6 +179,10 @@ class InMemoryNoteRepository(
             seedAttachments[id] = attachment.copy(id = id)
         }
         attachmentsFlow.value = seedAttachments
+    }
+
+    override suspend fun getBackupSnapshot(): BackupSnapshot = mutex.withLock {
+        BackupSnapshot(sortNotes(notesFlow.value.values), sortAttachments(attachmentsFlow.value.values))
     }
 
     override fun observeAllNotes(): Flow<List<NoteEntity>> =

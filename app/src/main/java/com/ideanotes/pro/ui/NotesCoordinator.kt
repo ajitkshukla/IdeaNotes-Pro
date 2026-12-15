@@ -1955,8 +1955,8 @@ class NotesCoordinator(
     }
 
     suspend fun createBackupJson(): String {
-        val notes = repository.getAllNotesSnapshot()
-        val attachments = repository.getAllAttachmentsSnapshot()
+        flushPendingAutosave()
+        val (notes, attachments) = repository.getBackupSnapshot()
         return withContext(computeDispatcher) {
             BackupCodec.encode(notes, attachments)
         }

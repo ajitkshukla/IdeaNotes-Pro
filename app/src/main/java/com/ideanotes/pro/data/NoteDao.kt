@@ -60,6 +60,11 @@ interface NoteDao {
     @Delete
     suspend fun deleteAttachment(attachment: AttachmentEntity)
 
+    // A concurrent cascade delete must not split a note from its attachments during export.
+    @Transaction
+    suspend fun getBackupSnapshot(): BackupSnapshot =
+        BackupSnapshot(getAllNotesSnapshot(), getAllAttachmentsSnapshot())
+
     // REPLACE deletes the existing parent and cascades to its newer attachments.
     @Upsert
     suspend fun mergeRestoredNotes(notes: List<NoteEntity>)

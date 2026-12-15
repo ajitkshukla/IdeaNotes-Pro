@@ -1158,8 +1158,14 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
             coordinator.setSyncingDrive(true)
             coordinator.showStatus("Saving backup to Google Drive / storage...")
             try {
-                val allNotes = repository.getAllNotesSnapshot()
-                val allAttachments = repository.getAllAttachmentsSnapshot()
+                val (allNotes, allAttachments) = try {
+                    repository.getBackupSnapshot()
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (err: Exception) {
+                    coordinator.showStatus("Could not read notes for backup: ${err.message}")
+                    return@launch
+                }
                 driveBackup.exportBackupToUri(uri, allNotes, allAttachments)
                     .onSuccess { summary ->
                         settingsStore.recordBackup(uri.toString(), summary.exportedAt)
