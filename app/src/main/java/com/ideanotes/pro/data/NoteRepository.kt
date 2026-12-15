@@ -6,6 +6,12 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+internal fun requireSameOwner(existingOwner: Long?, incoming: AttachmentEntity) {
+    require(existingOwner == null || existingOwner == incoming.noteId) {
+        "Attachment ${incoming.id} already belongs to another note."
+    }
+}
+
 interface NoteRepository {
     fun observeAllNotes(): Flow<List<NoteEntity>>
     suspend fun getAllNotesSnapshot(): List<NoteEntity>
@@ -305,6 +311,7 @@ class InMemoryNoteRepository(
                 if (attachment.id >= candidateNextAttachmentId) candidateNextAttachmentId = attachment.id + 1
                 attachment.id
             }
+            requireSameOwner(nextAttachments[assignedId]?.noteId, attachment)
             nextAttachments[assignedId] = attachment.copy(id = assignedId)
         }
 

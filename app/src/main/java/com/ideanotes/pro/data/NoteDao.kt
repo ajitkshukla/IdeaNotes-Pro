@@ -7,6 +7,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
+import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -59,15 +60,21 @@ interface NoteDao {
     @Delete
     suspend fun deleteAttachment(attachment: AttachmentEntity)
 
+    // REPLACE deletes the existing parent and cascades to its newer attachments.
+    @Upsert
+    suspend fun mergeRestoredNotes(notes: List<NoteEntity>)
+
+    @Query("SELECT noteId FROM attachments WHERE id = :id")
+    suspend fun attachmentOwner(id: Long): Long?
+
     @Transaction
     suspend fun restoreSnapshotAtomic(
         notes: List<NoteEntity>,
         attachments: List<AttachmentEntity>
     ) {
-        for (note in notes) {
-            insertNote(note)
-        }
+        mergeRestoredNotes(notes)
         for (attachment in attachments) {
+            requireSameOwner(attachmentOwner(attachment.id), attachment)
             insertAttachment(attachment)
         }
     }
