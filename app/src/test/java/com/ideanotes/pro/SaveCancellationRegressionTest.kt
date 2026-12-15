@@ -90,12 +90,15 @@ class SaveCancellationRegressionTest {
         }
     }
 
-    private fun TestScope.editor(source: NoteRepository = repository) = NotesCoordinator(
+    private fun TestScope.editor(
+        source: NoteRepository = repository,
+        recognition: suspend (List<InkStroke>) -> Result<String> = { Result.success("") }
+    ) = NotesCoordinator(
         repository = source,
         recognizer = object : HandwritingRecognitionService {
             override val languageTag = "en-US"
             override suspend fun ensureModelDownloaded() = Result.success(Unit)
-            override suspend fun recognize(strokes: List<InkStroke>) = Result.success("")
+            override suspend fun recognize(strokes: List<InkStroke>) = recognition(strokes)
         },
         aiService = object : AiAssistantService {
             override suspend fun askAboutNote(
@@ -272,5 +275,57 @@ class SaveCancellationRegressionTest {
         assertEquals("next edit", stored.getNoteById(activeId)?.body)
         assertFalse(editor.hasPendingAutosave)
         assertNull(stored.getNoteById(a.id))
+    }
+
+    private fun sampleStroke(x: Float, time: Long) = InkStroke(
+        colorArgb = 0xFF112233L,
+        strokeWidth = 4f,
+        points = listOf(InkPoint(x, 2f, time), InkPoint(x + 8f, 7f, time + 10L))
+    )
+
+    @Test
+    fun handwritingRecognition_preservesStrokesDrawnDuringRecognition() = runTest {
+        val gate = Gate()
+        val editor = editor(recognition = {
+            gate.pause()
+            Result.success("recognized")
+        })
+        val original = sampleStroke(1f, 10L)
+        val later = sampleStroke(50f, 30L)
+        editor.addStroke(original)
+        val conversion = async { editor.convertHandwritingToText(clearCanvasAfter = true) }
+        gate.entered.await()
+        editor.addStroke(later)
+        gate.release.complete(Unit)
+        conversion.await().getOrThrow()
+
+        assertEquals("original\nrecognized", editor.uiState.value.body)
+        assertEquals(listOf(later), editor.uiState.value.strokes)
+        val saved = requireNotNull(stored.getNoteById(a.id))
+        assertEquals("original\nrecognized", saved.body)
+        assertEquals(listOf(later), StrokeJsonCodec.decode(saved.inkStrokesJson))
+    }
+
+    @Test
+    fun handwritingRecognition_doesNotModifyAnotherNote() = runTest {
+        val gate = Gate()
+        val editor = editor(recognition = {
+            gate.pause()
+            Result.success("recognized")
+        })
+        editor.addStroke(sampleStroke(1f, 10L))
+        val conversion = async { editor.convertHandwritingToText(clearCanvasAfter = true) }
+        gate.entered.await()
+        editor.selectNoteByIdAsync(b.id)
+        val later = sampleStroke(50f, 30L)
+        editor.addStroke(later)
+        gate.release.complete(Unit)
+        conversion.await().getOrThrow()
+
+        assertEquals(b.body, editor.uiState.value.body)
+        assertEquals(listOf(later), editor.uiState.value.strokes)
+        assertEquals(b.body, stored.getNoteById(b.id)?.body)
+        assertEquals(a.body, stored.getNoteById(a.id)?.body)
+        assertFalse(editor.uiState.value.isConvertingHandwriting)
     }
 }
