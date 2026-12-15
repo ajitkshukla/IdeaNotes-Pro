@@ -190,9 +190,7 @@ class MainActivity : ComponentActivity() {
             },
             onListeningChanged = { active ->
                 isDictating = active
-                if (active) {
-                    viewModel.beginDictationSession()
-                } else {
+                if (!active) {
                     dictationPartialText = ""
                     viewModel.endDictationSession()
                 }
@@ -615,6 +613,9 @@ class MainActivity : ComponentActivity() {
                 IdeaNotesScreen(
                     viewModel = viewModel,
                     onStartDictation = {
+                        if (!isDictating && !pendingDictationStart) {
+                            viewModel.beginDictationSession()
+                        }
                         if (isDictating) {
                             continuousDictation.stop()
                             viewModel.showStatus("Dictation stopped.")
@@ -1285,10 +1286,7 @@ class MainActivity : ComponentActivity() {
             viewModel.toggleAudioPlayback(playingUri)
         }
         val startAction = {
-            continuousDictation.start()
-            if (continuousDictation.isActive) {
-                viewModel.showStatus("Dictating live — tap Done when finished.")
-            }
+            if (viewModel.isDictationRequestCurrent()) startRecognizer()
         }
         if (wasRecording) {
             pendingDictationStart = true
@@ -1300,6 +1298,13 @@ class MainActivity : ComponentActivity() {
             }, 300L)
         } else {
             startAction()
+        }
+    }
+
+    private fun startRecognizer() {
+        continuousDictation.start()
+        if (continuousDictation.isActive) {
+            viewModel.showStatus("Dictating live — tap Done when finished.")
         }
     }
 
@@ -1320,7 +1325,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun launchFallbackDictation() {
-        viewModel.beginFallbackDictation()
+        if (!viewModel.beginFallbackDictation()) return
         runCatching {
             dictationLauncher.launch(VoiceDictationHelper.buildDictationIntent(callingPackage = packageName))
         }.onFailure {

@@ -518,15 +518,15 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
 
     fun appendToBody(text: String) { viewModelScope.launch { coordinator.appendToBody(text) } }
     fun updateCursorOffset(offset: Int) { lastCursorOffset = offset }
-    private var liveDictation: NotesCoordinator.DictationSession? = null
+    private val dictationRequest by lazy { DictationRequest(coordinator) }
     private var fallbackDictation: NotesCoordinator.DictationSession? = null
 
     fun beginDictationSession() {
-        liveDictation = coordinator.beginDictationAt(lastCursorOffset)
+        dictationRequest.begin(lastCursorOffset)
     }
 
     private fun dispatchDictation(action: suspend (NotesCoordinator.DictationSession) -> Unit) {
-        val session = liveDictation ?: return
+        val session = dictationRequest.live ?: return
         viewModelScope.launch { coordinator.tryEditorOperation("Could not save dictation. Retry saving this note.") { action(session) } }
     }
 
@@ -540,11 +540,14 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
 
     fun endDictationSession() {
         dispatchDictation { coordinator.endDictationSession(it) }
-        liveDictation = null
+        dictationRequest.stopLive()
     }
 
-    fun beginFallbackDictation() {
-        fallbackDictation = coordinator.beginDictationAt(lastCursorOffset)
+    fun isDictationRequestCurrent(): Boolean = dictationRequest.isCurrent()
+
+    fun beginFallbackDictation(): Boolean {
+        fallbackDictation = dictationRequest.takeFallback() ?: return false
+        return true
     }
 
     fun commitFallbackDictation(segment: String) {
