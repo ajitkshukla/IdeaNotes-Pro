@@ -253,19 +253,22 @@ class ContinuousDictationController(
 
         override fun onResults(results: Bundle?) {
             if (!isActive || generation != sessionGeneration) return
-            consecutiveErrorCount = 0
             val segment = VoiceDictationHelper.selectBestTranscript(
                 results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION),
                 results?.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)
             ) ?: latestPartialText.takeIf { it.isNotBlank() }
+            if (segment.isNullOrBlank()) {
+                // Some recognizers return an empty success instead of ERROR_NO_MATCH.
+                onError(SpeechRecognizer.ERROR_NO_MATCH)
+                return
+            }
+            consecutiveErrorCount = 0
             latestPartialText = ""
             onPartialTranscript("")
-            if (!segment.isNullOrBlank()) {
-                consecutiveZeroSpeechCycles = 0
-                consecutivePostSpeechSilenceCycles = 0
-                hasDeliveredSpeech = true
-                onFinalSegment(VoiceDictationHelper.formatSpokenText(segment))
-            }
+            consecutiveZeroSpeechCycles = 0
+            consecutivePostSpeechSilenceCycles = 0
+            hasDeliveredSpeech = true
+            onFinalSegment(VoiceDictationHelper.formatSpokenText(segment))
             if (isActive) {
                 scheduleRestart(250L, recreateRecognizer = false)
             }

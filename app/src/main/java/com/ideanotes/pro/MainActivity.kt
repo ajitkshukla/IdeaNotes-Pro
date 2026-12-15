@@ -90,8 +90,9 @@ class MainActivity : ComponentActivity() {
 
     private var isDictating by mutableStateOf(false)
     private var dictationPartialText by mutableStateOf("")
-    private var pendingDictationStart = false
-    private var pendingRecordingStart = false
+    private val microphone = MicrophoneHandoff()
+    private var awaitingDictationResult = false
+    private var permissionRequest: MicrophoneHandoff.Request? = null
     private lateinit var continuousDictation: ContinuousDictationController
 
     private val roleRequestLauncher = registerForActivityResult(
@@ -128,6 +129,7 @@ class MainActivity : ComponentActivity() {
     private val dictationLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
+        awaitingDictationResult = false
         val spoken = VoiceDictationHelper.extractTranscript(result.resultCode, result.data)
         if (!spoken.isNullOrBlank()) {
             val formatted = VoiceDictationHelper.formatSpokenText(spoken)
@@ -140,10 +142,18 @@ class MainActivity : ComponentActivity() {
     private val recordAudioPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted) {
-            startContinuousDictationSafely()
-        } else {
-            launchFallbackDictation()
+        val request = permissionRequest
+        permissionRequest = null
+        if (request != null && microphone.pending === request) {
+            if (granted) {
+                continueMicRequest(request)
+            } else if (consumeMicRequest(request)) {
+                if (request.target == MicrophoneHandoff.Target.DICTATION) {
+                    launchFallbackDictation()
+                } else {
+                    viewModel.showStatus("Microphone permission is required for voice memos.")
+                }
+            }
         }
     }
 
@@ -358,16 +368,6 @@ class MainActivity : ComponentActivity() {
                     onDispose {
                         webAiReturn.cancel()
                         lifecycleOwner.lifecycle.removeObserver(observer)
-                    }
-                }
-
-                val micPermissionLauncher = rememberLauncherForActivityResult(
-                    ActivityResultContracts.RequestPermission()
-                ) { granted ->
-                    if (granted) {
-                        toggleVoiceMemoSafely()
-                    } else {
-                        viewModel.showStatus("Microphone permission is required for voice memos.")
                     }
                 }
 
@@ -630,30 +630,11 @@ class MainActivity : ComponentActivity() {
                 IdeaNotesScreen(
                     viewModel = viewModel,
                     onStartDictation = {
-                        if (!isDictating && !pendingDictationStart) {
-                            viewModel.beginDictationSession()
-                        }
                         if (isDictating) {
                             continuousDictation.stop()
                             viewModel.showStatus("Dictation stopped.")
-                        } else if (SpeechRecognizer.isRecognitionAvailable(this@MainActivity)) {
-                            val hasMic = ContextCompat.checkSelfPermission(
-                                this@MainActivity,
-                                Manifest.permission.RECORD_AUDIO
-                            ) == PackageManager.PERMISSION_GRANTED
-                            if (hasMic) {
-                                startContinuousDictationSafely()
-                            } else {
-                                recordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                            }
                         } else {
-                            if (viewModel.uiState.value.isRecordingAudio) {
-                                viewModel.toggleAudioRecording()
-                            }
-                            viewModel.uiState.value.playingAudioUri?.let { playingUri ->
-                                viewModel.toggleAudioPlayback(playingUri)
-                            }
-                            launchFallbackDictation()
+                            requestMicrophone(MicrophoneHandoff.Target.DICTATION)
                         }
                     },
                     onPickImage = {
@@ -670,14 +651,10 @@ class MainActivity : ComponentActivity() {
                         audioPicker.launch("audio/*")
                     },
                     onToggleRecordAudio = {
-                        val hasMic = ContextCompat.checkSelfPermission(
-                            this@MainActivity,
-                            Manifest.permission.RECORD_AUDIO
-                        ) == PackageManager.PERMISSION_GRANTED
-                        if (hasMic) {
-                            toggleVoiceMemoSafely()
+                        if (viewModel.uiState.value.isRecordingAudio) {
+                            viewModel.toggleAudioRecording()
                         } else {
-                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            requestMicrophone(MicrophoneHandoff.Target.MEMO)
                         }
                     },
                     onBackupDrive = {
@@ -932,11 +909,18 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        microphone.onStart()
+    }
+
     override fun onStop() {
+        microphone.onStop()
         viewModel.flushAutosaveNow()
         if (::continuousDictation.isInitialized && continuousDictation.isActive) {
             continuousDictation.stop()
         }
+        if (viewModel.uiState.value.isRecordingAudio) viewModel.toggleAudioRecording()
         super.onStop()
     }
 
@@ -1290,8 +1274,37 @@ class MainActivity : ComponentActivity() {
         Uri.fromFile(destFile) to displayName
     }.getOrNull()
 
+    private fun requestMicrophone(target: MicrophoneHandoff.Target) {
+        if (permissionRequest != null || awaitingDictationResult) return
+        val request = microphone.reserve(target, viewModel.uiState.value.activeNoteId) ?: return
+        if (target == MicrophoneHandoff.Target.DICTATION) viewModel.beginDictationSession()
+        if ((target == MicrophoneHandoff.Target.DICTATION && !SpeechRecognizer.isRecognitionAvailable(this)) ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        ) {
+            continueMicRequest(request)
+        } else {
+            permissionRequest = request
+            recordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    private fun continueMicRequest(request: MicrophoneHandoff.Request) {
+        if (request.noteId != viewModel.uiState.value.activeNoteId || isFinishing || isDestroyed) {
+            consumeMicRequest(request)
+            return
+        }
+        when (request.target) {
+            MicrophoneHandoff.Target.DICTATION -> startContinuousDictationSafely()
+            MicrophoneHandoff.Target.MEMO -> toggleVoiceMemoSafely()
+        }
+    }
+
+    private fun consumeMicRequest(request: MicrophoneHandoff.Request): Boolean =
+        microphone.consume(request, viewModel.uiState.value.activeNoteId) &&
+            !isFinishing && !isDestroyed && !isDictating && !viewModel.uiState.value.isRecordingAudio
+
     private fun startContinuousDictationSafely() {
-        if (pendingDictationStart || isDictating) return
+        val request = microphone.pending ?: return
         if (viewModel.uiState.value.isMarkdownPreview) {
             viewModel.toggleMarkdownPreview(false)
         }
@@ -1311,39 +1324,33 @@ class MainActivity : ComponentActivity() {
             }
         }
         if (wasRecording) {
-            pendingDictationStart = true
             window.decorView.postDelayed({
-                pendingDictationStart = false
-                if (!isFinishing && !isDestroyed && !isDictating) {
-                    startAction()
-                }
+                if (consumeMicRequest(request)) startAction()
             }, 300L)
-        } else {
+        } else if (consumeMicRequest(request)) {
             startAction()
         }
     }
 
     private fun toggleVoiceMemoSafely() {
-        if (pendingRecordingStart) return
+        val request = microphone.pending ?: return
         if (isDictating) {
             continuousDictation.stop()
-            pendingRecordingStart = true
             window.decorView.postDelayed({
-                pendingRecordingStart = false
-                if (!isFinishing && !isDestroyed && !isDictating) {
-                    viewModel.toggleAudioRecording()
-                }
+                if (consumeMicRequest(request)) viewModel.toggleAudioRecording()
             }, 300L)
-        } else {
+        } else if (consumeMicRequest(request)) {
             viewModel.toggleAudioRecording()
         }
     }
 
     private fun launchFallbackDictation() {
         if (!viewModel.beginFallbackDictation()) return
+        awaitingDictationResult = true
         runCatching {
             dictationLauncher.launch(VoiceDictationHelper.buildDictationIntent(callingPackage = packageName))
         }.onFailure {
+            awaitingDictationResult = false
             viewModel.showStatus("Speech recognizer unavailable on this device.")
         }
     }
