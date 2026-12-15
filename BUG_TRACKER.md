@@ -23,6 +23,13 @@ Critical denotes potential permanent loss of stored content. High denotes lost o
 - Independent QA ran 115 JVM tests at 8c220ad with zero failures or skips. These comprised 79 model, 17 save and concurrency, 2 save/reopen, 8 persistence and 9 PDF cases. The direct Kotlin harness used JRE 21, target 17 and JUnit 4.13.2. It isolated Android-dependent interfaces and did not run the UI, ViewModel, Room or the full UAT suite.
 - The signed baseline and each unsigned candidate have separate results. A passing older revision cannot clear a newer revision.
 
+| Candidate | GitHub Actions | Result |
+| --- | --- | --- |
+| 6e307a4 | [49647971295](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49647971295) | 958 passed, zero errors or skips. Unsigned build verified. |
+| 095345a | [49648148012](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49648148012) | 964 passed, zero errors or skips. Unsigned build verified. |
+| 8c220ad | [Attempt 1](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49648334198/attempts/1) | Blocked before app tests. Maven Central returned HTTP 429 fetching Robolectric nativeruntime-dist-compat 1.0.16. Other modules passed 219 tests. |
+| 8c220ad | [Attempt 2](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49648334198/attempts/2) | Pending on the same code. No approval. |
+
 ## Outstanding work
 
 | ID | Severity | Evidence or next reproduction | Status |
