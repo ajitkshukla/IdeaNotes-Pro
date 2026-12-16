@@ -2188,7 +2188,7 @@ fun UnifiedNoteCanvas(
 
                         AssistChip(
                             onClick = { calculatorNoteId = activeNoteId },
-                        enabled = activeNoteId != null,
+                            enabled = activeNoteId != null,
                             label = { Text("Calculator") }
                         )
 
@@ -2216,15 +2216,8 @@ fun UnifiedNoteCanvas(
                         )
 
                         if (toolMode == InkToolMode.SHAPE) {
+                            ShapePicker(selectedShape) { selectedShape = it }
                             AngleSnapChip()
-                            ShapeKind.entries.forEach { kind ->
-                                FilterChip(
-                                    selected = selectedShape == kind,
-                                    onClick = { selectedShape = kind },
-                                    label = { Text(kind.label, style = MaterialTheme.typography.labelMedium) },
-                                    colors = chipColors
-                                )
-                            }
                         }
 
                         FilterChip(
@@ -2502,6 +2495,11 @@ fun UnifiedNoteCanvas(
                         colors = chipColors
                     )
 
+                    if (toolMode == InkToolMode.SHAPE) {
+                        ShapePicker(selectedShape) { selectedShape = it }
+                        AngleSnapChip()
+                    }
+
                     FilterChip(
                         selected = toolMode == InkToolMode.ERASER,
                         onClick = {
@@ -2702,19 +2700,6 @@ fun UnifiedNoteCanvas(
                             )
                         }
                     )
-
-                    if (toolMode == InkToolMode.SHAPE) {
-                        Spacer(Modifier.width(6.dp))
-                        AngleSnapChip()
-                        ShapeKind.entries.forEach { kind ->
-                            FilterChip(
-                                selected = selectedShape == kind,
-                                onClick = { selectedShape = kind },
-                                label = { Text(kind.label, style = MaterialTheme.typography.labelMedium) },
-                                colors = chipColors
-                            )
-                        }
-                    }
 
                     Spacer(Modifier.width(8.dp))
 
