@@ -1800,6 +1800,7 @@ fun UnifiedNoteCanvas(
                     toolMode = InkToolMode.PEN
                     selectedColor = lastPenColor
                 }
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 canvasInput.value = canvasInput.value.toggleTyping()
             },
             label = { Text(if (typing) "Done typing" else "Type") },
@@ -1810,8 +1811,8 @@ fun UnifiedNoteCanvas(
     }
 
     fun selectPaletteColor(argb: Long) {
-        canvasInput.value = CanvasInputMode.WRITING
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        canvasInput.value = CanvasInputMode.WRITING
         if (toolMode == InkToolMode.HIGHLIGHTER) {
             selectedColor = argb
             lastHighlighterColor = argb

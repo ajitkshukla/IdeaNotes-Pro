@@ -2386,8 +2386,8 @@ class IdeaNotesProUatSuiteTest {
             Regex("""AnimatedVisibility\s*\(\s*visible\s*=\s*(?:!isFullScreen\s*&&\s*)?(?:!isLockScreenMode\s*&&\s*)?showSidebar[\s\S]{0,300}?NotesSidebar\(""").containsMatchIn(screenSrc)
         )
         assertTrue(
-            "AnimatedVisibility must wrap AiAssistantPanel",
-            Regex("""AnimatedVisibility\s*\(\s*visible\s*=\s*(?:!isLockScreenMode\s*&&\s*)?showAiPanel[\s\S]{0,600}?AiAssistantPanel\(""").containsMatchIn(screenSrc)
+            "Both account and model panels must be inside the unlocked AI panel",
+            Regex("""AnimatedVisibility\s*\(\s*visible\s*=\s*showAiPanel\s*&&\s*!isLockScreenMode,[\s\S]{0,600}?if \(useAccount\) \{\s*AccountAssistant\([\s\S]{0,1200}?\)\s*} else AiAssistantPanel\(""").containsMatchIn(screenSrc)
         )
         assertTrue("Minimalist More menu must contain Paste Screenshot", screenSrc.contains("Text(\"Paste Screenshot\")"))
         assertTrue("Minimalist More menu must contain Extensions Hub", screenSrc.contains("Text(\"Extensions Hub\")"))
