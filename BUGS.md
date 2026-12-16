@@ -1,3 +1,14 @@
+## 3.4.0 · review history
+
+| ID | Severity | Evidence | Commit and regression |
+|---|---|---|---|
+| SEARCH-02 | Medium | Independent QA found that an empty encoded ink document still contains a JSON object. Candidate d0e84f5 could show plain notes for has:ink. | 5c2e29d checks decoded strokes on a background thread. LibraryQueryTest covers real ink, encoded empty ink, legacy empty arrays and malformed entries. |
+| CALC-01 | Low | 3.3.0 held unsubmitted calculations only in composition memory. | 6bea67c and 932d87b restore a bounded standalone calculator draft on the same note. Review of ink deliberately stays transient. Verify on rotation. |
+| TEXT-02 | High impact if a stale export is mistaken for backup | Bulk export needs a coherent copy independent of search filters. | b70f579 saves pending edits under the persistence mutex and checks for new edits during capture. MarkdownArchiveTest covers filenames, Unicode and collisions. ZIP is unencrypted and contains text only. |
+| INK-09 | Medium | Automatic correction must leave uncertain drawings and handwriting alone. | fedd895 opts in only in Draw and samples the toggle at pen-down. FreehandShapeTest covers fitting and rejection. Real pen testing pending. |
+| PDF-09 | Medium | Bookmark metadata must survive reopen without changing ink history. | a02177b adds label and page navigation. PdfBookmarkTest includes reopen and undo. |
+| SEARCH-03 | Low, open | Results from the prior query may be visible briefly while filters run. | 932d87b. Review confirmed ViewModel reloads selected ID and deletion uses current items with confirmation. Check large libraries on tablet. |
+
 ## Current handoff · 3.3.0 (61) signed tablet test build
 
 **Resume from fix/save-01 at d309bc52966f418d33d8dcf69fae68714185fb05.** This supersedes earlier checkpoints below. Main unchanged at 10368ff. No outstanding signing action. Remote development only. Preserve the signing identity, data and separate review gates.

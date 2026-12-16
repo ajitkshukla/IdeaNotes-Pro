@@ -1,3 +1,7 @@
+## Verification update
+
+Independent QA blocked d0e84f5 because text-only notes matched has:ink. Correction 5c2e29dbaad48feb39b8966b46134764c3ae68fb is now on fix/parity-01. [Corrected Actions](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49887134295). Require independent QA, review and CI on this replacement before signing.
+
 ## 3.4.0 (62) · integrated candidate
 
 Current development branch fix/parity-01 at d0e84f5982fffc4cf90563a3a878dc8a47d08a9f from signed d309bc5. [Actions](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49886771177) and independent regression QA pending. Separate review passed conditionally for tablet testing. Hold signing until every gate passes at the same SHA. Keep main unchanged. Use [coverage and tablet checks](FEATURE_MATRIX.md) and [bug tracker](BUGS.md).
