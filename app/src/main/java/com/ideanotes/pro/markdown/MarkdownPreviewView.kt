@@ -78,7 +78,10 @@ import com.ideanotes.pro.knowledge.GraphNodePosition
 import com.ideanotes.pro.knowledge.KnowledgeGraph
 import com.ideanotes.pro.knowledge.KnowledgeGraphEngine
 import com.ideanotes.pro.knowledge.extractTags
-import com.ideanotes.pro.knowledge.extractWikiLinks
+import com.ideanotes.pro.knowledge.WIKI_LINK_REGEX
+import com.ideanotes.pro.knowledge.parseWikiLinkContent
+import com.ideanotes.pro.knowledge.wikiLinksIn
+import androidx.compose.ui.text.LinkAnnotation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.hypot
@@ -97,7 +100,7 @@ private val CHECKLIST_REGEX = Regex("^\\s*[-*+]\\s+\\[([ xX])]\\s*(.*)$")
 private val BULLET_REGEX = Regex("^\\s*[-*+•]\\s+(.+)$")
 private val NUMBERED_REGEX = Regex("^\\s*(\\d+)[.)]\\s+(.+)$")
 private val INLINE_TOKEN_REGEX = Regex(
-    "`([^`]+)`|\\*\\*([^*]+)\\*\\*|\\*([^*]+)\\*|\\[\\[([^\\[\\]\\r\\n]+)]]|(?<![A-Za-z0-9_])#([A-Za-z][A-Za-z0-9_-]{0,31})"
+    "`([^`]+)`|\\*\\*([^*]+)\\*\\*|\\*([^*]+)\\*|\\[\\[([^\\[\\]\\r\\n]+)]]|(?<![A-Za-z0-9_])#([A-Za-z][A-Za-z0-9_-]{0,31})|~~([^~\\r\\n]+)~~|==([^=\\r\\n]+)=="
 )
 
 /**
@@ -200,14 +203,39 @@ fun parseMarkdownBlocks(markdown: String): List<MarkdownBlock> {
     return blocks
 }
 
-private fun buildInlineMarkdownAnnotatedString(
+internal fun buildInlineMarkdownAnnotatedString(
     text: String,
     codeBackground: Color,
     codeForeground: Color,
     wikiLinkColor: Color,
-    tagColor: Color
+    tagColor: Color,
+    onWikiLinkClick: (String) -> Unit
 ): AnnotatedString {
     return buildAnnotatedString {
+        fun appendWikiLink(match: MatchResult, group: Int) {
+            val link = parseWikiLinkContent(match.groupValues[group])
+            if (link == null) {
+                append(match.value)
+                return
+            }
+            val start = length
+            append(link.label)
+            addLink(
+                LinkAnnotation.Clickable(tag = link.target) { onWikiLinkClick(link.target) },
+                start,
+                length
+            )
+            addStyle(
+                SpanStyle(
+                    color = wikiLinkColor,
+                    fontWeight = FontWeight.Medium,
+                    textDecoration = TextDecoration.Underline
+                ),
+                start,
+                length
+            )
+        }
+
         var cursor = 0
         for (match in INLINE_TOKEN_REGEX.findAll(text)) {
             if (match.range.first > cursor) {
@@ -229,36 +257,7 @@ private fun buildInlineMarkdownAnnotatedString(
                         length
                     )
                 }
-                match.groups[2] != null -> {
-                    val boldText = match.groupValues[2]
-                    val start = length
-                    append(boldText)
-                    addStyle(SpanStyle(fontWeight = FontWeight.Bold), start, length)
-                }
-                match.groups[3] != null -> {
-                    val italicText = match.groupValues[3]
-                    val start = length
-                    append(italicText)
-                    addStyle(SpanStyle(fontStyle = FontStyle.Italic), start, length)
-                }
-                match.groups[4] != null -> {
-                    val linkTarget = match.groupValues[4].trim()
-                    if (linkTarget.isNotEmpty()) {
-                        val start = length
-                        append(linkTarget)
-                        addStyle(
-                            SpanStyle(
-                                color = wikiLinkColor,
-                                fontWeight = FontWeight.Medium,
-                                textDecoration = TextDecoration.Underline
-                            ),
-                            start,
-                            length
-                        )
-                    } else {
-                        append(match.value)
-                    }
-                }
+                match.groups[4] != null -> appendWikiLink(match, 4)
                 match.groups[5] != null -> {
                     val tagToken = "#${match.groupValues[5]}"
                     val start = length
@@ -271,6 +270,28 @@ private fun buildInlineMarkdownAnnotatedString(
                         start,
                         length
                     )
+                }
+                else -> {
+                    // Resolve links inside emphasis without recursively parsing arbitrary markup.
+                    val (inner, style) = when {
+                        match.groups[2] != null -> match.groupValues[2] to SpanStyle(fontWeight = FontWeight.Bold)
+                        match.groups[3] != null -> match.groupValues[3] to SpanStyle(fontStyle = FontStyle.Italic)
+                        match.groups[6] != null -> match.groupValues[6] to SpanStyle(textDecoration = TextDecoration.LineThrough)
+                        else -> match.groupValues[7] to SpanStyle(background = tagColor.copy(alpha = 0.2f))
+                    }
+                    val start = length
+                    if ("[[" in inner) {
+                        var offset = 0
+                        for (nested in WIKI_LINK_REGEX.findAll(inner)) {
+                            append(inner.substring(offset, nested.range.first))
+                            appendWikiLink(nested, 1)
+                            offset = nested.range.last + 1
+                        }
+                        append(inner.substring(offset))
+                    } else {
+                        append(inner)
+                    }
+                    addStyle(style, start, length)
                 }
             }
 
@@ -340,7 +361,8 @@ fun MarkdownPreviewView(
                             codeBackground = colorScheme.surfaceVariant,
                             codeForeground = colorScheme.onSurfaceVariant,
                             wikiLinkColor = colorScheme.primary,
-                            tagColor = colorScheme.tertiary
+                            tagColor = colorScheme.tertiary,
+                            onWikiLinkClick = onWikiLinkClick
                         ),
                         style = headingStyle.copy(fontWeight = FontWeight.Bold),
                         color = colorScheme.onSurface
@@ -364,7 +386,8 @@ fun MarkdownPreviewView(
                                 codeBackground = colorScheme.surfaceVariant,
                                 codeForeground = colorScheme.onSurfaceVariant,
                                 wikiLinkColor = colorScheme.primary,
-                                tagColor = colorScheme.tertiary
+                                tagColor = colorScheme.tertiary,
+                                onWikiLinkClick = onWikiLinkClick
                             ),
                             style = typography.bodyMedium,
                             color = colorScheme.onSurface,
@@ -390,7 +413,8 @@ fun MarkdownPreviewView(
                                 codeBackground = colorScheme.surfaceVariant,
                                 codeForeground = colorScheme.onSurfaceVariant,
                                 wikiLinkColor = colorScheme.primary,
-                                tagColor = colorScheme.tertiary
+                                tagColor = colorScheme.tertiary,
+                                onWikiLinkClick = onWikiLinkClick
                             ),
                             style = typography.bodyMedium,
                             color = colorScheme.onSurface,
@@ -425,7 +449,8 @@ fun MarkdownPreviewView(
                                 codeBackground = colorScheme.surfaceVariant,
                                 codeForeground = colorScheme.onSurfaceVariant,
                                 wikiLinkColor = colorScheme.primary,
-                                tagColor = colorScheme.tertiary
+                                tagColor = colorScheme.tertiary,
+                                onWikiLinkClick = onWikiLinkClick
                             ),
                             style = typography.bodyMedium.copy(
                                 textDecoration = if (block.checked) {
@@ -475,7 +500,8 @@ fun MarkdownPreviewView(
                             codeBackground = colorScheme.surfaceVariant,
                             codeForeground = colorScheme.onSurfaceVariant,
                             wikiLinkColor = colorScheme.primary,
-                            tagColor = colorScheme.tertiary
+                            tagColor = colorScheme.tertiary,
+                            onWikiLinkClick = onWikiLinkClick
                         ),
                         style = typography.bodyMedium,
                         color = colorScheme.onSurface
@@ -484,7 +510,7 @@ fun MarkdownPreviewView(
             }
 
             if (rawTextForChips != null) {
-                val wikiLinks = remember(rawTextForChips) { extractWikiLinks(rawTextForChips) }
+                val wikiLinks = remember(rawTextForChips) { wikiLinksIn(rawTextForChips).distinct().toList() }
                 val tags = remember(rawTextForChips) { extractTags(rawTextForChips) }
                 if (wikiLinks.isNotEmpty() || tags.isNotEmpty()) {
                     FlowRow(
@@ -492,12 +518,12 @@ fun MarkdownPreviewView(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        wikiLinks.forEach { target ->
+                        wikiLinks.forEach { (target, label) ->
                             AssistChip(
                                 onClick = { onWikiLinkClick(target) },
                                 label = {
                                     Text(
-                                        text = target,
+                                        text = label,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -505,7 +531,7 @@ fun MarkdownPreviewView(
                                 leadingIcon = {
                                     Icon(
                                         imageVector = Icons.Default.Link,
-                                        contentDescription = "Wiki link",
+                                        contentDescription = "Open $target",
                                         modifier = Modifier.size(16.dp)
                                     )
                                 },

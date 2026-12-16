@@ -32,9 +32,21 @@ data class GraphNodePosition(
     val y: Float
 )
 
-private val WIKI_LINK_REGEX = Regex("\\[\\[([^\\[\\]\\r\\n]+)\\]\\]")
+internal val WIKI_LINK_REGEX = Regex("\\[\\[([^\\[\\]\\r\\n]+)\\]\\]")
 private val TAG_REGEX = Regex("(?<![A-Za-z0-9_])#([A-Za-z][A-Za-z0-9_-]{0,31})")
 private val WHITESPACE_REGEX = Regex("\\s+")
+
+internal data class WikiLink(val target: String, val label: String)
+
+internal fun parseWikiLinkContent(content: String): WikiLink? {
+    val target = content.substringBefore('|').trim()
+    if (target.isEmpty()) return null
+    val label = content.substringAfter('|', "").trim().ifEmpty { target }
+    return WikiLink(target, label)
+}
+
+internal fun wikiLinksIn(text: String): Sequence<WikiLink> =
+    WIKI_LINK_REGEX.findAll(text).mapNotNull { parseWikiLinkContent(it.groupValues[1]) }
 
 /**
  * Extracts distinct trimmed targets from `[[Note Title]]` and aliased `[[Note Title|Display]]`
@@ -42,12 +54,7 @@ private val WHITESPACE_REGEX = Regex("\\s+")
  */
 fun extractWikiLinks(text: String): List<String> {
     if (text.isEmpty()) return emptyList()
-    return WIKI_LINK_REGEX
-        .findAll(text)
-        .map { it.groupValues[1].substringBefore('|').trim() }
-        .filter { it.isNotEmpty() }
-        .distinct()
-        .toList()
+    return wikiLinksIn(text).map { it.target }.distinct().toList()
 }
 
 /**
