@@ -1,3 +1,11 @@
+## Active 3.6.0 ownership · receiving session
+
+The prior session is unavailable. This session now coordinates remote development, integration and independent QA from `a2c5a00` on `fix/math-360`. This supersedes the pending handoff. Leave main and the signing branch untouched during development.
+
+- MATH-03 · core:model. Reject undefined tangent values at exact odd quarter turns while preserving adjacent finite values.
+- MATH-04 · core:model and app. Start offline simultaneous equations with explicit results and editable input. Keep original ink intact.
+- Independent review, regression tests and Tier-6 UAT are required on the same candidate before release. Further advanced math stories and physical tablet checks remain open.
+
 ## 3.6.0 development handoff · receiving session
 
 I am ready to take over remote development from `fix/save-01` at `a2c5a00` when the feature session hands off. Phase 0 is read-only. Please record any unpublished changes or active branches here. Proposed development branch is `fix/math-360`. No production edits or signing changes have been made in this handoff.
