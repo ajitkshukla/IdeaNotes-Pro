@@ -602,6 +602,47 @@ class MainActivity : ComponentActivity() {
                     ActivityResultContracts.CreateDocument("text/markdown")
                 ) { uri -> viewModel.finishTextCopy(uri?.takeUnless { isLockScreenMode }, markdown = true) }
 
+                var confirmArchive by remember(isLockScreenMode) { mutableStateOf(false) }
+                val archiveLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.CreateDocument("application/zip")
+                ) { uri ->
+                    viewModel.finishMarkdownArchive(uri?.takeUnless { isLockScreenMode || isDeviceKeyguardLocked() })
+                }
+
+                if (confirmArchive && !isLockScreenMode) {
+                    AlertDialog(
+                        onDismissRequest = { confirmArchive = false },
+                        title = { Text("Export all note text?") },
+                        text = {
+                            Text("This unencrypted ZIP contains every folder, title and text body, including notes outside the current search. Ink and attachments are excluded. Use Backup for recovery.")
+                        },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                confirmArchive = false
+                                lifecycleScope.launch {
+                                    if (isLockScreenMode || isDeviceKeyguardLocked()) return@launch
+                                    if (!viewModel.prepareMarkdownArchive()) return@launch
+                                    if (isLockScreenMode || isDeviceKeyguardLocked() ||
+                                        !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+                                    ) {
+                                        viewModel.finishMarkdownArchive(null)
+                                        return@launch
+                                    }
+                                    try {
+                                        archiveLauncher.launch("IdeaNotes-Markdown-${System.currentTimeMillis()}.zip")
+                                    } catch (_: Exception) {
+                                        viewModel.finishMarkdownArchive(null)
+                                        viewModel.showStatus("Could not open the file picker. Try again.")
+                                    }
+                                }
+                            }) { Text("Choose destination") }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { confirmArchive = false }) { Text("Cancel") }
+                        }
+                    )
+                }
+
                 fun exportCopy(markdown: Boolean) {
                     if (isLockScreenMode) return
                     val note = viewModel.uiState.value
@@ -730,6 +771,7 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     onExportText = { exportCopy(markdown = false) },
+                    onExportMarkdownArchive = { if (!isLockScreenMode) confirmArchive = true },
                     onExportMarkdown = { exportCopy(markdown = true) },
                     onImportExtensionJson = {
                         importExtensionJsonLauncher.launch(arrayOf("application/json", "text/plain"))

@@ -2088,6 +2088,14 @@ class NotesCoordinator(
         _uiState.value = _uiState.value.copy(aiLoading = false, aiError = null)
     }
 
+    // Freeze the committed projection before launching the picker. Never substitute
+    // the filtered sidebar list, which omits notes and may lag behind autosave.
+    internal suspend fun markdownSnapshot() = persistenceMutex.withLock {
+        savePendingLocked()
+        check(!hasPendingAutosave)
+        repository.getAllNoteSummariesSnapshot().also { check(!hasPendingAutosave) }
+    }
+
     suspend fun createBackupJson(): String {
         flushPendingAutosave()
         val (notes, attachments) = repository.getBackupSnapshot()
