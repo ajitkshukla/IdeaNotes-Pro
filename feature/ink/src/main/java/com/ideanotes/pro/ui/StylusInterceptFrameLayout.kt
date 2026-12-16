@@ -17,11 +17,13 @@ import kotlin.math.hypot
  * Jetpack Compose's BasicTextField attaches an internal StylusHandwriting modifier that listens
  * with requireUnconsumed = false and triggers Gboard's system stylus-to-text IME, cancelling
  * Compose pointerInput gestures after 1 dot. Intercepting at ViewGroup.onInterceptTouchEvent
- * stops stylus events before BasicTextField ever sees them, while returning false for single-finger
- * touches so tapping, cursor placement, keyboard typing, and scrolling work 100% natively.
+ * keeps pen events away from BasicTextField. Pen-only writing reserves touch for two-finger
+ * navigation. Typing and touch exploration still use the child view's native touch handling.
  */
 class StylusInterceptFrameLayout(context: Context) : FrameLayout(context) {
 
+    var reserveTouchForNavigation: () -> Boolean = { false }
+    var onPenContact: () -> Unit = {}
     var shouldInterceptMotionEvent: (MotionEvent) -> Boolean = { false }
     var onInterceptedMotionEvent: (MotionEvent) -> Unit = {}
     var onPredictedStylusPoint: (InkPoint?) -> Unit = {}
@@ -40,6 +42,10 @@ class StylusInterceptFrameLayout(context: Context) : FrameLayout(context) {
 
     private val motionPredictor = StylusMotionPredictor()
 
+    // A reserved touch is neither an ink capture nor a child click. Retain the stream
+    // so a second finger can navigate or a pen can take over before the palm lifts.
+    private var navigationOnly = false
+    private val accessibility = context.getSystemService(android.view.accessibility.AccessibilityManager::class.java)
     private var capturing = false
     private var activePointerId: Int = MotionEvent.INVALID_POINTER_ID
     private var activeToolType: Int = MotionEvent.TOOL_TYPE_UNKNOWN
@@ -175,9 +181,32 @@ class StylusInterceptFrameLayout(context: Context) : FrameLayout(context) {
         onPinchStateChanged(false)
     }
 
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN || ev.actionMasked == MotionEvent.ACTION_POINTER_DOWN) {
+            val tool = ev.getToolType(ev.actionIndex)
+            if (isStylusOrEraserTool(tool)) {
+                // A child text selector can disallow interception after a finger DOWN.
+                // Relock before dispatch even in that case and let the pen take over.
+                onPenContact()
+                if (ev.actionMasked == MotionEvent.ACTION_POINTER_DOWN) {
+                    requestDisallowInterceptTouchEvent(false)
+                }
+            }
+            if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+                navigationOnly = (tool == MotionEvent.TOOL_TYPE_FINGER || tool == MotionEvent.TOOL_TYPE_UNKNOWN) &&
+                    reserveTouchForNavigation() && accessibility?.isTouchExplorationEnabled != true
+            }
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
         return when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                if (navigationOnly) {
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    return true
+                }
                 val intercept = shouldInterceptMotionEvent(ev)
                 capturing = intercept
                 if (intercept) {
@@ -254,6 +283,7 @@ class StylusInterceptFrameLayout(context: Context) : FrameLayout(context) {
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                if (navigationOnly) return true
                 if (!capturing && !shouldInterceptMotionEvent(event)) {
                     return false
                 }
@@ -335,7 +365,7 @@ class StylusInterceptFrameLayout(context: Context) : FrameLayout(context) {
                     }
                     return true
                 }
-                if (!capturing) return false
+                if (!capturing) return navigationOnly
                 val ptrIdx = if (activePointerId != MotionEvent.INVALID_POINTER_ID) {
                     event.findPointerIndex(activePointerId)
                 } else {
@@ -408,7 +438,7 @@ class StylusInterceptFrameLayout(context: Context) : FrameLayout(context) {
                     endPinchPan(emitFling = event.actionMasked == MotionEvent.ACTION_UP)
                     return true
                 }
-                if (!capturing) return false
+                if (!capturing) return navigationOnly
                 motionPredictor.reset()
                 onPredictedStylusPoint(null)
                 val ptrIdx = if (activePointerId != MotionEvent.INVALID_POINTER_ID) {
@@ -432,7 +462,7 @@ class StylusInterceptFrameLayout(context: Context) : FrameLayout(context) {
                 return true
             }
         }
-        return super.onTouchEvent(event)
+        return navigationOnly || super.onTouchEvent(event)
     }
 
     companion object {
