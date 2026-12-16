@@ -50,7 +50,29 @@ data class PdfPageBookmark(
     val pageIndex: Int,
     val label: String = "",
     val createdAt: Long = System.currentTimeMillis()
-)
+) {
+    fun canRenameTo(value: String): Boolean {
+        val name = value.trim()
+        return name.isNotEmpty() && name != label && name.length <= PDF_BOOKMARK_NAME_LIMIT &&
+            name.none { it.isISOControl() }
+    }
+}
+
+const val PDF_BOOKMARK_NAME_LIMIT = 120
+
+/** Operates on the page-sorted list returned by bookmarks(). Never requests a page bitmap. */
+class PdfBookmarkMatches(bookmarks: List<PdfPageBookmark>, pageCount: Int, query: String) {
+    private val needle = query.trim()
+    private val pageNumber = needle.toIntOrNull()
+    val entries = bookmarks.filter { bookmark ->
+        bookmark.pageIndex in 0 until pageCount &&
+            (needle.isEmpty() || bookmark.pageIndex + 1 == pageNumber ||
+                bookmark.label == needle || (pageNumber == null && bookmark.label.contains(needle, ignoreCase = true)))
+    }
+
+    fun previous(currentPage: Int) = entries.lastOrNull { it.pageIndex < currentPage }?.pageIndex
+    fun next(currentPage: Int) = entries.firstOrNull { it.pageIndex > currentPage }?.pageIndex
+}
 
 data class PdfSearchHit(
     val pageIndex: Int,
@@ -189,6 +211,21 @@ class PdfPageAnnotationEngine(
             bookmarkList.add(PdfPageBookmark(pageIndex = pageIndex, label = label))
             true
         }
+    }
+
+    // An open dialog must not change a replacement bookmark, even on the same page.
+    fun renameBookmark(original: PdfPageBookmark, label: String): Boolean {
+        val index = bookmarkList.indexOfFirst { it === original }
+        if (index < 0 || !original.canRenameTo(label)) return false
+        bookmarkList[index] = original.copy(label = label.trim())
+        return true
+    }
+
+    fun removeBookmark(original: PdfPageBookmark): Boolean {
+        val index = bookmarkList.indexOfFirst { it === original }
+        if (index < 0) return false
+        bookmarkList.removeAt(index)
+        return true
     }
 
     fun clearPageAnnotations(pageIndex: Int): Boolean {
