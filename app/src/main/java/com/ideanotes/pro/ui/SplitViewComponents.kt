@@ -38,6 +38,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.key
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -168,6 +171,7 @@ fun SplitReferenceNotePane(
                             allNotes.forEach { note ->
                                 val isSelected = referenceNote?.id == note.id
                                 DropdownMenuItem(
+                                    modifier = Modifier.semantics { selected = isSelected },
                                     text = {
                                         Column {
                                             Text(
@@ -208,7 +212,8 @@ fun SplitReferenceNotePane(
 
                 IconButton(
                     onClick = onSwapPanes,
-                    modifier = Modifier.size(36.dp)
+                    enabled = referenceNote != null,
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.SwapHoriz,
@@ -220,7 +225,7 @@ fun SplitReferenceNotePane(
 
                 IconButton(
                     onClick = onCloseSplit,
-                    modifier = Modifier.size(36.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
@@ -250,11 +255,12 @@ fun SplitReferenceNotePane(
                     )
                 }
             } else {
+                val referenceScroll = key(referenceNote.id) { rememberScrollState() }
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(referenceScroll)
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
@@ -369,7 +375,7 @@ fun SplitReferenceNotePane(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "This note has no text or image content yet.",
+                                text = "No preview available. Swap panes to view the full note.",
                                 style = typography.bodyMedium,
                                 color = colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center
