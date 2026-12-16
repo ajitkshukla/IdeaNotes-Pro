@@ -138,7 +138,11 @@ import com.ideanotes.pro.data.NoteEntity
 import com.ideanotes.pro.data.PaperTemplate
 import com.ideanotes.pro.extensions.CoreExtensionId
 import com.ideanotes.pro.knowledge.countWordsAndChars
-import com.ideanotes.pro.knowledge.extractTags
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.foundation.lazy.rememberLazyListState
 import com.ideanotes.pro.knowledge.extractWikiLinks
 import com.ideanotes.pro.markdown.KnowledgeGraphDialog
 import com.ideanotes.pro.markdown.MarkdownPreviewView
@@ -226,7 +230,7 @@ fun IdeaNotesScreen(
     val installedLocalModelIds by viewModel.installedLocalModelIds.collectAsState()
     val activeLocalModelId by viewModel.activeLocalModelId.collectAsState()
 
-    var searchQuery by remember { mutableStateOf("") }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
     var showAiPanel by remember { mutableStateOf(false) }
     var showSidebar by remember { mutableStateOf(!minimalistMode && !isLockScreenMode) }
     var showLinkDialog by remember { mutableStateOf(false) }
@@ -240,7 +244,9 @@ fun IdeaNotesScreen(
     var templateMenuExpanded by remember { mutableStateOf(false) }
     var exportMenuExpanded by remember { mutableStateOf(false) }
     var moreMenuExpanded by remember { mutableStateOf(false) }
-    var showReplaceAiReplyConfirm by remember { mutableStateOf(false) }
+    var pendingDelete by remember(state.activeNoteId, state.isSyncingDrive) { mutableStateOf<Long?>(null) }
+    var pendingPdfRemoval by remember(state.activeNoteId) { mutableStateOf<Long?>(null) }
+    var showReplaceAiReplyConfirm by remember(state.activeNoteId, pendingAiReply) { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val haptic = LocalHapticFeedback.current
 
@@ -257,18 +263,10 @@ fun IdeaNotesScreen(
         viewModel.clearStatus()
     }
 
-    val filteredNotes = remember(notes, searchQuery, state.selectedFolder, state.selectedTag) {
-        notes.filter { note ->
-            val matchesSearch = searchQuery.isBlank() ||
-                note.title.contains(searchQuery, ignoreCase = true) ||
-                note.body.contains(searchQuery, ignoreCase = true)
-            val matchesFolder = state.selectedFolder == "All" ||
-                note.folder.equals(state.selectedFolder, ignoreCase = true)
-            val matchesTag = state.selectedTag == null ||
-                extractTags(note.body).any { it.equals(state.selectedTag, ignoreCase = true) }
-            matchesSearch && matchesFolder && matchesTag
-        }
+    val search = remember(searchQuery, state.selectedFolder, state.selectedTag) {
+        NoteSearch(searchQuery, state.selectedFolder, state.selectedTag)
     }
+    val filteredNotes = remember(notes, search) { notes.filter(search::matches) }
 
     val referenceNote = remember(notes, state.splitReferenceNoteId) {
         notes.firstOrNull { it.id == state.splitReferenceNoteId }
@@ -401,6 +399,30 @@ fun IdeaNotesScreen(
             )
         }
 
+        pendingDelete?.let { id ->
+            notes.firstOrNull { it.id == id }?.let { note ->
+                val title = if (id == state.activeNoteId) state.title else note.title
+                ConfirmRemoval(
+                    "Delete note?", title.ifBlank { "Untitled Note" },
+                    "The note, handwriting and attachment links will be deleted permanently.",
+                    "Delete", { pendingDelete = null }
+                ) {
+                    pendingDelete = null
+                    viewModel.deleteNote(note)
+                }
+            }
+        }
+        pendingPdfRemoval?.let { id ->
+            attachments.firstOrNull { it.id == id && it.noteId == state.activeNoteId }?.let { pdf ->
+                ConfirmRemoval(
+                    "Remove PDF?", pdf.label.ifBlank { "PDF document" },
+                    "This removes the PDF link from this note.", "Remove", { pendingPdfRemoval = null }
+                ) {
+                    pendingPdfRemoval = null
+                    viewModel.removeAttachment(pdf)
+                }
+            }
+        }
         if (showReplaceAiReplyConfirm && !pendingAiReply.isNullOrBlank()) {
             AlertDialog(
                 onDismissRequest = { showReplaceAiReplyConfirm = false },
@@ -472,6 +494,12 @@ fun IdeaNotesScreen(
                 Row(modifier = Modifier.fillMaxHeight()) {
                 NotesSidebar(
                     notes = filteredNotes,
+                    search = search,
+                    onReset = {
+                        searchQuery = ""
+                        viewModel.selectFolderFilter("All")
+                        viewModel.selectTagFilter(null)
+                    },
                     activeNoteId = state.activeNoteId,
                     searchQuery = searchQuery,
                     availableFolders = availableFolders,
@@ -499,7 +527,7 @@ fun IdeaNotesScreen(
                     onOpenSettings = { showSettingsDialog = true },
                     onSelectNote = { viewModel.selectNote(it) },
                     onTogglePinNote = { viewModel.togglePinNote(it) },
-                    onDeleteNote = { viewModel.deleteNote(it) },
+                    onDeleteNote = { pendingDelete = it.id },
                     onBackupDrive = onBackupDrive,
                     onRestoreDrive = onRestoreDrive
                 )
@@ -1399,7 +1427,7 @@ fun IdeaNotesScreen(
                                                     },
                                                     trailingIcon = {
                                                         IconButton(
-                                                            onClick = { viewModel.removeAttachment(att) },
+                                                            onClick = { pendingPdfRemoval = att.id },
                                                             modifier = Modifier.size(20.dp)
                                                         ) {
                                                             Icon(
@@ -1991,11 +2019,33 @@ fun IdeaNotesScreen(
 }
 
 @Composable
+private fun ConfirmRemoval(
+    heading: String, name: String, detail: String, action: String,
+    dismiss: () -> Unit, confirm: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = dismiss,
+        title = { Text(heading) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(name, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(detail)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = confirm) { Text(action, color = MaterialTheme.colorScheme.error) }
+        },
+        dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } }
+    )
+}
+
+@Composable
 private fun NewFolderDialog(
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit
 ) {
-    var folderName by remember { mutableStateOf("") }
+    var folderName by rememberSaveable { mutableStateOf("") }
+    val reserved = folderName.trim().equals("All", ignoreCase = true)
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Move to New Folder") },
@@ -2004,6 +2054,8 @@ private fun NewFolderDialog(
                 value = folderName,
                 onValueChange = { folderName = it },
                 label = { Text("Folder name") },
+                isError = reserved,
+                supportingText = { if (reserved) Text("Choose another name. All shows every folder.") },
                 placeholder = { Text("e.g., Projects, Lectures") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
@@ -2015,7 +2067,7 @@ private fun NewFolderDialog(
                     val trimmed = folderName.trim()
                     if (trimmed.isNotEmpty()) onConfirm(trimmed)
                 },
-                enabled = folderName.isNotBlank()
+                enabled = folderName.isNotBlank() && !reserved
             ) {
                 Text("Save")
             }
@@ -2040,7 +2092,9 @@ private fun SettingsDialog(
     ) -> Unit
 ) {
     var selectedProvider by remember(current) { mutableStateOf(current.cloudProvider) }
-    var apiKey by remember(current) { mutableStateOf(current.geminiApiKey) }
+    // Keep provider drafts separate and in memory only while this dialog is open.
+    val providerKeys = remember(current) { androidx.compose.runtime.mutableStateMapOf(current.cloudProvider to current.geminiApiKey) }
+    val apiKey = providerKeys[selectedProvider].orEmpty()
     var selectedModel by remember(current) { mutableStateOf(current.preferredModel) }
     var customBaseUrl by remember(current) { mutableStateOf(current.cloudBaseUrl) }
     var webSearchEnabled by remember(current) { mutableStateOf(current.webSearchEnabled) }
@@ -2068,9 +2122,7 @@ private fun SettingsDialog(
                                 if (provider.freeModels.none { it.id == selectedModel }) {
                                     selectedModel = provider.defaultModel
                                 }
-                                if (provider != CloudAiProvider.CUSTOM_OPENAI) {
-                                    customBaseUrl = ""
-                                }
+
                             },
                             label = { Text(provider.displayName) }
                         )
@@ -2085,7 +2137,7 @@ private fun SettingsDialog(
 
                 OutlinedTextField(
                     value = apiKey,
-                    onValueChange = { apiKey = it },
+                    onValueChange = { providerKeys[selectedProvider] = it },
                     label = { Text("${selectedProvider.displayName} API Key") },
                     supportingText = if (!selectedProvider.requiresApiKey) {
                         { Text("Optional for local / self-hosted endpoints") }
@@ -2097,6 +2149,10 @@ private fun SettingsDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
 
+                if (selectedProvider != current.cloudProvider && current.geminiApiKey.isNotBlank()) {
+                    Text("Saving replaces the previous provider’s key. Enter a key for this provider if needed.",
+                        style = MaterialTheme.typography.bodySmall)
+                }
                 Text("Best Free Models", style = MaterialTheme.typography.labelMedium)
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -2174,6 +2230,8 @@ private fun SettingsDialog(
 
 @Composable
 private fun NotesSidebar(
+    search: NoteSearch,
+    onReset: () -> Unit,
     notes: List<NoteEntity>,
     activeNoteId: Long?,
     searchQuery: String,
@@ -2203,7 +2261,7 @@ private fun NotesSidebar(
 ) {
     Surface(
         modifier = Modifier
-            .width(268.dp)
+            .width(292.dp)
             .fillMaxHeight(),
         tonalElevation = 1.dp
     ) {
@@ -2319,8 +2377,13 @@ private fun NotesSidebar(
                                 color = MaterialTheme.colorScheme.onSurface
                             ),
                             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Search notes" }
                         )
+                    }
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { onSearchChange("") }, modifier = Modifier.size(32.dp)) {
+                            Icon(Icons.Default.Close, contentDescription = "Clear search")
+                        }
                     }
                 }
             }
@@ -2366,10 +2429,31 @@ private fun NotesSidebar(
 
             Spacer(Modifier.height(6.dp))
 
+            val filtering = searchQuery.isNotBlank() || selectedFolder != "All" || selectedTag != null
+            val listState = rememberLazyListState()
+            LaunchedEffect(search) { listState.scrollToItem(0) }
             LazyColumn(
+                state = listState,
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                if (filtering || notes.isEmpty()) {
+                    item {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                when {
+                                    !filtering -> "Tap + to create your first note"
+                                    notes.isEmpty() -> "No matching notes"
+                                    notes.size == 1 -> "1 match"
+                                    else -> "${notes.size} matches"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (filtering) TextButton(onClick = onReset) { Text("Reset filters") }
+                        }
+                    }
+                }
                 items(notes, key = { it.id }) { note ->
                     val isSelected = note.id == activeNoteId
                     Surface(
@@ -2377,7 +2461,7 @@ private fun NotesSidebar(
                         shape = RoundedCornerShape(8.dp),
                         color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
                         contentColor = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth().semantics { selected = isSelected }
                     ) {
                         Row(
                             modifier = Modifier
@@ -2413,7 +2497,7 @@ private fun NotesSidebar(
                                     }
                                 }
                                 Text(
-                                    text = note.body.ifBlank { "Handwriting / media note" },
+                                    text = remember(note.body, search) { search.preview(note.body) },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = if (isSelected) {
                                         MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
@@ -2426,7 +2510,7 @@ private fun NotesSidebar(
                             }
                             IconButton(
                                 onClick = { onTogglePinNote(note.id) },
-                                modifier = Modifier.size(28.dp)
+                                modifier = Modifier.size(44.dp)
                             ) {
                                 Icon(
                                     Icons.Default.PushPin,
@@ -2443,11 +2527,12 @@ private fun NotesSidebar(
                             }
                             IconButton(
                                 onClick = { onDeleteNote(note) },
-                                modifier = Modifier.size(28.dp)
+                                enabled = !isSyncingDrive,
+                                modifier = Modifier.size(44.dp)
                             ) {
                                 Icon(
                                     Icons.Default.Delete,
-                                    contentDescription = "Delete note",
+                                    contentDescription = "Delete ${note.title.ifBlank { "untitled note" }}",
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
