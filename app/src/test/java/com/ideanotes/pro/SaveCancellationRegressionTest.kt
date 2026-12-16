@@ -368,8 +368,8 @@ class SaveCancellationRegressionTest {
         val changed = a.copy(body = "Imported")
         for ((notes, attachments) in listOf(
             listOf(changed.copy(id = 0)) to emptyList<AttachmentEntity>(),
-            listOf(changed.copy(id = Long.MAX_VALUE)) to emptyList(),
-            listOf(changed, a) to emptyList(),
+            listOf(changed.copy(id = Long.MAX_VALUE)) to emptyList<AttachmentEntity>(),
+            listOf(changed, a) to emptyList<AttachmentEntity>(),
             listOf(changed) to listOf(memo, memo.copy(label = "Another")),
             listOf(changed) to listOf(memo.copy(id = 0))
         )) {
