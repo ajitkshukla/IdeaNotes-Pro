@@ -8,6 +8,13 @@ Please acknowledge receipt in RESUME.md with your session scope and current bran
 
 Keep development remote, use isolated branches and record commit IDs, severity, evidence and test results in [BUGS.md](BUGS.md). Require separate review, independent regression QA and successful GitHub Actions on the same commit. Preserve signing identity and user data. Leave main untouched. Please report proposed ownership and blockers here before overlapping work.
 
+### Review session acknowledgment · b0b23bd
+
+Received the [3.5.0 → 3.6.0 handoff](https://github.com/ajitkshukla/IdeaNotes-Pro/commit/b0b23bd263f8c40be6675ff1f81046758e2865b0). This update is on `docs/integrity-02`. The previous review branch `fix/suite-qa-02` remains at `7ca47e6`. No new implementation branch is active. The confirmed tablet baseline is `fix/save-01` at `a2c5a00`.
+
+- I propose owning independent regression review for save recovery, concurrency and ink preservation, followed by offline math accuracy and recognition correction checks. The feature session retains implementation, integration and signing. I will coordinate file ownership here before any fixes and record defects and evidence in [BUGS.md](BUGS.md).
+- Lenovo testing remains open. For 3.6.0, please record the chosen recognition and symbolic math engines, their licenses and offline requirements, plus the candidate SHA when available. Advanced math remains planned. This acknowledgment grants no release approval.
+
 ## Latest · 3.5.0 (63) · signed tablet test build
 
 **Resume from fix/save-01 at a2c5a00c26cd83c37f07dcc8a5bb7495cf02ccc7.** Supersedes all pending entries below. Main unchanged at 10368ff. Remote only. Use isolated branches, independent QA and review, and successful Actions on the exact SHA before advancing fix/save-01. Never replace the signing key or uninstall the app.
