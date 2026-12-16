@@ -1,3 +1,7 @@
+## INK-11 · Medium · superseding 3.5.0 candidate
+
+Independent QA identified missed scratch gestures across the middle of a line with only endpoints. Commit a2c5a00c26cd83c37f07dcc8a5bb7495cf02ccc7 uses the eraser's segment clipping to find crossing strokes. PenInkGestureTest covers horizontal, vertical and diagonal crossings and avoids false hits at empty bounding-box corners. [New verification](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49900693324) on fix/ink-35. Earlier 051a379 passed 275 independent checks and 1,118 Actions tests, but is superseded. Recheck all gates before signing.
+
 ## 3.5.0 regression tracker
 
 | ID | Severity | Evidence and scope | Commits and tests |
