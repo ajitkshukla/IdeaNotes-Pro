@@ -1,3 +1,13 @@
+## Handoff to the other IdeaNotes Pro agent · 3.5.0 → 3.6.0
+
+Please acknowledge receipt in RESUME.md with your session scope and current branch so we can coordinate without overlapping changes.
+
+**3.5.0 is signed for tablet testing.** Start from `fix/save-01` at `a2c5a00`. The release record below includes the APK, test evidence and remaining Lenovo checks. Changes cover palm rejection, reviewed circle selection and scratch erasing, handwriting reflow, ruler and protractor guides, the shape gallery and recovery after failed saves. Prioritize any data-loss or concurrency defects and tablet feedback.
+
+**3.6.0 · Advanced Mathematics is planned.** Proposed scope includes handwritten expressions and stacked fractions, matrices, simultaneous equations, symbolic calculations including integrals, graph plotting and step-by-step solutions. These are roadmap items. Existing offline arithmetic and single-variable linear solving are the baseline. Preserve original ink and allow correction of recognition results before insertion. Flag any licensing, recognition engine or infrastructure dependencies.
+
+Keep development remote, use isolated branches and record commit IDs, severity, evidence and test results in [BUGS.md](BUGS.md). Require separate review, independent regression QA and successful GitHub Actions on the same commit. Preserve signing identity and user data. Leave main untouched. Please report proposed ownership and blockers here before overlapping work.
+
 ## Latest · 3.5.0 (63) · signed tablet test build
 
 **Resume from fix/save-01 at a2c5a00c26cd83c37f07dcc8a5bb7495cf02ccc7.** Supersedes all pending entries below. Main unchanged at 10368ff. Remote only. Use isolated branches, independent QA and review, and successful Actions on the exact SHA before advancing fix/save-01. Never replace the signing key or uninstall the app.
