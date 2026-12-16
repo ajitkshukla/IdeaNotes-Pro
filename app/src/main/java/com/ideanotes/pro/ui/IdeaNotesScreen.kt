@@ -161,6 +161,7 @@ fun IdeaNotesScreen(
     onImportPdf: () -> Unit,
     onExportPdf: () -> Unit,
     onExportMarkdown: () -> Unit,
+    onExportMarkdownArchive: () -> Unit = {},
     onImportText: () -> Unit = {},
     onExportText: () -> Unit = {},
     onImportExtensionJson: () -> Unit = {},
@@ -246,6 +247,7 @@ fun IdeaNotesScreen(
     var accountQuestion by remember(state.activeNoteId, isLockScreenMode) { mutableStateOf("") }
     var includeNote by remember(state.activeNoteId, selectedWebAi, isLockScreenMode) { mutableStateOf(false) }
     var showSidebar by remember { mutableStateOf(!minimalistMode && !isLockScreenMode) }
+    var showMentions by remember(state.activeNoteId, isLockScreenMode) { mutableStateOf(false) }
     var showLinkDialog by remember { mutableStateOf(false) }
     var showSettingsDialog by remember { mutableStateOf(false) }
     var showNewFolderDialog by remember { mutableStateOf(false) }
@@ -340,6 +342,15 @@ fun IdeaNotesScreen(
             )
         }
 
+        if (showMentions && !isLockScreenMode) {
+            state.activeNoteId?.let { id ->
+                MentionsDialog(notes, id, state.title, open = {
+                    showMentions = false
+                    viewModel.selectNoteById(it)
+                }, close = { showMentions = false })
+            }
+        }
+
         if (state.showKnowledgeGraph) {
             KnowledgeGraphDialog(
                 graph = knowledgeGraph,
@@ -389,7 +400,7 @@ fun IdeaNotesScreen(
                     val instruction = "Generate 6 concise active-recall flashcards from this note formatted strictly as 'Question :: Answer', one per line."
                     if (useAccount) {
                         accountQuestion = instruction
-                        includeNote = true
+                        includeNote = false
                     } else viewModel.askAi(instruction)
                 },
                 onJumpToNote = { noteId ->
@@ -829,6 +840,25 @@ fun IdeaNotesScreen(
                                             onExportMarkdown()
                                         }
                                     )
+                                    if (!isLockScreenMode) {
+                                        DropdownMenuItem(
+                                            text = { Text("Export all note text (.zip)") },
+                                            leadingIcon = { Icon(Icons.Default.Folder, null, Modifier.size(18.dp)) },
+                                            onClick = {
+                                                moreMenuExpanded = false
+                                                onExportMarkdownArchive()
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Unlinked mentions") },
+                                            enabled = state.activeNoteId != null && state.title.isNotBlank(),
+                                            leadingIcon = { Icon(Icons.Default.Search, null, Modifier.size(18.dp)) },
+                                            onClick = {
+                                                moreMenuExpanded = false
+                                                showMentions = true
+                                            }
+                                        )
+                                    }
                                     HorizontalDivider()
                                     DropdownMenuItem(
                                         text = { Text("Paper: ${state.paperTemplate.label}") },
@@ -1400,6 +1430,25 @@ fun IdeaNotesScreen(
                                             onExportMarkdown()
                                         }
                                     )
+                                    if (!isLockScreenMode) {
+                                        DropdownMenuItem(
+                                            text = { Text("Export all note text (.zip)") },
+                                            leadingIcon = { Icon(Icons.Default.Folder, null, Modifier.size(18.dp)) },
+                                            onClick = {
+                                                exportMenuExpanded = false
+                                                onExportMarkdownArchive()
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Unlinked mentions") },
+                                            enabled = state.activeNoteId != null && state.title.isNotBlank(),
+                                            leadingIcon = { Icon(Icons.Default.Search, null, Modifier.size(18.dp)) },
+                                            onClick = {
+                                                exportMenuExpanded = false
+                                                showMentions = true
+                                            }
+                                        )
+                                    }
                                 }
                             }
 
@@ -2369,6 +2418,26 @@ private fun NotesSidebar(
     onBackupDrive: () -> Unit,
     onRestoreDrive: () -> Unit
 ) {
+    var searchHelp by remember { mutableStateOf(false) }
+    if (searchHelp) {
+        AlertDialog(
+            onDismissRequest = { searchHelp = false },
+            title = { Text("Search notes") },
+            text = {
+                Text("""Combine filters with spaces. Use quotes for phrases and a minus to exclude a word or filter.
+
+title:"Field notes" -draft
+folder:Trips tag:travel
+body:"train ticket"
+link:"Project plan"
+is:pinned has:ink
+has:task
+
+Tasks match open Markdown checkboxes. Links match the target title, including links with aliases.""")
+            },
+            confirmButton = { TextButton(onClick = { searchHelp = false }) { Text("Close") } }
+        )
+    }
     Surface(
         modifier = Modifier
             .width(292.dp)
@@ -2464,9 +2533,9 @@ private fun NotesSidebar(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Search,
-                        contentDescription = null,
+                        contentDescription = "Search filters and examples",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(32.dp).clickable { searchHelp = true }.padding(6.dp)
                     )
                     Box(
                         modifier = Modifier.weight(1f),

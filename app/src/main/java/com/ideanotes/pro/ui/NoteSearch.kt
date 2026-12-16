@@ -6,18 +6,22 @@ import com.ideanotes.pro.knowledge.extractTags
 private val whitespace = Regex("\\s+")
 
 internal class NoteSearch(query: String, private val folder: String, private val tag: String?) {
-    private val terms = query.trim().split(whitespace).filter { it.isNotEmpty() }.distinct()
+    private val parsed = LibraryQuery(query)
 
     fun matches(note: NoteEntity): Boolean =
         (folder == "All" || note.folder.equals(folder, true)) &&
-            terms.all { note.title.contains(it, true) || note.body.contains(it, true) } &&
+            parsed.matches(note) &&
             (tag == null || extractTags(note.body).any { it.equals(tag, true) })
 
     // Only build excerpts for visible rows. Avoid copying a long note to flatten line breaks.
     fun preview(body: String): String {
-        val match = terms.firstNotNullOfOrNull { term ->
+        val match = parsed.excerptTerms.firstNotNullOfOrNull { term ->
             body.indexOf(term, ignoreCase = true).takeIf { it >= 0 }
         } ?: 0
+        return excerptAt(body, match)
+    }
+
+    fun excerptAt(body: String, match: Int): String {
         var start = (match - 12).coerceAtLeast(0)
         if (start > 0 && body[start].isLowSurrogate()) start--
         var end = (start + 144).coerceAtMost(body.length)
