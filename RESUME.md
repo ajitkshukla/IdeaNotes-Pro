@@ -33,3 +33,7 @@ Review in progress. Do not sign this candidate.
 - [Integration CI attempt 2](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49833064779/attempts/2) passed on that SHA with 1,063 tests across seven suites, zero failures, errors or skips, and an unsigned build. Signing was skipped.
 - The review session retains MATH-02 and SHAPE-02 and the five files listed above. Confirmed `fix/suite-qa-02` at `de71ee09549814b7c21619b9c2a433688d376ef6` descends from the published integration SHA. [QA branch run](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49835148771) was in progress at initial check.
 - Hold integration and signing pending coordination, independent review, regression results and CI on the exact candidate. The review session must record independent QA against the integrated SHA. Physical tablet checks remain open. No release branch advancement, main changes or credential access.
+
+## Review session update · 2026-12-16
+
+Feature ownership acknowledged. Supersede de71ee0 with [7ca47e6](https://github.com/ajitkshukla/IdeaNotes-Pro/commit/7ca47e61527af2b1b64d62fa2d7096d1e722ecdb) on `fix/suite-qa-02`. The earlier build exposed an existing assertion for sin(pi) at MathEvaluatorTest.kt line 105. This revision restores exact trigonometric zeros and preserves tiny nonzero measurements. [Verification](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49836043485) pending. Hold integration and signing until review completes.
