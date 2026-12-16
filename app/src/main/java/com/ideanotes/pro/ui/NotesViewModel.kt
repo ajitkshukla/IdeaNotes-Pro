@@ -1194,10 +1194,10 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
 
     fun exportBackupToUri(uri: Uri) {
         viewModelScope.launch {
-            if (!flushAutosaveInternal()) return@launch
-            coordinator.setSyncingDrive(true)
-            coordinator.showStatus("Saving backup to Google Drive / storage...")
+            if (!coordinator.tryBeginBackupTransfer()) return@launch
             try {
+                if (!flushAutosaveInternal()) return@launch
+                coordinator.showStatus("Saving backup…")
                 val (allNotes, allAttachments) = try {
                     repository.getBackupSnapshot()
                 } catch (ce: CancellationException) {
@@ -1221,13 +1221,12 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun importBackupFromUri(uri: Uri) {
-        cancelNoteScopedJobs()
-        stopActiveRecordingIfNeeded()
         viewModelScope.launch {
-            if (!flushAutosaveInternal()) return@launch
-            coordinator.setSyncingDrive(true)
-            coordinator.showStatus("Restoring backup...")
+            if (!coordinator.tryBeginBackupTransfer()) return@launch
             try {
+                if (!flushAutosaveInternal()) return@launch
+                cancelNoteScopedJobs()
+                coordinator.showStatus("Checking backup before restore…")
                 val revision = coordinator.autosaveRevision
                 driveBackup.importBackupFromUri(uri)
                     .onSuccess { payload ->
@@ -1236,8 +1235,12 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
                             scheduleLivePreview(immediate = true)
                         } catch (ce: CancellationException) {
                             throw ce
-                        } catch (err: Throwable) {
-                            coordinator.showStatus("Restore error: ${err.message}")
+                        } catch (err: Exception) {
+                            coordinator.showStatus(
+                                if (err is BackupEditConflict)
+                                    "Notes changed during restore. Review your edits and try again."
+                                else "Restore failed. Check your notes and the backup file before retrying."
+                            )
                         }
                     }
                     .onFailure { err ->

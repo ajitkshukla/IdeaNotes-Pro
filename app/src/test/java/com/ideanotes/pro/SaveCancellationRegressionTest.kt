@@ -111,6 +111,39 @@ class SaveCancellationRegressionTest {
     ).apply { selectNote(a) }
 
     @Test
+    fun backupReservationSurvivesSuspendedAutosaveAndReleasesForRetry() = runTest {
+        val editor = editor()
+        editor.updateTitleInMemory("Waiting for disk")
+        val write = Gate()
+        repository.nextWrite = write
+        assertTrue(editor.tryBeginBackupTransfer())
+        val saving = launch { editor.flushPendingAutosave() }
+        write.entered.await()
+        assertFalse(editor.tryBeginBackupTransfer())
+        assertTrue(editor.uiState.value.isSyncingDrive)
+        write.release.complete(Unit)
+        saving.join()
+        assertEquals("Waiting for disk", stored.getNoteById(a.id)?.title)
+        assertFalse(editor.tryBeginBackupTransfer())
+        editor.setSyncingDrive(false)
+        assertTrue(editor.tryBeginBackupTransfer())
+        editor.setSyncingDrive(false)
+    }
+
+    @Test
+    fun activeRecordingBlocksTransferWithoutStoppingMemo() = runTest {
+        val editor = editor()
+        editor.setRecordingAudio(true)
+        assertFalse(editor.tryBeginBackupTransfer())
+        assertTrue(editor.uiState.value.isRecordingAudio)
+        assertFalse(editor.uiState.value.isSyncingDrive)
+        assertTrue(editor.uiState.value.statusMessage.orEmpty().contains("Stop recording"))
+        editor.setRecordingAudio(false)
+        assertTrue(editor.tryBeginBackupTransfer())
+        editor.setSyncingDrive(false)
+    }
+
+    @Test
     fun queuedFinalAndStopCannotOverwriteNewSessionAtDifferentCaret() = runTest {
         val editor = editor()
         val old = requireNotNull(editor.beginDictationAt(a.body.length))

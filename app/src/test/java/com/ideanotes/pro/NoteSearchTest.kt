@@ -14,9 +14,9 @@ class NoteSearchTest {
     }
 
     @Test fun textFolderAndTagMustAllMatch() {
-        assertTrue(NoteSearch("walk", "trips", "travel").matches(note))
-        assertFalse(NoteSearch("walk", "Home", "travel").matches(note))
-        assertFalse(NoteSearch("walk", "Trips", "work").matches(note))
+        assertTrue(NoteSearch("walk", "trips", "#travel").matches(note))
+        assertFalse(NoteSearch("walk", "Home", "#travel").matches(note))
+        assertFalse(NoteSearch("walk", "Trips", "#work").matches(note))
         assertTrue(NoteSearch("  ", "All", null).matches(note))
     }
 

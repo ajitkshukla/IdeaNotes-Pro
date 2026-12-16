@@ -77,6 +77,10 @@ data class EditorUiState(
     val activePdfAttachment: AttachmentEntity? = null
 )
 
+internal class BackupEditConflict : IllegalStateException(
+    "Notes changed while reading the backup. Review your edits before retrying."
+)
+
 class NotesCoordinator(
     private val repository: NoteRepository,
     private val recognizer: HandwritingRecognitionService,
@@ -2056,9 +2060,7 @@ class NotesCoordinator(
             val decoded = if (firstNote == null) emptyList() else withContext(computeDispatcher) {
                 StrokeJsonCodec.decode(firstNote.inkStrokesJson)
             }
-            check(autosaveRevision == expectedRevision) {
-                "Notes changed while reading the backup. Review your edits before retrying."
-            }
+            if (autosaveRevision != expectedRevision) throw BackupEditConflict()
             savedRevision.incrementAndGet()
             repository.restoreSnapshot(notes, attachments)
             initialTextBoxContent.clear()
@@ -2096,6 +2098,20 @@ class NotesCoordinator(
 
     fun setPlayingAudioUri(uri: String?) {
         _uiState.update { it.copy(playingAudioUri = uri) }
+    }
+
+    // Reserve the transfer before autosave suspends. Picker callbacks can race
+    // even when the sidebar already shows both actions as disabled.
+    internal fun tryBeginBackupTransfer(): Boolean {
+        while (true) {
+            val state = _uiState.value
+            if (state.isSyncingDrive) return false
+            if (state.isRecordingAudio) {
+                showStatus("Stop recording before backing up or restoring notes.")
+                return false
+            }
+            if (_uiState.compareAndSet(state, state.copy(isSyncingDrive = true))) return true
+        }
     }
 
     fun setSyncingDrive(syncing: Boolean) {
