@@ -460,12 +460,13 @@ class ContinuousDictationController(
         SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
             "Dictation paused after silence — tap the mic to resume."
         SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
-            "Microphone permission is required for continuous dictation."
+            "Allow microphone access in app settings, then tap the mic again."
+        SpeechRecognizer.ERROR_RECOGNIZER_BUSY,
         SpeechRecognizer.ERROR_AUDIO ->
-            "Audio recording error during dictation."
+            "Close other apps using the microphone, then tap the mic again."
         SpeechRecognizer.ERROR_NETWORK,
         SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
-            "Network error during dictation."
+            "Check your internet connection, then tap the mic again."
         SpeechRecognizer.ERROR_SERVER ->
             "Speech recognition service error."
         SpeechRecognizer.ERROR_TOO_MANY_REQUESTS ->
@@ -475,7 +476,7 @@ class ContinuousDictationController(
         SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ->
             "Selected dictation language is not supported on this device."
         SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ->
-            "Dictation language pack is currently unavailable."
+            "Download the speech language pack in Settings, then try again."
         SpeechRecognizer.ERROR_CANNOT_CHECK_SUPPORT ->
             "Unable to verify speech recognition language support."
         else ->

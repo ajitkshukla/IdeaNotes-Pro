@@ -42,6 +42,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import com.ideanotes.pro.ai.WebAiReturn
+import com.ideanotes.pro.ai.prepareWebAiPrompt
 import com.ideanotes.pro.ai.WebAiService
 import com.ideanotes.pro.ai.WebAiSideSheetLauncher
 import com.ideanotes.pro.ai.WebAiSideSheetPolicy
@@ -137,6 +138,8 @@ class MainActivity : ComponentActivity() {
             if (formatted.isNotEmpty()) {
                 viewModel.commitFallbackDictation(formatted)
             }
+        } else if (result.resultCode == RESULT_OK) {
+            viewModel.showStatus("No speech detected. Tap the mic to try again.")
         }
     }
 
@@ -152,7 +155,7 @@ class MainActivity : ComponentActivity() {
                 if (request.target == MicrophoneHandoff.Target.DICTATION) {
                     launchFallbackDictation()
                 } else {
-                    viewModel.showStatus("Microphone permission is required for voice memos.")
+                    viewModel.showStatus("To record a memo, allow microphone access in app settings.")
                 }
             }
         }
@@ -302,16 +305,17 @@ class MainActivity : ComponentActivity() {
                     payload: String?,
                     statusMsg: String
                 ) {
-                    if (!payload.isNullOrBlank()) {
-                        val copied = WebAiSideSheetLauncher.copyPromptToClipboard(
-                            this@MainActivity,
-                            "IdeaNotes AI Prompt",
-                            payload
+                    val ready = prepareWebAiPrompt(payload) { prompt ->
+                        WebAiSideSheetLauncher.copyPromptToClipboard(
+                            this@MainActivity, "IdeaNotes AI Prompt", prompt
                         )
-                        if (copied) {
-                            lastSentAiClipboardText = payload.trim()
-                        }
                     }
+                    if (!ready) {
+                        webAiReturn.cancel()
+                        viewModel.showStatus("Couldn’t copy the prompt. Try again before pasting into chat.")
+                        return
+                    }
+                    if (!payload.isNullOrBlank()) lastSentAiClipboardText = payload.trim()
                     webAiReturn.start(System.currentTimeMillis())
                     val result = WebAiSideSheetLauncher.launchSideSheet(
                         context = this@MainActivity,
@@ -810,7 +814,7 @@ class MainActivity : ComponentActivity() {
                             null
                         }
                         val statusMsg = if (!payload.isNullOrBlank()) {
-                            "Copied note & opened ${service.shortLabel} side-by-side. Paste into chat!"
+                            "Note copied. Review it in ${service.shortLabel} before sending."
                         } else {
                             "Opened ${service.shortLabel} side-by-side."
                         }
@@ -823,7 +827,7 @@ class MainActivity : ComponentActivity() {
                             pageText = pageText
                         )
                         val statusMsg = if (payload.isNotBlank()) {
-                            "Copied Page $pageNumber & opened ${selectedWebAi.shortLabel}. Paste to ask!"
+                            "Page $pageNumber copied. Review it in ${selectedWebAi.shortLabel} before sending."
                         } else {
                             "Opened ${selectedWebAi.shortLabel} side-by-side (Page $pageNumber had no embedded text)."
                         }
@@ -1365,7 +1369,7 @@ class MainActivity : ComponentActivity() {
             dictationLauncher.launch(VoiceDictationHelper.buildDictationIntent(callingPackage = packageName))
         }.onFailure {
             awaitingDictationResult = false
-            viewModel.showStatus("Speech recognizer unavailable on this device.")
+            viewModel.showStatus("Enable a speech recognition service in Settings, then try again.")
         }
     }
 
