@@ -10,9 +10,16 @@ import kotlin.math.sin
 enum class ShapeKind(val label: String) {
     LINE("Line"),
     RECTANGLE("Rect"),
-    CIRCLE("Circle"),
+    CIRCLE("Oval"),
     ARROW("Arrow"),
-    TRIANGLE("Triangle")
+    TRIANGLE("Triangle"),
+    RIGHT_TRIANGLE("Right triangle"),
+    DIAMOND("Diamond"),
+    HEXAGON("Hexagon"),
+    PARALLELOGRAM("Parallelogram"),
+    STAR("Star"),
+    SQUARE("Square"),
+    ROUND("Circle")
 }
 
 object ShapeStrokeGenerator {
@@ -27,7 +34,26 @@ object ShapeStrokeGenerator {
         strokeWidth: Float,
         timestamp: Long = System.currentTimeMillis()
     ): InkStroke {
+        val dx = endX - startX
+        val dy = endY - startY
+        val side = minOf(abs(dx), abs(dy))
+        fun polygon(vararg vertices: Pair<Float, Float>) =
+            (vertices.toList() + vertices.first()).map { (x, y) -> startX + dx * x to startY + dy * y }
+
         val rawPoints: List<Pair<Float, Float>> = when (kind) {
+            ShapeKind.SQUARE, ShapeKind.ROUND -> return generate(
+                if (kind == ShapeKind.SQUARE) ShapeKind.RECTANGLE else ShapeKind.CIRCLE,
+                startX, startY, startX + kotlin.math.sign(dx) * side, startY + kotlin.math.sign(dy) * side,
+                colorArgb, strokeWidth, timestamp
+            )
+            ShapeKind.RIGHT_TRIANGLE -> polygon(0f to 0f, 0f to 1f, 1f to 1f)
+            ShapeKind.DIAMOND -> polygon(.5f to 0f, 1f to .5f, .5f to 1f, 0f to .5f)
+            ShapeKind.HEXAGON -> polygon(.25f to 0f, .75f to 0f, 1f to .5f, .75f to 1f, .25f to 1f, 0f to .5f)
+            ShapeKind.PARALLELOGRAM -> polygon(.25f to 0f, 1f to 0f, .75f to 1f, 0f to 1f)
+            ShapeKind.STAR -> polygon(
+                .5f to 0f, .62f to .38f, 1f to .38f, .69f to .62f, .81f to 1f,
+                .5f to .77f, .19f to 1f, .31f to .62f, 0f to .38f, .38f to .38f
+            )
             ShapeKind.LINE -> listOf(startX to startY, endX to endY)
             ShapeKind.RECTANGLE -> listOf(
                 startX to startY,
@@ -52,7 +78,7 @@ object ShapeStrokeGenerator {
                 val ry = abs(endY - startY) / 2f
                 val steps = 36
                 (0..steps).map { i ->
-                    val angle = (2.0 * PI * i) / steps
+                    val angle = (2.0 * PI * (i % steps)) / steps
                     (cx + (rx * cos(angle)).toFloat()) to (cy + (ry * sin(angle)).toFloat())
                 }
             }

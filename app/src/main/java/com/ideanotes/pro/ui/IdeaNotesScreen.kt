@@ -161,6 +161,8 @@ fun IdeaNotesScreen(
     onImportPdf: () -> Unit,
     onExportPdf: () -> Unit,
     onExportMarkdown: () -> Unit,
+    onImportText: () -> Unit = {},
+    onExportText: () -> Unit = {},
     onImportExtensionJson: () -> Unit = {},
     onExportSampleExtensionJson: () -> Unit = {},
     onImportLocalModelTask: () -> Unit = {},
@@ -788,6 +790,22 @@ fun IdeaNotesScreen(
                                     onDismissRequest = { moreMenuExpanded = false }
                                 ) {
                                     DropdownMenuItem(
+                                        text = { Text("Import text or Markdown") },
+                                        leadingIcon = { Icon(Icons.Default.UploadFile, null, Modifier.size(18.dp)) },
+                                        onClick = {
+                                            moreMenuExpanded = false
+                                            onImportText()
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Export plain text (.txt)") },
+                                        leadingIcon = { Icon(Icons.Default.Description, null, Modifier.size(18.dp)) },
+                                        onClick = {
+                                            moreMenuExpanded = false
+                                            onExportText()
+                                        }
+                                    )
+                                    DropdownMenuItem(
                                         text = { Text("Import PDF") },
                                         leadingIcon = { Icon(Icons.Default.UploadFile, null, Modifier.size(18.dp)) },
                                         onClick = {
@@ -1342,6 +1360,22 @@ fun IdeaNotesScreen(
                                     expanded = exportMenuExpanded,
                                     onDismissRequest = { exportMenuExpanded = false }
                                 ) {
+                                    DropdownMenuItem(
+                                        text = { Text("Import text or Markdown") },
+                                        leadingIcon = { Icon(Icons.Default.UploadFile, null, Modifier.size(18.dp)) },
+                                        onClick = {
+                                            exportMenuExpanded = false
+                                            onImportText()
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Export plain text (.txt)") },
+                                        leadingIcon = { Icon(Icons.Default.Description, null, Modifier.size(18.dp)) },
+                                        onClick = {
+                                            exportMenuExpanded = false
+                                            onExportText()
+                                        }
+                                    )
                                     DropdownMenuItem(
                                         text = { Text("Import PDF") },
                                         leadingIcon = { Icon(Icons.Default.UploadFile, null, Modifier.size(18.dp)) },
