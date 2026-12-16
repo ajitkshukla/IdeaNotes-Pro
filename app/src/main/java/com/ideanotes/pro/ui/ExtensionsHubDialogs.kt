@@ -281,25 +281,24 @@ fun ExtensionsHubDialog(
                             ),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Row(
+                            FlowRow(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    FlowRow(
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         Text(
                                             text = pack.name,
                                             style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
+                                            maxLines = 3,
                                             overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f, fill = false)
                                         )
                                         Surface(
                                             shape = RoundedCornerShape(6.dp),
@@ -397,6 +396,7 @@ private fun ConfirmRemoval(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun FlashcardsStudyDialog(
     cards: List<FlashcardItem>,
@@ -488,9 +488,9 @@ fun FlashcardsStudyDialog(
                     modifier = Modifier.fillMaxWidth().verticalScroll(scroll),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
@@ -548,6 +548,7 @@ fun FlashcardsStudyDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 190.dp)
+                            .semantics { liveRegion = LiveRegionMode.Polite }
                     ) {
                         Box(
                             modifier = Modifier
@@ -936,14 +937,14 @@ private fun DataviewKpiCard(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                textAlign = TextAlign.Center
             )
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TemplatePickerDialog(
     templates: List<CustomTemplateExtension>,
@@ -1024,20 +1025,19 @@ fun TemplatePickerDialog(
                                 .padding(horizontal = 14.dp, vertical = 10.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Row(
+                            FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
                                     text = template.name,
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.weight(1f),
-                                    maxLines = 1,
+                                    maxLines = 3,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                Spacer(Modifier.width(8.dp))
+
                                 Surface(
                                     shape = RoundedCornerShape(6.dp),
                                     color = MaterialTheme.colorScheme.secondaryContainer
@@ -1073,6 +1073,7 @@ fun TemplatePickerDialog(
 }
 
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun OnDeviceLocalAiSection(
     installedModelIds: Set<String>,
@@ -1093,9 +1094,9 @@ private fun OnDeviceLocalAiSection(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Row(
@@ -1220,6 +1221,7 @@ private fun OnDeviceLocalAiSection(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LocalModelCard(
     spec: LocalLlmModelSpec,
@@ -1251,23 +1253,22 @@ private fun LocalModelCard(
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    FlowRow(
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
                             text = spec.displayName,
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
+                            maxLines = 3,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
                         )
                         Surface(
                             shape = RoundedCornerShape(6.dp),

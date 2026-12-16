@@ -42,6 +42,19 @@ class Story05DesignTokensUnitTest {
         return core + tones
     }
 
+    @Test
+    fun interactiveOutlinesAndAccentLabelsRemainVisibleAcrossSurfaces() {
+        for ((name, scheme) in allColorSchemes()) {
+            for (surface in listOf(scheme.surface, scheme.surfaceContainerHigh, scheme.surfaceContainerHighest)) {
+                val background = surface.toArgbLong()
+                val outline = EInkPalette.contrastRatio(scheme.outline.toArgbLong(), background)
+                val accent = EInkPalette.contrastRatio(scheme.primary.toArgbLong(), background)
+                assertTrue("$name control outline contrast $outline", outline >= 3.0)
+                assertTrue("$name label contrast $accent", accent >= 4.5)
+            }
+        }
+    }
+
     private fun assertErrorContrastWcagAa(label: String, scheme: ColorScheme) {
         val errorContrast = EInkPalette.contrastRatio(
             fgArgb = scheme.onError.toArgbLong(),

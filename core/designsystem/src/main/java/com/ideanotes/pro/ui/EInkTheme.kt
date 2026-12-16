@@ -90,8 +90,8 @@ object ObsidianDarkPalette {
     const val BG_CANVAS = 0xFF161618L
     const val BG_SIDEBAR = 0xFF1E1E21L
     const val BG_ELEVATED = 0xFF26262AL
-    const val BORDER_SUBTLE = 0xFF333338L
-    const val ACCENT_PRIMARY = 0xFF8B7CF6L
+    const val BORDER_SUBTLE = 0xFF81818BL
+    const val ACCENT_PRIMARY = 0xFFAD9FFFL
     const val ACCENT_CONTAINER = 0xFF2D2847L
     const val TEXT_PRIMARY = 0xFFE6E6EAL
     const val TEXT_SECONDARY = 0xFF9A9AA4L
@@ -185,7 +185,7 @@ val ObsidianDarkColorScheme = darkColorScheme(
     surfaceContainerHigh = Color(ObsidianDarkPalette.BG_ELEVATED),
     surfaceContainerHighest = Color(0xFF2E2E33L),
     outline = Color(ObsidianDarkPalette.BORDER_SUBTLE),
-    outlineVariant = Color(ObsidianDarkPalette.BORDER_SUBTLE),
+    outlineVariant = Color(0xFF414148L),
     error = Color(0xFFF28B82L),
     onError = Color(0xFF3B0907L),
     errorContainer = Color(0xFF5C1D1AL),
@@ -193,7 +193,7 @@ val ObsidianDarkColorScheme = darkColorScheme(
 )
 
 val PaperLightColorScheme = lightColorScheme(
-    primary = Color(0xFF5B4FE9L),
+    primary = Color(0xFF5043D9L),
     onPrimary = Color(0xFFFFFFFFL),
     primaryContainer = Color(0xFFEAE7FDL),
     onPrimaryContainer = Color(0xFF1F194DL),
@@ -201,7 +201,7 @@ val PaperLightColorScheme = lightColorScheme(
     onSecondary = Color(0xFFFFFFFFL),
     secondaryContainer = Color(0xFFECECF0L),
     onSecondaryContainer = Color(0xFF1E1E24L),
-    tertiary = Color(0xFF5B4FE9L),
+    tertiary = Color(0xFF5043D9L),
     onTertiary = Color(0xFFFFFFFFL),
     tertiaryContainer = Color(0xFFEAE7FDL),
     onTertiaryContainer = Color(0xFF1F194DL),
@@ -216,7 +216,7 @@ val PaperLightColorScheme = lightColorScheme(
     surfaceContainer = Color(0xFFF1F1F4L),
     surfaceContainerHigh = Color(0xFFECECF0L),
     surfaceContainerHighest = Color(0xFFE6E6ECL),
-    outline = Color(0xFFD8D8E0L),
+    outline = Color(0xFF75757FL),
     outlineVariant = Color(0xFFE6E6ECL),
     error = Color(0xFFB3261EL),
     onError = Color(0xFFFFFFFFL),
@@ -248,7 +248,7 @@ val EInkColorScheme = lightColorScheme(
     surfaceContainer = Color(EInkPalette.SURFACE_CARD),
     surfaceContainerHigh = Color(EInkPalette.SURFACE_VARIANT),
     surfaceContainerHighest = Color(EInkPalette.RULED_LINE),
-    outline = Color(EInkPalette.HAIRLINE_BORDER),
+    outline = Color(0xFF5A564CL),
     outlineVariant = Color(EInkPalette.RULED_LINE),
     error = Color(EInkPalette.INK_PRIMARY),
     onError = Color(EInkPalette.PAPER_BG),
@@ -280,7 +280,7 @@ fun eInkColorSchemeFor(tone: EInkTone): ColorScheme = lightColorScheme(
     surfaceContainer = Color(tone.cardBg),
     surfaceContainerHigh = Color(tone.surfaceVariant),
     surfaceContainerHighest = Color(tone.ruledLine),
-    outline = Color(EInkPalette.HAIRLINE_BORDER),
+    outline = Color(0xFF5A564CL),
     outlineVariant = Color(tone.ruledLine),
     error = Color(EInkPalette.INK_PRIMARY),
     onError = Color(tone.paperBg),
@@ -421,12 +421,15 @@ fun EInkDisplaySurface(
         }
         if (eInkMode) {
             refreshFlash = true
-            refreshFlashColor = Color(0x2E141414)
-            delay(75L)
-            refreshFlashColor = Color(0x14F4F1EA)
-            delay(45L)
-            refreshFlash = false
-            refreshFlashColor = Color.Transparent
+            try {
+                refreshFlashColor = Color(0x2E141414)
+                delay(75L)
+                refreshFlashColor = Color(0x14F4F1EA)
+                delay(45L)
+            } finally {
+                refreshFlash = false
+                refreshFlashColor = Color.Transparent
+            }
         }
     }
 
@@ -435,51 +438,41 @@ fun EInkDisplaySurface(
     }
 
     CompositionLocalProvider(LocalEInkDisplayState provides displayState) {
-        if (!eInkMode) {
-            Box(modifier = Modifier.fillMaxSize()) {
+        val eInkRenderEffect = remember(eInkMode) {
+            if (eInkMode && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val monochromeMatrix = ColorMatrix().apply {
+                    setSaturation(0f)
+                }
+                val matteContrastMatrix = ColorMatrix(
+                    floatArrayOf(
+                        0.94f, 0f, 0f, 0f, 4f,
+                        0f, 0.94f, 0f, 0f, 4f,
+                        0f, 0f, 0.94f, 0f, 4f,
+                        0f, 0f, 0f, 1f, 0f
+                    )
+                )
+                monochromeMatrix.postConcat(matteContrastMatrix)
+                RenderEffect.createColorFilterEffect(
+                    ColorMatrixColorFilter(monochromeMatrix)
+                ).asComposeRenderEffect()
+            } else {
+                null
+            }
+        }
+
+        // Preserve focus, scroll state and open drafts when toggling the display mode.
+        Box(modifier = Modifier.fillMaxSize()) {
+            val filter = if (eInkRenderEffect == null) Modifier else Modifier.graphicsLayer {
+                renderEffect = eInkRenderEffect
+            }
+            Box(modifier = Modifier.fillMaxSize().then(filter)) {
                 content()
             }
-        } else {
-            val eInkRenderEffect = remember {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    val monochromeMatrix = ColorMatrix().apply {
-                        setSaturation(0f)
-                    }
-                    val matteContrastMatrix = ColorMatrix(
-                        floatArrayOf(
-                            0.94f, 0f, 0f, 0f, 4f,
-                            0f, 0.94f, 0f, 0f, 4f,
-                            0f, 0f, 0.94f, 0f, 4f,
-                            0f, 0f, 0f, 1f, 0f
-                        )
-                    )
-                    monochromeMatrix.postConcat(matteContrastMatrix)
-                    RenderEffect.createColorFilterEffect(
-                        ColorMatrixColorFilter(monochromeMatrix)
-                    ).asComposeRenderEffect()
-                } else {
-                    null
+            if (eInkMode) {
+                val paperGrain = remember { createPaperGrainBitmap(128) }
+                val paperGrainBrush = remember(paperGrain) {
+                    ShaderBrush(ImageShader(paperGrain, TileMode.Repeated, TileMode.Repeated))
                 }
-            }
-
-            val paperGrain = remember { createPaperGrainBitmap(128) }
-            val paperGrainBrush = remember(paperGrain) {
-                ShaderBrush(ImageShader(paperGrain, TileMode.Repeated, TileMode.Repeated))
-            }
-
-            Box(modifier = Modifier.fillMaxSize()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            if (eInkRenderEffect != null) {
-                                renderEffect = eInkRenderEffect
-                            }
-                        }
-                ) {
-                    content()
-                }
-
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     drawRect(brush = paperGrainBrush, alpha = 0.065f)
                     if (eInkTone.warmthOverlayArgb != 0L) {
