@@ -240,6 +240,7 @@ fun IdeaNotesScreen(
     var templateMenuExpanded by remember { mutableStateOf(false) }
     var exportMenuExpanded by remember { mutableStateOf(false) }
     var moreMenuExpanded by remember { mutableStateOf(false) }
+    var showBackupPrompt by remember { mutableStateOf(false) }
     var showReplaceAiReplyConfirm by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val haptic = LocalHapticFeedback.current
@@ -401,6 +402,32 @@ fun IdeaNotesScreen(
             )
         }
 
+        if (showBackupPrompt && !isLockScreenMode) {
+            AlertDialog(
+                onDismissRequest = { showBackupPrompt = false },
+                title = { Text("Back up all notes") },
+                text = {
+                    Text(
+                        "Save a new, unencrypted JSON file in a private location. The limit is 16 MiB.\n\n" +
+                            "The backup includes notes, handwriting and attachment details. " +
+                            "Keep separate copies of linked media and PDF files."
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        enabled = !state.isSyncingDrive,
+                        onClick = {
+                            showBackupPrompt = false
+                            onBackupDrive()
+                        }
+                    ) { Text("Choose location") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showBackupPrompt = false }) { Text("Cancel") }
+                }
+            )
+        }
+
         if (showReplaceAiReplyConfirm && !pendingAiReply.isNullOrBlank()) {
             AlertDialog(
                 onDismissRequest = { showReplaceAiReplyConfirm = false },
@@ -500,7 +527,7 @@ fun IdeaNotesScreen(
                     onSelectNote = { viewModel.selectNote(it) },
                     onTogglePinNote = { viewModel.togglePinNote(it) },
                     onDeleteNote = { viewModel.deleteNote(it) },
-                    onBackupDrive = onBackupDrive,
+                    onBackupDrive = { showBackupPrompt = true },
                     onRestoreDrive = onRestoreDrive
                 )
 
@@ -2466,7 +2493,7 @@ private fun NotesSidebar(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "${notes.size} notes · ${(availableFolders.size - 1).coerceAtLeast(1)} folders",
+                    text = if (isSyncingDrive) "Transferring…" else "${notes.size} notes · ${(availableFolders.size - 1).coerceAtLeast(1)} folders",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -2480,7 +2507,7 @@ private fun NotesSidebar(
                 ) {
                     Icon(
                         imageVector = Icons.Default.CloudUpload,
-                        contentDescription = "Backup to Drive",
+                        contentDescription = "Back up notes to storage or Drive",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp)
                     )

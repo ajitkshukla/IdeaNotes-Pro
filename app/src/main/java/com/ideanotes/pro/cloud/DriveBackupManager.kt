@@ -52,7 +52,7 @@ class DriveBackupManager(
                 attachmentCount = attachments.size,
                 bytesWritten = bytesWritten,
                 exportedAt = exportedAt,
-                message = "Saved backup (${notes.size} notes, ${attachments.size} attachments) to Google Drive / storage."
+                message = "Backup saved. ${notes.size} notes and ${attachments.size} attachment records."
             )
         }
     }

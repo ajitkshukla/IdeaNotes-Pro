@@ -21,7 +21,10 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.graphics.toArgb
@@ -477,12 +480,38 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                var pendingRestore by remember { mutableStateOf<Uri?>(null) }
                 val restoreFileLauncher = rememberLauncherForActivityResult(
                     ActivityResultContracts.OpenDocument()
                 ) { uri ->
-                    if (uri != null) {
-                        viewModel.importBackupFromUri(uri)
-                    }
+                    pendingRestore = uri?.takeUnless { isLockScreenMode }
+                }
+
+                if (!isLockScreenMode) pendingRestore?.let { selected ->
+                    AlertDialog(
+                        onDismissRequest = { pendingRestore = null },
+                        title = { Text("Restore this backup?") },
+                        text = {
+                            Text(
+                                "Matching note and attachment IDs will be overwritten, even if your edits are newer. " +
+                                    "Other notes stay on this device. Make a fresh backup first if you need a copy.\n\n" +
+                                    "Choose a trusted IdeaNotes JSON file up to 16 MiB. " +
+                                    "Linked media and PDFs still need their original files."
+                            )
+                        },
+                        confirmButton = {
+                            TextButton(
+                                enabled = !currentUiState.isSyncingDrive,
+                                onClick = {
+                                    pendingRestore = null
+                                    viewModel.importBackupFromUri(selected)
+                                }
+                            ) { Text("Restore") }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { pendingRestore = null }) { Text("Cancel") }
+                        }
+                    )
                 }
 
                 // PDF Import (renders PDF pages as annotatable images)
