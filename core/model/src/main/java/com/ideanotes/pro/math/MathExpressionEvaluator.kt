@@ -478,6 +478,15 @@ object MathExpressionEvaluator {
             }
         }
 
+        // Only snap exact quarter turns. At large angles floating point spacing can mask offsets.
+        private fun isExactTrigZero(arg: Double, oddQuarterTurn: Boolean): Boolean {
+            val quarterTurn = Math.PI / 2.0
+            val turns = Math.rint(arg / quarterTurn)
+            return abs(turns) <= 1024.0 &&
+                arg == turns * quarterTurn &&
+                (turns.toInt() % 2 != 0) == oddQuarterTurn
+        }
+
         private fun evaluateFunction(name: String, arg: Double): Double {
             return when (name) {
                 "sqrt" -> {
@@ -486,9 +495,9 @@ object MathExpressionEvaluator {
                 }
                 "cbrt" -> Math.cbrt(arg)
                 "abs" -> abs(arg)
-                "sin" -> sin(arg)
-                "cos" -> cos(arg)
-                "tan" -> tan(arg)
+                "sin" -> if (isExactTrigZero(arg, false)) 0.0 else sin(arg)
+                "cos" -> if (isExactTrigZero(arg, true)) 0.0 else cos(arg)
+                "tan" -> if (isExactTrigZero(arg, false)) 0.0 else tan(arg)
                 "log" -> {
                     if (arg <= 0.0) throw ArithmeticException("Logarithm of non-positive number.")
                     log10(arg)

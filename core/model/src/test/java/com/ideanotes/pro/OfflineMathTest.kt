@@ -76,4 +76,12 @@ class OfflineMathTest {
         assertEquals(0.01, solve("∛1e-6").numericValue, 1e-12)
         assertEquals(-20.0, solve("∛-8E+3").numericValue, 1e-10)
     }
+
+    @Test fun exactTrigZerosDoNotSuppressSmallMeasurements() {
+        for (input in listOf("sin(pi)", "cos(-pi/2)", "tan(2*pi)")) {
+            assertEquals("0", solve(input).formattedResult)
+        }
+        assertEquals(1e-19, solve("sin(1e-19)").numericValue, 1e-32)
+        assertTrue(solve("sin(pi+1e-15)").numericValue < 0.0)
+    }
 }
