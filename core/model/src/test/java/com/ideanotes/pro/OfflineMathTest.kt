@@ -53,4 +53,35 @@ class OfflineMathTest {
         }
         assertEquals("200", solve(List(200) { "1" }.joinToString("+")).formattedResult)
     }
+
+    @Test fun displayedLargeNumberRoundTrips() {
+        val display = solve("10^15").formattedResult
+        assertEquals(1e15, solve(display).numericValue, 1.0)
+    }
+
+    @Test fun tinyFactorialReciprocalSurvivesDisplay() {
+        val result = solve("1/20!")
+        assertEquals(4.110317623312165e-19, result.numericValue, 1e-32)
+        assertEquals(result.numericValue, solve(result.formattedResult).numericValue, 1e-24)
+    }
+
+    @Test fun eulerConstantStillSupportsImplicitMultiplication() {
+        assertEquals(Math.E, solve("e").numericValue, 1e-12)
+        assertEquals(2 * Math.E, solve("2e").numericValue, 1e-12)
+        assertEquals(2 * Math.E + 3, solve("2 e+3").numericValue, 1e-12)
+    }
+
+    @Test fun radicalsConsumeEntireScientificLiteral() {
+        assertEquals(1000.0, solve("√1e+6").numericValue, 1e-10)
+        assertEquals(0.01, solve("∛1e-6").numericValue, 1e-12)
+        assertEquals(-20.0, solve("∛-8E+3").numericValue, 1e-10)
+    }
+
+    @Test fun exactTrigZerosDoNotSuppressSmallMeasurements() {
+        for (input in listOf("sin(pi)", "cos(-pi/2)", "tan(2*pi)")) {
+            assertEquals("0", solve(input).formattedResult)
+        }
+        assertEquals(1e-19, solve("sin(1e-19)").numericValue, 1e-32)
+        assertTrue(solve("sin(pi+1e-15)").numericValue < 0.0)
+    }
 }

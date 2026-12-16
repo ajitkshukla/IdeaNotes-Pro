@@ -71,4 +71,30 @@ class ShapeDragTest {
             )
         }
     }
+
+    @Test fun constrainedShapesRejectUndersizedShortSide() {
+        for (kind in listOf(ShapeKind.SQUARE, ShapeKind.ROUND)) {
+            val tool = drag(kind)
+            assertNull(tool.resolve(7L, 220f, 120f, 1L))
+            assertNull(tool.resolve(7L, 220f, 119f, 1L))
+            assertNull(tool.resolve(7L, 121f, 20f, 1L))
+            assertTrue(tool.resolve(7L, 220f, 132f, 1L) != null)
+        }
+    }
+
+    @Test fun shortestArrowKeepsBothWingsInsideShaft() {
+        val points = requireNotNull(drag(ShapeKind.ARROW).resolve(7L, 132f, 120f, 1L)).stroke.points
+        assertTrue(points.all { it.x in 120f..132f })
+        assertTrue(points.any { it.y < 120f && it.x < 132f })
+        assertTrue(points.any { it.y > 120f && it.x < 132f })
+    }
+
+    @Test fun onlyLinesAndArrowsAllowAxisAlignedDrags() {
+        for (kind in ShapeKind.entries) {
+            val allowed = kind == ShapeKind.LINE || kind == ShapeKind.ARROW
+            val tool = drag(kind)
+            assertEquals(kind.name, allowed, tool.resolve(7L, 120f, 20f, 1L) != null)
+            assertEquals(kind.name, allowed, tool.resolve(7L, 220f, 120f, 1L) != null)
+        }
+    }
 }

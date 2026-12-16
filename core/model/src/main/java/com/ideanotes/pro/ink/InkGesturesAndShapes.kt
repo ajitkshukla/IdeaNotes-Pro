@@ -88,7 +88,7 @@ object ShapeStrokeGenerator {
                     listOf(startX to startY, startX to startY)
                 } else {
                     val angle = atan2((endY - startY).toDouble(), (endX - startX).toDouble())
-                    val headLen = (len * 0.22f).coerceIn(18f, 44f)
+                    val headLen = (len * 0.22f).coerceIn(18f, 44f).coerceAtMost(len * 0.5f)
                     val spread = PI / 6.0
                     val leftX = endX - (headLen * cos(angle - spread)).toFloat()
                     val leftY = endY - (headLen * sin(angle - spread)).toFloat()

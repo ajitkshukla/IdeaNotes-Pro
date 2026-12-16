@@ -31,9 +31,15 @@ object MathExpressionEvaluator {
     private val TRAILING_SOLVE_MARKERS = Regex("""[\s=?]+$""")
     private val UNICODE_SUPERSCRIPT_REGEX = Regex("""[⁺⁻⁰¹²³⁴⁵⁶⁷⁸⁹]+""")
     private val SQRT_PAREN_REGEX = Regex("""√\s*\(""")
-    private val SQRT_ATOM_REGEX = Regex("""√\s*(\d+(?:\.\d+)?|pi\b|e\b)""", RegexOption.IGNORE_CASE)
+    private val SQRT_ATOM_REGEX = Regex(
+        """√\s*((?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?|pi\b|e\b)""",
+        RegexOption.IGNORE_CASE
+    )
     private val CBRT_PAREN_REGEX = Regex("""∛\s*\(""")
-    private val CBRT_ATOM_REGEX = Regex("""∛\s*([+-]?(?:\d+(?:\.\d+)?|\.\d+|pi\b|e\b))""", RegexOption.IGNORE_CASE)
+    private val CBRT_ATOM_REGEX = Regex(
+        """∛\s*([+-]?(?:(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?|pi\b|e\b))""",
+        RegexOption.IGNORE_CASE
+    )
     private val PERCENT_OF = Regex("""%\s*of\b\s*""", RegexOption.IGNORE_CASE)
     private val X_MULTIPLY_REGEX = Regex(
         """([\d\)!])(\s*)[xX](\s*)(?=[\d\(]|sqrt\b|cbrt\b|abs\b|sin\b|cos\b|tan\b|log\b|ln\b|pi\b|e\b)""",
@@ -42,7 +48,7 @@ object MathExpressionEvaluator {
     private val IMPLICIT_MULT_BEFORE_PAREN = Regex("""([\d\)!])\s*\(""")
     private val IMPLICIT_MULT_AFTER_PAREN = Regex("""\)\s*(\d)""")
     private val IMPLICIT_MULT_BEFORE_IDENT = Regex(
-        """([\d\)!])\s*(?=(?:sqrt|cbrt|abs|sin|cos|tan|log|ln|pi|e)\b)""",
+        """([\d\)!])(?!(?<=\d)e[+-]\d)\s*(?=(?:sqrt|cbrt|abs|sin|cos|tan|log|ln|pi|e)\b)""",
         RegexOption.IGNORE_CASE
     )
     private val IMPLICIT_MULT_CONST_PAREN = Regex("""\b(pi|e)\s*\(""", RegexOption.IGNORE_CASE)
@@ -152,11 +158,7 @@ object MathExpressionEvaluator {
             throw ArithmeticException("Result is not a finite number.")
         }
 
-        val cleanValue = when {
-            rawValue == 0.0 -> 0.0
-            abs(rawValue) < 1e-15 -> 0.0
-            else -> rawValue
-        }
+        val cleanValue = if (rawValue == 0.0) 0.0 else rawValue
 
         MathResult(
             normalizedExpression = normalized,
@@ -167,7 +169,7 @@ object MathExpressionEvaluator {
 
     internal fun formatNumber(value: Double): String {
         if (!value.isFinite()) return value.toString()
-        if (value == 0.0 || abs(value) < 1e-15) return "0"
+        if (value == 0.0) return "0"
 
         val absVal = abs(value)
         if (absVal >= 1e15 || absVal < 1e-6) {
@@ -253,6 +255,15 @@ object MathExpressionEvaluator {
                     while (i < n && (input[i].isDigit() || input[i] == '.')) {
                         if (input[i] == '.') dotCount++
                         i++
+                    }
+                    // Read scientific output as a single literal. A standalone e remains Euler's number.
+                    if (i < n && (input[i] == 'e' || input[i] == 'E')) {
+                        var exponent = i + 1
+                        if (exponent < n && (input[exponent] == '+' || input[exponent] == '-')) exponent++
+                        if (exponent < n && input[exponent].isDigit()) {
+                            i = exponent
+                            while (i < n && input[i].isDigit()) i++
+                        }
                     }
                     val numStr = input.substring(start, i)
                     if (dotCount > 1 || numStr == ".") {
@@ -467,6 +478,15 @@ object MathExpressionEvaluator {
             }
         }
 
+        // Only snap exact quarter turns. At large angles floating point spacing can mask offsets.
+        private fun isExactTrigZero(arg: Double, oddQuarterTurn: Boolean): Boolean {
+            val quarterTurn = Math.PI / 2.0
+            val turns = Math.rint(arg / quarterTurn)
+            return abs(turns) <= 1024.0 &&
+                arg == turns * quarterTurn &&
+                (turns.toInt() % 2 != 0) == oddQuarterTurn
+        }
+
         private fun evaluateFunction(name: String, arg: Double): Double {
             return when (name) {
                 "sqrt" -> {
@@ -475,9 +495,9 @@ object MathExpressionEvaluator {
                 }
                 "cbrt" -> Math.cbrt(arg)
                 "abs" -> abs(arg)
-                "sin" -> sin(arg)
-                "cos" -> cos(arg)
-                "tan" -> tan(arg)
+                "sin" -> if (isExactTrigZero(arg, false)) 0.0 else sin(arg)
+                "cos" -> if (isExactTrigZero(arg, true)) 0.0 else cos(arg)
+                "tan" -> if (isExactTrigZero(arg, false)) 0.0 else tan(arg)
                 "log" -> {
                     if (arg <= 0.0) throw ArithmeticException("Logarithm of non-positive number.")
                     log10(arg)
