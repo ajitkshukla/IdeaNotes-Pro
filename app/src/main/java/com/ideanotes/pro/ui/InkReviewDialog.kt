@@ -6,11 +6,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
-import com.ideanotes.pro.math.MathExpressionEvaluator
+import com.ideanotes.pro.math.CalculationPreview
 
 @Composable
 internal fun InkReviewDialog(
@@ -20,12 +21,20 @@ internal fun InkReviewDialog(
     dismiss: () -> Unit,
     append: (String) -> Boolean
 ) {
-    var input by remember { mutableStateOf(TextFieldValue(initial, TextRange(initial.length))) }
+    // Only the standalone calculator can be restored without an ink identity check.
+    var input by if (math && !fromInk) {
+        rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
+    } else {
+        remember { mutableStateOf(TextFieldValue(initial, TextRange(initial.length))) }
+    }
+    var overLimit by remember { mutableStateOf(false) }
+    fun edit(next: TextFieldValue) {
+        overLimit = math && !fromInk && next.text.length > 2048
+        if (!overLimit) input = next
+    }
     var stale by remember { mutableStateOf(false) }
     val equation = remember(input.text, math) {
-        if (math) MathExpressionEvaluator.evaluate(input.text).getOrNull()?.let {
-            "${it.normalizedExpression} = ${it.formattedResult}"
-        } else null
+        if (math) CalculationPreview.render(input.text) else null
     }
     val output = if (math) equation else input.text.trim().takeIf { it.isNotBlank() }
     AlertDialog(
@@ -34,23 +43,26 @@ internal fun InkReviewDialog(
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
-                    value = input, onValueChange = { input = it },
+                    value = input, onValueChange = { edit(it) }, isError = overLimit,
                     label = { Text(if (math) "Expression" else "Recognized text") },
                     modifier = Modifier.fillMaxWidth(), maxLines = 5
                 )
+                if (overLimit) Text("Edit exceeds 2,048 characters. Shorten the expression.", color = MaterialTheme.colorScheme.error)
                 if (math) {
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        for (symbol in listOf("×", "÷", "^", "√", "∛", "!", "% of ", "(", ")", "π")) {
+                        for (symbol in listOf("x", "=", "×", "÷", "^", "√", "∛", "!", "% of ", "(", ")", "π")) {
                             AssistChip(onClick = {
                                 val start = input.selection.min
                                 val next = input.text.replaceRange(start, input.selection.max, symbol)
-                                input = TextFieldValue(next, TextRange(start + symbol.length))
+                                edit(TextFieldValue(next, TextRange(start + symbol.length)))
                             }, label = { Text(symbol) })
                         }
                     }
                     Text(equation ?: when {
-                        input.text.isBlank() -> "Try 15% of 200 or ∛27 + 5!"
+                        input.text.isBlank() -> "Try 2(x + 1) = 8 or ∛27 + 5!"
                         input.text.length > 2048 -> "Use at most 2,048 characters."
+                        input.text.contains('x', ignoreCase = true) && '=' in input.text ->
+                            "Use a linear equation in x (up to 512 characters). Use × to multiply."
                         else -> "Check the expression and its symbols."
                     }, style = MaterialTheme.typography.titleMedium)
                 }
@@ -59,7 +71,7 @@ internal fun InkReviewDialog(
             }
         },
         confirmButton = {
-            Button(enabled = output != null && !stale, onClick = {
+            Button(enabled = output != null && !overLimit && !stale, onClick = {
                 if (output != null && append(output)) dismiss() else stale = true
             }) { Text(if (math) "Add calculation" else "Add text") }
         },
