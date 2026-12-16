@@ -1,3 +1,13 @@
+## 3.2.7 (60) · signed tablet test build
+
+[Download signed ZIP](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49794927871/artifacts/16998830051) · [Verification and signing](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49794927871)
+
+The independent reviewer cleared a28d04a for testing after 188 independent checks and 1,040 GitHub Actions tests passed. Protected signing repeated the 1,040 tests and verified APK v3 alignment and one certificate matching 3.2.6. The unsigned digests matched across builds. The signed IdeaNotesPro-v3.2.7.apk SHA-256 is `f7ac597be348c473be51ae36784569b541f4e6d1c14c21497594a1b2b573e15b`. Continue from fix/save-01 at a28d04a. Main remains at 10368ff.
+
+Device checks remain open. Write, lift the pen and rest a palm immediately and after a pause. Repeat after Type, on tables, text boxes and PDFs. Check Google sign-in and the reply preview on the tablet. Google handles the browser session. Sending and returning text requires manual action. No general rollout approval.
+
+[Change details, commit IDs, severity and regression checks](HANDOFF.md)
+
 # IdeaNotes Pro | 3.2.6 tablet usability review
 
 This pass starts from 79af160, version 3.2.5 (58). Severity describes the prior risk. Tests cover logic and selected source contracts. The device checks below remain open.

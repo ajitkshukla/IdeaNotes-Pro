@@ -1,6 +1,6 @@
 # IdeaNotes Pro · development handoff
 
-The last signed baseline was 3.2.6 (59), e831554 on fix/save-01. Main stays at 10368ff. Continue from fix/refine-01 once published. All development is remote. Never replace the signing key or uninstall the existing package.
+The starting baseline was 3.2.6 (59), e831554 on fix/save-01. Main stays at 10368ff. The candidate branch is fix/refine-01. All development is remote. Never replace the signing key or uninstall the existing package.
 
 Two reported issues drive 3.2.7 (60). Palm contact after pen-up can focus the body editor because stylus-only mode currently permits touch typing. The AI panel shows Gemini web, yet ordinary prompts can still reach the API backend without configuration. Work is isolated on refine/palm, refine/pdf, refine/audio, refine/db, refine/ext, refine/rel and fix/refine-01. Account sign-in must happen on Google's Gemini site. No automated personal account access or API key is required for the browser path.
 
@@ -8,7 +8,7 @@ Approval requires separate review, independent regression testing and a passing 
 
 ## Resumed work
 
-The first integrated build c603e4d failed Kotlin compilation in UnifiedNoteCanvas. Commit 7282410 removes the nullable delegate and uses the same explicit writing/typing state for the title, canvas and cards. [Verification](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49792779076) is running. QA and review were restarted after the interrupted session. Do not assume the build passed until the final record is available.
+The first integrated build c603e4d failed Kotlin compilation in UnifiedNoteCanvas. Commit 7282410 removes the nullable delegate and uses the same explicit writing/typing state for the title, canvas and cards. [Verification](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49792779076) was started. QA and review were restarted after the interrupted session. Do not assume the build passed until the final record is available.
 
 | Change | Commit | What to verify |
 | --- | --- | --- |
@@ -27,3 +27,10 @@ The 16 MiB JSON backup limit remains. This computer has no connected Lenovo tabl
 [7282410](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49792779076) compiled and ran 1,040 checks. Two source assertions failed on the palette feedback order and the new account panel before the model panel. Commit a28d04a restores feedback order and requires both panels to sit behind the unlocked-only guard. QA rejected four negative variants of the new check. Independent QA ran 188 tests and [GitHub Actions](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49793753798) passed all 1,040 tests on a28d04a, without failures, errors or skips. The counts overlap. GitHub confirmed com.ideanotes.pro 3.2.7 (60), minimum SDK 29, target SDK 35.
 
 Use Type to edit text. The writing mode has no timer that re-enables touch typing. For Google sign-in open AI settings and choose Open Gemini / Sign in with Google. The browser handles the account. Copy prompt & open Gemini prepares text on the clipboard. Paste and send in Gemini, then copy the response and return. If the preview does not appear, use Paste a reply manually. In-app automated processing such as Polish still requires its own configured model.
+## 3.2.7 (60) · signed tablet test build
+
+[Download signed ZIP](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49794927871/artifacts/16998830051) · [Verification and signing](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49794927871)
+
+The independent reviewer cleared a28d04a for testing after 188 independent checks and 1,040 GitHub Actions tests passed. Protected signing repeated the 1,040 tests and verified APK v3 alignment and one certificate matching 3.2.6. The unsigned digests matched across builds. The signed IdeaNotesPro-v3.2.7.apk SHA-256 is `f7ac597be348c473be51ae36784569b541f4e6d1c14c21497594a1b2b573e15b`. Continue from fix/save-01 at a28d04a. Main remains at 10368ff.
+
+Device checks remain open. Write, lift the pen and rest a palm immediately and after a pause. Repeat after Type, on tables, text boxes and PDFs. Check Google sign-in and the reply preview on the tablet. Google handles the browser session. Sending and returning text requires manual action. No general rollout approval.
