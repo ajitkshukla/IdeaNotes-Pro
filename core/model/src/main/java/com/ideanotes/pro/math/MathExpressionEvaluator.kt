@@ -31,9 +31,15 @@ object MathExpressionEvaluator {
     private val TRAILING_SOLVE_MARKERS = Regex("""[\s=?]+$""")
     private val UNICODE_SUPERSCRIPT_REGEX = Regex("""[⁺⁻⁰¹²³⁴⁵⁶⁷⁸⁹]+""")
     private val SQRT_PAREN_REGEX = Regex("""√\s*\(""")
-    private val SQRT_ATOM_REGEX = Regex("""√\s*(\d+(?:\.\d+)?|pi\b|e\b)""", RegexOption.IGNORE_CASE)
+    private val SQRT_ATOM_REGEX = Regex(
+        """√\s*((?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?|pi\b|e\b)""",
+        RegexOption.IGNORE_CASE
+    )
     private val CBRT_PAREN_REGEX = Regex("""∛\s*\(""")
-    private val CBRT_ATOM_REGEX = Regex("""∛\s*([+-]?(?:\d+(?:\.\d+)?|\.\d+|pi\b|e\b))""", RegexOption.IGNORE_CASE)
+    private val CBRT_ATOM_REGEX = Regex(
+        """∛\s*([+-]?(?:(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?|pi\b|e\b))""",
+        RegexOption.IGNORE_CASE
+    )
     private val PERCENT_OF = Regex("""%\s*of\b\s*""", RegexOption.IGNORE_CASE)
     private val X_MULTIPLY_REGEX = Regex(
         """([\d\)!])(\s*)[xX](\s*)(?=[\d\(]|sqrt\b|cbrt\b|abs\b|sin\b|cos\b|tan\b|log\b|ln\b|pi\b|e\b)""",

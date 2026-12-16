@@ -70,4 +70,10 @@ class OfflineMathTest {
         assertEquals(2 * Math.E, solve("2e").numericValue, 1e-12)
         assertEquals(2 * Math.E + 3, solve("2 e+3").numericValue, 1e-12)
     }
+
+    @Test fun radicalsConsumeEntireScientificLiteral() {
+        assertEquals(1000.0, solve("√1e+6").numericValue, 1e-10)
+        assertEquals(0.01, solve("∛1e-6").numericValue, 1e-12)
+        assertEquals(-20.0, solve("∛-8E+3").numericValue, 1e-10)
+    }
 }
