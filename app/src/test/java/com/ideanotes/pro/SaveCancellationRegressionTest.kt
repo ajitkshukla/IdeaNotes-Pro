@@ -590,6 +590,35 @@ class SaveCancellationRegressionTest {
     )
 
     @Test
+    fun failedKeepInkWriteRetainsReviewedCopyAndLockedStrokeForRetry() = runTest {
+        val editor = editor()
+        val stroke = sampleStroke(1f, 10L)
+        editor.addStroke(stroke)
+        val before = requireNotNull(stored.getNoteById(a.id))
+        assertEquals(listOf(stroke), StrokeJsonCodec.decode(before.inkStrokesJson))
+
+        val reviewed = a.body + "\nReviewed text"
+        val locked = listOf(stroke.copy(isDrawing = true))
+        editor.updateBodyInMemory(reviewed)
+        repository.failNextWrite = true
+        editor.keepPendingHandwritingAsInk()
+
+        assertFalse(repository.failNextWrite)
+        assertEquals(before, stored.getNoteById(a.id))
+        assertTrue(editor.hasPendingAutosave)
+        assertEquals(reviewed, editor.uiState.value.body)
+        assertEquals(locked, editor.uiState.value.strokes)
+
+        editor.flushPendingAutosave()
+        assertFalse(editor.hasPendingAutosave)
+        val reopened = editor(stored)
+        reopened.selectNoteByIdAsync(a.id)
+        assertEquals(reviewed, reopened.uiState.value.body)
+        assertEquals(locked, reopened.uiState.value.strokes)
+        assertEquals(b, stored.getNoteById(b.id))
+    }
+
+    @Test
     fun handwritingRecognition_preservesStrokesDrawnDuringRecognition() = runTest {
         val gate = Gate()
         val editor = editor(recognition = {
