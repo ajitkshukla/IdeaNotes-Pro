@@ -41,4 +41,16 @@ class MicrophoneHandoffTest {
         assertFalse(gate.consume(old, 1L))
         assertNotNull(gate.reserve(Target.MEMO, 2L))
     }
+
+    @Test fun failedPermissionLaunchAllowsImmediateRetryAndRejectsStaleLaunch() {
+        val gate = MicrophoneHandoff()
+        gate.onStart()
+        val first = requireNotNull(gate.reserve(Target.MEMO, 1L))
+        assertFalse(gate.launchPermission(first) { throw SecurityException() })
+        val fresh = requireNotNull(gate.reserve(Target.DICTATION, 1L))
+        assertFalse(gate.launchPermission(first) { fail("stale permission launch") })
+        assertTrue(gate.launchPermission(fresh) {})
+        gate.onStop()
+        assertFalse(gate.consume(fresh, 1L))
+    }
 }

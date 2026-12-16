@@ -272,7 +272,7 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
         coordinator.setRecordingAudio(false)
         if (recordedFile == null) {
             if (discardForNoteId == null) {
-                coordinator.showStatus("Recording was too short to save.")
+                coordinator.showStatus("Could not save the recording. Check free space and record a longer memo.")
             }
             return
         }
@@ -285,17 +285,19 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         viewModelScope.launch {
-            if (repository.getNoteById(targetNoteId) != null) {
+            val saved = persistRecordedMemo(
+                noteExists = { repository.getNoteById(targetNoteId) != null },
+                onDeleted = { recordedFile.delete() }
+            ) {
                 val memoLabel = "Voice Memo (${SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date())})"
                 coordinator.addAttachment(
                     type = AttachmentType.AUDIO,
                     uriOrUrl = recordedFile.absolutePath,
                     label = memoLabel,
                     targetNoteId = targetNoteId
-                )
-            } else {
-                runCatching { recordedFile.delete() }
+                ).getOrThrow()
             }
+            if (!saved) coordinator.showStatus("Could not attach the voice memo. The audio file was retained.")
         }
     }
 
@@ -1101,13 +1103,18 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
             runCatching {
                 audioRecorder.stopPlayback()
                 coordinator.setPlayingAudioUri(null)
-                audioRecorder.startRecording()
+                audioRecorder.startRecording {
+                    stopActiveRecordingIfNeeded()
+                }
                 recordingNoteId = targetNoteId
                 coordinator.showStatus("Recording voice memo...")
             }.onFailure { err ->
                 recordingNoteId = null
                 coordinator.setRecordingAudio(false)
-                coordinator.showStatus("Audio recording failed: ${err.message}")
+                coordinator.showStatus(
+                    if (err is SecurityException) "Allow microphone access in app settings, then try again."
+                    else "Could not record. Check free space and close other apps using the microphone."
+                )
             }
         }
     }

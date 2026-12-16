@@ -48,18 +48,28 @@ class AudioNoteRecorder(context: Context) {
     val isPlaying: Boolean
         get() = synchronized(lock) { player?.isPlaying == true }
 
-    fun startRecording(): File = synchronized(lock) {
+    fun startRecording(): File = startRecording {}
+
+    fun startRecording(onRecorderError: () -> Unit): File = synchronized(lock) {
         stopPlaybackLocked()
         stopRecordingLocked()
 
         val outDir = File(appContext.filesDir, "audio_notes").apply { mkdirs() }
-        val file = File(outDir, "voice_${System.currentTimeMillis()}.m4a")
-        val mediaRecorder = createMediaRecorder()
-
-        requestAudioFocusLocked(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+        val file = File.createTempFile("voice_", ".m4a", outDir)
+        val mediaRecorder = try {
+            createMediaRecorder()
+        } catch (t: Throwable) {
+            runCatching { file.delete() }
+            throw t
+        }
 
         try {
+            requestAudioFocusLocked(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
             mediaRecorder.apply {
+                setOnErrorListener { failed, _, _ ->
+                    // A late callback from a released recorder cannot stop the next memo.
+                    if (synchronized(lock) { recorder === failed }) onRecorderError()
+                }
                 setAudioSource(MediaRecorder.AudioSource.MIC)
                 setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
                 setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
