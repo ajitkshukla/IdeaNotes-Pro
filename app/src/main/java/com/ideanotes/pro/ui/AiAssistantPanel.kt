@@ -162,6 +162,7 @@ fun AiAssistantPanel(
     onDismissError: () -> Unit = {},
     activeNoteId: Long? = null,
     lastPrompt: String = "",
+    onAccountMode: () -> Unit = {},
     selectedWebAi: WebAiService = WebAiService.GEMINI,
     onSelectWebAi: (WebAiService) -> Unit = {},
     onLaunchWebAiSideSheet: (WebAiService, Boolean) -> Unit = { _, _ -> }
@@ -311,6 +312,9 @@ fun AiAssistantPanel(
                         modifier = Modifier.padding(10.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
+                        TextButton(onClick = onAccountMode) {
+                            Text("Use account for questions & quick actions")
+                        }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)

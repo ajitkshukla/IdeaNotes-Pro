@@ -286,9 +286,9 @@ class MainActivity : ComponentActivity() {
 
                 var selectedWebAiName by rememberSaveable { mutableStateOf(WebAiService.GEMINI.name) }
                 val selectedWebAi = remember(selectedWebAiName) { WebAiService.fromName(selectedWebAiName) }
-                var lastSentAiClipboardText by rememberSaveable { mutableStateOf<String?>(null) }
-                var lastDismissedClipboardText by rememberSaveable { mutableStateOf<String?>(null) }
-                var pendingAiReply by rememberSaveable { mutableStateOf<String?>(null) }
+                var lastSentAiClipboardText by remember(isLockScreenMode) { mutableStateOf<String?>(null) }
+                var lastDismissedClipboardText by remember(isLockScreenMode) { mutableStateOf<String?>(null) }
+                var pendingAiReply by remember(isLockScreenMode) { mutableStateOf<String?>(null) }
                 val webAiReturn = remember { WebAiReturn() }
                 val replySave by viewModel.replySave.collectAsState()
                 LaunchedEffect(replySave) {
@@ -319,7 +319,9 @@ class MainActivity : ComponentActivity() {
                         return
                     }
                     if (!payload.isNullOrBlank()) lastSentAiClipboardText = payload.trim()
-                    webAiReturn.start(System.currentTimeMillis())
+                    // Signing in alone never authorizes reading clipboard contents.
+                    if (payload.isNullOrBlank()) webAiReturn.cancel()
+                    else webAiReturn.start(System.currentTimeMillis())
                     val result = WebAiSideSheetLauncher.launchSideSheet(
                         context = this@MainActivity,
                         service = service,
@@ -829,6 +831,17 @@ class MainActivity : ComponentActivity() {
                             viewModel.appendToBody("\n> [PDF p.$pageNum]\n$text\n")
                             viewModel.showStatus("Pasted PDF p.$pageNum text to note.")
                         }
+                    },
+                    onAccountPrompt = { service, payload ->
+                        if (!isLockScreenMode) launchWebAiWithOptionalPayload(
+                            service, payload,
+                            if (payload == null) "Sign in on the ${service.shortLabel} site if prompted."
+                            else "Prompt copied. Paste and send it in ${service.shortLabel}."
+                        )
+                    },
+                    onPreviewAccountReply = { text ->
+                        webAiReturn.cancel()
+                        pendingAiReply = text
                     },
                     selectedWebAi = selectedWebAi,
                     onSelectWebAi = { service ->

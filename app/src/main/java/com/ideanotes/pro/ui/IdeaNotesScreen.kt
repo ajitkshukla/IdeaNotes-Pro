@@ -200,6 +200,8 @@ fun IdeaNotesScreen(
     onToggleFullScreen: () -> Unit = {},
     onSnipPdfRegionToNote: (imageUri: String, pageNumber: Int) -> Unit = { _, _ -> },
     onInsertPdfTextToNote: (text: String, pageNumber: Int) -> Unit = { _, _ -> },
+    onAccountPrompt: (WebAiService, String?) -> Unit = { _, _ -> },
+    onPreviewAccountReply: (String) -> Unit = {},
     selectedWebAi: WebAiService = WebAiService.GEMINI,
     onSelectWebAi: (WebAiService) -> Unit = {},
     onLaunchWebAiSideSheet: (WebAiService, Boolean) -> Unit = { _, _ -> },
@@ -232,6 +234,15 @@ fun IdeaNotesScreen(
 
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var showAiPanel by remember { mutableStateOf(false) }
+    val canvasInput = remember(state.activeNoteId) { mutableStateOf(CanvasInputMode.WRITING) }
+    val canType = canvasInput.value == CanvasInputMode.TYPING
+    var useAccount by rememberSaveable(settings.aiBackendMode, settings.hasCloudConfig) {
+        mutableStateOf(com.ideanotes.pro.ai.useAccountByDefault(
+            settings.aiBackendMode == AiBackendMode.LOCAL_ON_DEVICE, settings.hasCloudConfig
+        ))
+    }
+    var accountQuestion by remember(state.activeNoteId, isLockScreenMode) { mutableStateOf("") }
+    var includeNote by remember(state.activeNoteId, selectedWebAi, isLockScreenMode) { mutableStateOf(false) }
     var showSidebar by remember { mutableStateOf(!minimalistMode && !isLockScreenMode) }
     var showLinkDialog by remember { mutableStateOf(false) }
     var showSettingsDialog by remember { mutableStateOf(false) }
@@ -302,6 +313,13 @@ fun IdeaNotesScreen(
         if (showSettingsDialog) {
             SettingsDialog(
                 current = settings,
+                useGemini = {
+                    showSettingsDialog = false
+                    onSelectWebAi(WebAiService.GEMINI)
+                    useAccount = true
+                    showAiPanel = true
+                    onAccountPrompt(WebAiService.GEMINI, null)
+                },
                 onDismiss = { showSettingsDialog = false },
                 onSave = { provider, key, model, customBaseUrl, webSearchEnabled ->
                     viewModel.updateAiSettings(provider, key, model, customBaseUrl, webSearchEnabled)
@@ -366,9 +384,11 @@ fun IdeaNotesScreen(
                 onGenerateWithAi = {
                     showFlashcards = false
                     showAiPanel = true
-                    viewModel.askAi(
-                        "Generate 6 concise active-recall flashcards from this note formatted strictly as 'Question :: Answer', one per line."
-                    )
+                    val instruction = "Generate 6 concise active-recall flashcards from this note formatted strictly as 'Question :: Answer', one per line."
+                    if (useAccount) {
+                        accountQuestion = instruction
+                        includeNote = true
+                    } else viewModel.askAi(instruction)
                 },
                 onJumpToNote = { noteId ->
                     viewModel.selectNoteById(noteId)
@@ -614,7 +634,7 @@ fun IdeaNotesScreen(
                             ) {
                                 if (state.title.isEmpty()) {
                                     Text(
-                                        text = "Untitled Note",
+                                        text = if (canType) "Untitled Note" else "Choose Type to add a title",
                                         style = MaterialTheme.typography.titleMedium.copy(
                                             fontWeight = FontWeight.SemiBold
                                         ),
@@ -625,6 +645,7 @@ fun IdeaNotesScreen(
                                 }
                                 BasicTextField(
                                     value = state.title,
+                                    enabled = canType,
                                     onValueChange = { viewModel.updateTitle(it) },
                                     singleLine = true,
                                     textStyle = MaterialTheme.typography.titleMedium.copy(
@@ -1043,8 +1064,9 @@ fun IdeaNotesScreen(
 
                             OutlinedTextField(
                                 value = state.title,
+                                    enabled = canType,
                                 onValueChange = { viewModel.updateTitle(it) },
-                                placeholder = { Text("Note Title") },
+                                placeholder = { Text(if (canType) "Note Title" else "Choose Type to add a title") },
                                 textStyle = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
                                 singleLine = true,
                                 modifier = Modifier.weight(1f)
@@ -1471,6 +1493,7 @@ fun IdeaNotesScreen(
                                 }
                                 key(state.activeNoteId) {
                                 UnifiedNoteCanvas(
+                                    canvasInput = canvasInput,
                                 bodyText = state.body,
                                 onBodyChange = { viewModel.updateBody(it) },
                                 paperTemplate = state.paperTemplate,
@@ -1991,7 +2014,24 @@ fun IdeaNotesScreen(
                     thickness = 1.dp,
                     color = MaterialTheme.colorScheme.outlineVariant
                 )
-                AiAssistantPanel(
+                if (useAccount) {
+                    AccountAssistant(
+                        service = selectedWebAi,
+                        onSelect = onSelectWebAi,
+                        question = accountQuestion,
+                        onQuestion = { accountQuestion = it },
+                        includeNote = includeNote,
+                        onInclude = { includeNote = it },
+                        title = state.title,
+                        body = state.body,
+                        actions = activeCustomAiActions,
+                        open = onAccountPrompt,
+                        previewReply = onPreviewAccountReply,
+                        otherModels = { useAccount = false },
+                        close = { showAiPanel = false }
+                    )
+                } else AiAssistantPanel(
+                    onAccountMode = { useAccount = true },
                     response = state.aiResponse,
                     isLoading = state.aiLoading,
                     aiError = state.aiError,
@@ -2110,6 +2150,7 @@ private fun NewFolderDialog(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SettingsDialog(
+    useGemini: () -> Unit,
     current: AppSettings,
     onDismiss: () -> Unit,
     onSave: (
@@ -2138,6 +2179,11 @@ private fun SettingsDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                Button(onClick = useGemini, modifier = Modifier.fillMaxWidth()) {
+                    Text("Open Gemini / Sign in with Google")
+                }
+                Text("Use your Google account in the browser. No API key is needed. The settings below are for optional API providers.",
+                    style = MaterialTheme.typography.bodySmall)
                 Text("Cloud AI Provider", style = MaterialTheme.typography.labelMedium)
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
