@@ -56,3 +56,11 @@ Independent code review and QA cleared [cd8c97b](https://github.com/ajitkshukla/
 - Review blocked 1d4d2b7 on lost fallback cursor. QA blocked 944f310 on UAT 4952. Both superseded runs were cancelled. The final revision retains the original target, restores the cursor when the text is unchanged, and appends after a manual edit. QA independently rechecked four source assertions and the full diff. Fallback after process death is discarded if ownership cannot be established.
 - Unsigned APK SHA-256 is `9a0be86980e12ec664cf15f7a165b0f14a59a6402ae8ec47e4fc267163dbd52d`. Signing was skipped as intended. Before a release, advance 3.2.4 (57) and verify the single original signer fingerprint `cfc6282d5801e9356a2911cf14413efa95af4f0a1431e1f86eb2467d4c1323ce`.
 - Approval requires independent review, regression passes and successful Android verification on the candidate SHA. Release separately requires tablet acceptance, in-place upgrade with representative data and the original signer. Room v4, migrations 1–4, package and signing configuration remain unchanged. Backups cover attachment references, not external media bytes.
+
+## Signed test build 3.2.5 (58)
+
+REL-03 · Release gate · 79af160 builds the changes at 8cf732f with updated release metadata. Independent QA passed 150 JVM tests. [Candidate verification](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49694377672) and [protected signing](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49695238997) each passed 1,003 tests with no errors or skips and produced the same unsigned APK digest. The signed package com.ideanotes.pro passed APK v3 verification with the same single certificate as 3.2.4.
+
+[Signed archive](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49695238997/artifacts/16952543470) · APK SHA-256 `b195ffb5fa9d509acfa53ae85dd8e92dcb104c972847bd28ffa8dfd04a179cc7`.
+
+Independent review approved signing for user testing only. BACKUP-03 retains a 16 MiB import and export cap. Stay on 3.2.4 if larger backups are needed. Device acceptance and an in-place upgrade with existing data remain unverified. No general rollout or main merge.
