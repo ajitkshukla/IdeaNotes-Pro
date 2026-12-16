@@ -1,6 +1,7 @@
 package com.ideanotes.pro.math
 
 import java.math.BigDecimal
+import java.math.BigInteger
 import java.math.RoundingMode
 import java.util.Locale
 import kotlin.math.abs
@@ -24,18 +25,24 @@ data class MathResult(
  */
 object MathExpressionEvaluator {
 
+    // Math previews also receive entire non-math paragraphs from the recognizer.
+    private const val MAX_INPUT_LENGTH = 2048
+    private const val MAX_NESTING = 48
     private val TRAILING_SOLVE_MARKERS = Regex("""[\s=?]+$""")
     private val UNICODE_SUPERSCRIPT_REGEX = Regex("""[⁺⁻⁰¹²³⁴⁵⁶⁷⁸⁹]+""")
     private val SQRT_PAREN_REGEX = Regex("""√\s*\(""")
     private val SQRT_ATOM_REGEX = Regex("""√\s*(\d+(?:\.\d+)?|pi\b|e\b)""", RegexOption.IGNORE_CASE)
+    private val CBRT_PAREN_REGEX = Regex("""∛\s*\(""")
+    private val CBRT_ATOM_REGEX = Regex("""∛\s*([+-]?(?:\d+(?:\.\d+)?|\.\d+|pi\b|e\b))""", RegexOption.IGNORE_CASE)
+    private val PERCENT_OF = Regex("""%\s*of\b\s*""", RegexOption.IGNORE_CASE)
     private val X_MULTIPLY_REGEX = Regex(
-        """([\d\)])(\s*)[xX](\s*)(?=[\d\(]|sqrt\b|abs\b|sin\b|cos\b|tan\b|log\b|ln\b|pi\b|e\b)""",
+        """([\d\)!])(\s*)[xX](\s*)(?=[\d\(]|sqrt\b|cbrt\b|abs\b|sin\b|cos\b|tan\b|log\b|ln\b|pi\b|e\b)""",
         RegexOption.IGNORE_CASE
     )
-    private val IMPLICIT_MULT_BEFORE_PAREN = Regex("""([\d\)])\s*\(""")
+    private val IMPLICIT_MULT_BEFORE_PAREN = Regex("""([\d\)!])\s*\(""")
     private val IMPLICIT_MULT_AFTER_PAREN = Regex("""\)\s*(\d)""")
     private val IMPLICIT_MULT_BEFORE_IDENT = Regex(
-        """([\d\)])\s*(?=(?:sqrt|abs|sin|cos|tan|log|ln|pi|e)\b)""",
+        """([\d\)!])\s*(?=(?:sqrt|cbrt|abs|sin|cos|tan|log|ln|pi|e)\b)""",
         RegexOption.IGNORE_CASE
     )
     private val IMPLICIT_MULT_CONST_PAREN = Regex("""\b(pi|e)\s*\(""", RegexOption.IGNORE_CASE)
@@ -51,6 +58,7 @@ object MathExpressionEvaluator {
      * - inserts explicit `*` for implicit multiplication (`2(3+4)` -> `2*(3+4)`, `3pi` -> `3*pi`)
      */
     fun normalizeOcrMath(raw: String): String {
+        if (raw.length > MAX_INPUT_LENGTH) return ""
         var s = raw.trim()
         if (s.isEmpty()) return ""
 
@@ -68,6 +76,8 @@ object MathExpressionEvaluator {
             .replace('−', '-')
             .replace('–', '-')
             .replace('—', '-')
+            .replace('！', '!')
+            .replace('％', '%')
             .replace("π", "pi")
             .replace("Π", "pi")
 
@@ -101,6 +111,11 @@ object MathExpressionEvaluator {
         s = SQRT_PAREN_REGEX.replace(s, "sqrt(")
         s = SQRT_ATOM_REGEX.replace(s, "sqrt($1)")
 
+        s = CBRT_PAREN_REGEX.replace(s, "cbrt(")
+        s = CBRT_ATOM_REGEX.replace(s, "cbrt($1)")
+        // Make "15% of 80" explicit without changing the meaning of "15 % 80".
+        s = PERCENT_OF.replace(s, "% * ")
+
         // Convert 'x' / 'X' used as multiplication between digits/parens/functions
         while (true) {
             val next = X_MULTIPLY_REGEX.replace(s, "$1$2*$3")
@@ -123,6 +138,7 @@ object MathExpressionEvaluator {
      * domain errors, or non-finite results (NaN / Infinite).
      */
     fun evaluate(rawInput: String): Result<MathResult> = runCatching {
+        require(rawInput.length <= MAX_INPUT_LENGTH) { "Expression is too long." }
         val normalized = normalizeOcrMath(rawInput)
         require(normalized.isNotBlank()) { "Expression is empty." }
 
@@ -175,6 +191,7 @@ object MathExpressionEvaluator {
         SLASH,
         CARET,
         PERCENT,
+        FACTORIAL,
         LPAREN,
         RPAREN
     }
@@ -214,6 +231,10 @@ object MathExpressionEvaluator {
                     tokens.add(Token(TokenType.CARET, "^"))
                     i++
                 }
+                ch == '!' -> {
+                    tokens.add(Token(TokenType.FACTORIAL, "!"))
+                    i++
+                }
                 ch == '%' -> {
                     tokens.add(Token(TokenType.PERCENT, "%"))
                     i++
@@ -239,6 +260,7 @@ object MathExpressionEvaluator {
                     }
                     val parsed = numStr.toDoubleOrNull()
                         ?: throw IllegalArgumentException("Invalid number literal: '$numStr'")
+                    require(parsed.isFinite()) { "Number is too large." }
                     tokens.add(Token(TokenType.NUMBER, numStr, parsed))
                 }
                 ch.isLetter() -> {
@@ -263,11 +285,12 @@ object MathExpressionEvaluator {
      *   term           := unary ( ('*' | '/' | binary '%') unary )*
      *   unary          := ('+' | '-') unary | power
      *   power          := postfix ( '^' unary )?     // right-associative
-     *   postfix        := primary ( postfix '%' )*
+     *   postfix        := primary '!'? ( postfix '%' )*
      *   primary        := NUMBER | '(' expression ')' | constant | function '(' expression ')'
      */
     private class Parser(private val tokens: List<Token>) {
         private var pos: Int = 0
+        private var depth = 0
 
         fun parse(): Double {
             val result = parseExpression()
@@ -303,6 +326,7 @@ object MathExpressionEvaluator {
                     }
                     else -> return left
                 }
+                if (!left.isFinite()) throw ArithmeticException("Arithmetic overflow.")
             }
         }
 
@@ -332,11 +356,15 @@ object MathExpressionEvaluator {
                     }
                     else -> return left
                 }
+                if (!left.isFinite()) throw ArithmeticException("Arithmetic overflow.")
             }
         }
 
+        // Every recursive descent through powers, signs, functions or groups
+        // passes here. Flat sums and products remain iterative.
         private fun parseUnary(): Double {
-            return when (peek()?.type) {
+            require(++depth <= MAX_NESTING) { "Expression is nested too deeply." }
+            val result = when (peek()?.type) {
                 TokenType.PLUS -> {
                     consume()
                     parseUnary()
@@ -347,6 +375,8 @@ object MathExpressionEvaluator {
                 }
                 else -> parsePower()
             }
+            depth--
+            return result
         }
 
         private fun parsePower(): Double {
@@ -365,6 +395,18 @@ object MathExpressionEvaluator {
 
         private fun parsePostfix(): Double {
             var value = parsePrimary()
+            if (peek()?.type == TokenType.FACTORIAL) {
+                consume()
+                // 170! is the largest factorial representable as a finite Double.
+                require(value in 0.0..170.0 && value % 1.0 == 0.0) {
+                    "Factorial needs a whole number from 0 through 170."
+                }
+                var product = BigInteger.ONE
+                for (factor in 2..value.toInt()) {
+                    product = product.multiply(BigInteger.valueOf(factor.toLong()))
+                }
+                value = product.toDouble()
+            }
             while (peek()?.type == TokenType.PERCENT && !isBinaryModuloFollowing()) {
                 consume()
                 value /= 100.0
@@ -404,7 +446,7 @@ object MathExpressionEvaluator {
                     when (token.text) {
                         "pi" -> Math.PI
                         "e" -> Math.E
-                        "sqrt", "abs", "sin", "cos", "tan", "log", "ln" -> {
+                        "sqrt", "cbrt", "abs", "sin", "cos", "tan", "log", "ln" -> {
                             val open = peek()
                             if (open?.type != TokenType.LPAREN) {
                                 throw IllegalArgumentException("Function '${token.text}' requires parentheses.")
@@ -431,6 +473,7 @@ object MathExpressionEvaluator {
                     if (arg < 0.0) throw ArithmeticException("Square root of negative number.")
                     sqrt(arg)
                 }
+                "cbrt" -> Math.cbrt(arg)
                 "abs" -> abs(arg)
                 "sin" -> sin(arg)
                 "cos" -> cos(arg)
