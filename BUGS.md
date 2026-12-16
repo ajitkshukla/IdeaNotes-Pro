@@ -1,3 +1,28 @@
+# IdeaNotes Pro | 3.2.6 tablet usability review
+
+This pass starts from 79af160, version 3.2.5 (58). Severity describes the prior risk. Tests cover logic and selected source contracts. The device checks below remain open.
+
+| ID | Severity | Evidence and change | Commit | Regression or device check |
+| --- | --- | --- | --- | --- |
+| LIB-01 | High | The sidebar trash button immediately deleted a note. Confirm the specific note, separate pin and delete, confirm PDF removal and reset pending replacements on note changes. Search now matches terms across title and body with contextual previews and filter reset. Settings keep provider key drafts separate. | 0ecc856, f612c4e | NoteSearchTest covers cross-field search, filters, long bodies and emoji. On tablet cancel deletion, rotate and switch providers. |
+| BACKUP-04 | High | Two picker returns could start transfers while autosave was suspended. Reserve one transfer, show file limits and external media details, and ask before restoring. | 928562e | SaveCancellationRegressionTest covers overlap and recording. Cancel restore and confirm current notes stay unchanged. |
+| AUDIO-02 | High | Review found a delayed memo could start during restore and target the wrong note. Reserve the active note before starting the recorder. | 594e43e | Delay memo startup during restore, then check the next start uses the restored ID. |
+| INK-05 | High | Clear ink and populated table edges were one tap away. Confirm removal, honor Pen Shortcuts and prioritize ink before typed text. | 303eec9 | CanvasRemovalTest checks populated edges. Try a pen over text and cancel clear in each layout. |
+| PDF-06 | High | Blank edits could remove notes and failed writes were easy to miss. Explicit deletion, retry, export copy and validated page navigation. | 540948f | PdfEditorInputTest covers page bounds and blank text. Test failed saves and search cancellation on tablet. |
+| AI-03 | Medium | A failed copy could launch web AI with an old clipboard item. Stop the launch on copy failure, improve microphone recovery messages and expose AI states to accessibility services. | 5537769 | WebAiPromptTest checks copy outcomes. Check browser and microphone handoff on device. |
+| EXT-01 | Medium | Destructive pack and model actions lacked confirmation. Add prompts, adaptive flashcards and task counts, template filtering and reset split-view scrolling. | 280051b | ProductivityUiTest checks adaptive sizing and search. Verify large font, repeated ratings and split view on tablet. |
+| REL-04 | Release gate | Bump Gradle, UAT 40 and both package checks to 3.2.6 (59). | 13ebe11 | Verify certificate and package before sharing. |
+
+Backups still have a 16 MiB import and export limit. Use a new backup filename and preserve linked files separately. Do not uninstall to update. No physical tablet upgrade or accessibility sign-off has been performed.
+
+## Signed tablet test build
+
+Independent review cleared e831554 for user testing after QA passed 167 JVM tests and [Actions verification](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49700112708) passed 1,020 tests across seven modules with zero skips. The counts overlap. Earlier [UAT failures](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49699160396) on 594e43e reflected outdated source assertions for the dictation label and PDF confirmation. e831554 requires both new behaviors. Independent QA rejected seven negative examples. The first attempt on e831554 failed resolving KSP and passed on retry.
+
+[Protected signing](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49701197875) repeated all 1,020 tests, matched the candidate unsigned digest and verified APK v3 with the original single signer. Package com.ideanotes.pro, Room v4 and migrations are unchanged. Main remains at 10368ff.
+
+[Download the signed ZIP](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49701197875/artifacts/16954829182). The SHA-256 of IdeaNotesPro-v3.2.6.apk is `c7cc5d960a0196b69f0878286def5d2a2041a2c96ff8bef1faf0eab1d70da072`.
+
 # IdeaNotes Pro | Integrity review 03
 
 [Candidate branch](https://github.com/ajitkshukla/IdeaNotes-Pro/tree/fix/integrity-03) based on cd8c97b. This tracker is maintained separately to preserve the exact tested commit. Earlier results follow below.
