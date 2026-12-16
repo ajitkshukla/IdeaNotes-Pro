@@ -219,10 +219,33 @@ private fun PointerType.isPen() = this == PointerType.Stylus || this == PointerT
 // page from the pen and remain there after the pen is lifted.
 internal class PdfPalmGuard {
     private var blocking = false
+    private var penAt: Long? = null
+    private var delayedPalm = false
 
-    fun suppressTouch(penContact: Boolean, touchPressed: Boolean): Boolean {
-        val suppress = penContact || blocking
-        blocking = suppress && touchPressed
+    fun suppressTouch(
+        penContact: Boolean,
+        touchPressed: Boolean,
+        uptimeMillis: Long = 0,
+        annotationEnabled: Boolean = false,
+        newSingleTouch: Boolean = false,
+        pinching: Boolean = false
+    ): Boolean {
+        if (penContact) penAt = uptimeMillis
+        // Any touch overlapping the pen must lift, even if another finger joins.
+        if (penContact || blocking) {
+            blocking = touchPressed
+            delayedPalm = false
+            return true
+        }
+        // A palm can land just after pen-up. Only quarantine a new single
+        // annotation contact, never pan-only navigation or an intentional pinch.
+        if (pinching) delayedPalm = false
+        val lastPen = penAt
+        if (annotationEnabled && newSingleTouch && !pinching && lastPen != null &&
+            uptimeMillis - lastPen in 0L..500L
+        ) delayedPalm = true
+        val suppress = delayedPalm
+        if (!touchPressed) delayedPalm = false
         return suppress
     }
 }
@@ -230,14 +253,24 @@ internal class PdfPalmGuard {
 internal fun pdfCanEditNote(tool: PdfMarkupTool): Boolean =
     tool == PdfMarkupTool.TEXT_NOTE || tool == PdfMarkupTool.STICKY_NOTE
 
-private fun Modifier.protectPdfViewport(engine: PdfPageRendererEngine) = pointerInput(engine) {
+private fun Modifier.protectPdfViewport(
+    engine: PdfPageRendererEngine,
+    annotationEnabled: androidx.compose.runtime.State<Boolean>
+) = pointerInput(engine) {
     awaitPointerEventScope {
         val guard = PdfPalmGuard()
         while (true) {
             val event = awaitPointerEvent(PointerEventPass.Initial)
+            val fingers = event.changes.count { it.type == PointerType.Touch && it.pressed }
             val suppress = guard.suppressTouch(
                 penContact = event.changes.any { it.type.isPen() && (it.pressed || it.previousPressed) },
-                touchPressed = event.changes.any { it.type == PointerType.Touch && it.pressed }
+                touchPressed = fingers > 0,
+                uptimeMillis = event.changes.firstOrNull()?.uptimeMillis ?: continue,
+                annotationEnabled = annotationEnabled.value,
+                newSingleTouch = fingers == 1 && event.changes.any {
+                    it.type == PointerType.Touch && it.pressed && !it.previousPressed
+                },
+                pinching = fingers >= 2
             )
             if (suppress) {
                 event.changes.forEach { if (it.type == PointerType.Touch) it.consume() }
@@ -330,6 +363,10 @@ fun PdfDocumentAnnotatorPane(
 
     var activeTool by remember(fileKey) { mutableStateOf(PdfMarkupTool.PEN) }
     var allowFingerDraw by remember(fileKey) { mutableStateOf(false) }
+    val touchCanAnnotate = rememberUpdatedState(
+        pdfCanEditNote(activeTool) || activeTool == PdfMarkupTool.SNIP_TO_NOTE ||
+            (allowFingerDraw && activeTool != PdfMarkupTool.PAN_ONLY)
+    )
     var activeColorArgb by remember(fileKey) { mutableStateOf(0xFF1565C0L) }
     var activeWidthNorm by remember(fileKey) { mutableFloatStateOf(0.0055f) }
     var zoomScale by remember(fileKey) { mutableFloatStateOf(1.0f) }
@@ -1239,7 +1276,7 @@ fun PdfDocumentAnnotatorPane(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .protectPdfViewport(engine)
+                            .protectPdfViewport(engine, touchCanAnnotate)
                             .horizontalScroll(hScrollState, enabled = zoomScale > 1.01f)
                     ) {
                         LazyColumn(
