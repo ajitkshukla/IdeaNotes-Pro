@@ -111,4 +111,20 @@ class OfflineMathTest {
         assertEquals(1.0, solve("tan(pi/4)").numericValue, 1e-12)
         assertEquals(1e-19, solve("tan(1e-19)").numericValue, 1e-32)
     }
+
+    @Test fun tangentRejectsPolesBeyond1024QuarterTurns() {
+        for (angle in listOf("1025*pi/2", "-1025*pi/2", "4294967297*pi/2")) {
+            val input = "tan($angle)"
+            assertTrue(input, MathExpressionEvaluator.evaluate(input).isFailure)
+        }
+    }
+
+    @Test fun tangentRemainsFiniteNearPositiveAndNegative1025QuarterTurns() {
+        for (angle in listOf("1025*pi/2", "-1025*pi/2")) {
+            val left = solve("tan($angle-1e-9)").numericValue
+            val right = solve("tan($angle+1e-9)").numericValue
+            assertTrue(angle, left.isFinite() && left > 9e8)
+            assertTrue(angle, right.isFinite() && right < -9e8)
+        }
+    }
 }
