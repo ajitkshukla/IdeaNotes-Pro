@@ -5,6 +5,10 @@ import com.ideanotes.pro.pdf.PdfViewportCachePolicy
 import com.ideanotes.pro.pdf.closePdfAfterRender
 import com.ideanotes.pro.pdf.pdfCacheWidthSufficient
 import com.ideanotes.pro.pdf.trimPdfCache
+import com.ideanotes.pro.pdf.trimPdfBytes
+import com.ideanotes.pro.pdf.PdfMarkupTool
+import com.ideanotes.pro.ui.PdfPalmGuard
+import com.ideanotes.pro.ui.pdfCanEditNote
 import com.ideanotes.pro.ui.PdfGesture
 import com.ideanotes.pro.ui.pdfGesture
 import kotlinx.coroutines.runBlocking
@@ -17,6 +21,46 @@ import org.junit.Test
 import java.util.concurrent.atomic.AtomicReference
 
 class PdfRendererRegressionTest {
+    @Test
+    fun palmStaysSuppressedUntilFinalLiftEvenWithNewPenStroke() {
+        val guard = PdfPalmGuard()
+        assertFalse(guard.suppressTouch(false, true))
+        assertTrue(guard.suppressTouch(true, true))
+        assertTrue(guard.suppressTouch(false, true))
+        assertTrue(guard.suppressTouch(true, true))
+        assertTrue(guard.suppressTouch(false, true))
+        assertTrue(guard.suppressTouch(false, false))
+        assertFalse(guard.suppressTouch(false, true))
+    }
+
+    @Test
+    fun penWithoutPalmDoesNotLockOutNextTouch() {
+        val guard = PdfPalmGuard()
+        assertTrue(guard.suppressTouch(true, false))
+        assertFalse(guard.suppressTouch(false, true))
+    }
+
+    @Test
+    fun drawingAcrossANoteCannotOpenItsTextEditor() {
+        assertEquals(
+            setOf(PdfMarkupTool.TEXT_NOTE, PdfMarkupTool.STICKY_NOTE),
+            PdfMarkupTool.entries.filter(::pdfCanEditNote).toSet()
+        )
+    }
+
+    @Test
+    fun pagesOfDifferentSizesStayWithinByteBudgetAcrossLargeJumps() {
+        val cache = linkedMapOf(0 to 12L, 1 to 8L, 2 to 16L, 999 to 12L)
+        cache.trimPdfBytes(center = 0, newest = 999, budget = 24L) { it }
+        assertEquals(setOf(0, 999), cache.keys)
+        for (page in 1000..5000 step 19) {
+            cache[page] = (page % 16 + 1).toLong()
+            cache.trimPdfBytes(center = page, newest = page, budget = 24L) { it }
+            assertTrue(cache.values.sum() <= 24L)
+            assertTrue(page in cache)
+        }
+    }
+
     @Test
     fun portraitAtLongEdgeLimitSatisfiesRepeatedWideRequest() {
         val requested = PdfViewportCachePolicy.MAX_BITMAP_LONG_EDGE_PX

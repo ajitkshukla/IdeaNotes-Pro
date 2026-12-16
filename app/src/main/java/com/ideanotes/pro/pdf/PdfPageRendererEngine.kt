@@ -31,6 +31,19 @@ internal fun <T> MutableMap<Int, T>.trimPdfCache(center: Int, limit: Int, newest
         .forEach { remove(it) }
 }
 
+// Page counts alone allow seven square 2048px pages to retain 112 MiB.
+// Drop only cache references. Visible Compose pages still own their bitmaps.
+internal fun <T> MutableMap<Int, T>.trimPdfBytes(
+    center: Int, newest: Int, budget: Long, bytes: (T) -> Long
+) {
+    var retained = values.sumOf(bytes)
+    while (retained > budget) {
+        val farthest = keys.filter { it != newest }.maxByOrNull { kotlin.math.abs(it - center) } ?: break
+        retained -= bytes(getValue(farthest))
+        remove(farthest)
+    }
+}
+
 // Outlive the composable, even if a native render still holds the lock on exit.
 internal fun closePdfAfterRender(mutex: Mutex, cleanup: () -> Unit) =
     CoroutineScope(Dispatchers.IO).launch { mutex.withLock { cleanup() } }
@@ -58,6 +71,8 @@ class PdfPageRendererEngine(val pdfFile: File) : Closeable {
 
     private val aspectRatioCache = ConcurrentHashMap<Int, Float>()
     private val renderCache = LinkedHashMap<Int, CachedPageBitmap>()
+    private val pageBudget = (Runtime.getRuntime().maxMemory() / 5)
+        .coerceIn(16L * 1024 * 1024, 64L * 1024 * 1024)
     private val thumbnailCache = LinkedHashMap<Int, Bitmap>()
 
     val pageCount: Int
@@ -153,6 +168,9 @@ class PdfPageRendererEngine(val pdfFile: File) : Closeable {
                                 renderCache.trimPdfCache(
                                     currentCenterPage, PdfViewportCachePolicy.MAX_RENDER_CACHE_PAGES, pageIndex
                                 )
+                                renderCache.trimPdfBytes(currentCenterPage, pageIndex, pageBudget) {
+                                    it.bitmap.allocationByteCount.toLong()
+                                }
                             }
                         }
                         bitmap
