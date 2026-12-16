@@ -167,6 +167,7 @@ import com.ideanotes.pro.ink.LassoSelectionHelper
 import com.ideanotes.pro.ink.PaperViewportCuller
 import com.ideanotes.pro.ink.PenGesture
 import com.ideanotes.pro.ink.PenGestureDetector
+import com.ideanotes.pro.ink.FreehandShape
 import com.ideanotes.pro.ink.ShapeKind
 import com.ideanotes.pro.ink.ShapeDrag
 import com.ideanotes.pro.ink.StylusDoubleTapDetector
@@ -344,6 +345,8 @@ fun UnifiedNoteCanvas(
     // The AndroidView child composition outlives note and tool changes.
     val latestInputMode by rememberUpdatedState(canvasInput.value)
     val typing = canvasInput.value == CanvasInputMode.TYPING
+    var tidyDrawings by remember { mutableStateOf(false) }
+    var tidyThisStroke by remember { mutableStateOf(false) }
     var snapAngles by remember { mutableStateOf(false) }
     var selectedShape by remember { mutableStateOf(ShapeKind.RECTANGLE) }
     var selectedColor by remember { mutableLongStateOf(inkPalette.first()) }
@@ -1178,6 +1181,7 @@ fun UnifiedNoteCanvas(
                 }
 
                 // Pen, Draw, Math, or Highlighter stroke start
+                tidyThisStroke = latestToolMode == InkToolMode.DRAW && tidyDrawings
                 strokeDownDocPos = Offset(docX, docY)
                 strokeDownTimeMs = ev.eventTime
                 strokeMaxTravelPx = 0f
@@ -1684,7 +1688,8 @@ fun UnifiedNoteCanvas(
                         ) == true)
                 }
                 if (!isOrphanTapDot) {
-                    latestOnStrokeCompleted(finishedStroke)
+                    val committed = if (isDrawMode && tidyThisStroke) FreehandShape.tidy(finishedStroke) else finishedStroke
+                    latestOnStrokeCompleted(committed)
                     scheduleAutoConvertIfNeeded()
                 }
             }
@@ -1793,6 +1798,18 @@ fun UnifiedNoteCanvas(
         CanvasZoomHelper.HIGHLIGHTER_PALETTE
     } else {
         inkPalette
+    }
+
+    @Composable
+    fun TidyDrawingChip() {
+        if (toolMode != InkToolMode.DRAW) return
+        FilterChip(
+            selected = tidyDrawings,
+            onClick = { tidyDrawings = !tidyDrawings },
+            label = { Text("Auto shapes") },
+            modifier = Modifier.sizeIn(minHeight = 48.dp),
+            colors = chipColors
+        )
     }
 
     @Composable
@@ -2150,6 +2167,7 @@ fun UnifiedNoteCanvas(
                             leadingIcon = { Icon(Icons.Default.Gesture, null, modifier = Modifier.size(16.dp)) },
                             colors = chipColors
                         )
+                        TidyDrawingChip()
 
                         FilterChip(
                             selected = toolMode == InkToolMode.MATH,
@@ -2412,6 +2430,7 @@ fun UnifiedNoteCanvas(
                         leadingIcon = { Icon(Icons.Default.Gesture, null, modifier = Modifier.size(16.dp)) },
                         colors = chipColors
                     )
+                    TidyDrawingChip()
 
                     FilterChip(
                         selected = toolMode == InkToolMode.MATH,
@@ -4761,6 +4780,7 @@ private fun PenShortcutsHelpDialog(onDismiss: () -> Unit) {
                 Text("• Double-tap ink or preview bar: Convert handwriting to text (or solve equation in Math mode).")
                 Text("• Draw mode: Freehand sketches preserved separately from handwriting-to-text OCR.")
                 Text("• With Pen Shortcuts on, scribble to erase ink first, or words if no ink overlaps. In a table, this clears both ink and cell text.")
+                Text("• Draw → Auto shapes: sketch a line or close a rectangle, oval or diamond in one stroke. Undo removes the result.")
                 Text("• Shapes: Choose Line or Arrow, then Snap 15° to draw at fixed angles.")
                 Text("• Move tool: Drag any handwritten word, phrase, or shape anywhere on the page.")
                 Text("• Vertical line (|) over text: Insert a space between characters/words.")
