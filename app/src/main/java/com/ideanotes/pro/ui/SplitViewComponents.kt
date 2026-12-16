@@ -2,7 +2,12 @@ package com.ideanotes.pro.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -71,17 +76,12 @@ fun SplitReferenceNotePane(
     val typography = MaterialTheme.typography
     var noteMenuExpanded by remember { mutableStateOf(false) }
 
-    val textBoxAttachments = remember(referenceAttachments) {
-        referenceAttachments.filter {
-            it.type.equals(AttachmentType.TEXT_BOX.name, ignoreCase = true) &&
-                it.uriOrUrl.isNotBlank()
-        }
+    // Attachment and selection flows can arrive in separate frames.
+    val textBoxAttachments = remember(referenceNote?.id, referenceAttachments) {
+        referenceAttachments.forPreview(referenceNote?.id, AttachmentType.TEXT_BOX)
     }
-    val imageAttachments = remember(referenceAttachments) {
-        referenceAttachments.filter {
-            it.type.equals(AttachmentType.IMAGE.name, ignoreCase = true) &&
-                it.uriOrUrl.isNotBlank()
-        }
+    val imageAttachments = remember(referenceNote?.id, referenceAttachments) {
+        referenceAttachments.forPreview(referenceNote?.id, AttachmentType.IMAGE)
     }
 
     Surface(
@@ -107,6 +107,7 @@ fun SplitReferenceNotePane(
                         border = BorderStroke(1.dp, colorScheme.outlineVariant),
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 48.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .clickable { noteMenuExpanded = true }
                     ) {
@@ -218,7 +219,7 @@ fun SplitReferenceNotePane(
                     Icon(
                         imageVector = Icons.Default.SwapHoriz,
                         contentDescription = "Swap split panes",
-                        tint = colorScheme.onSurfaceVariant,
+                        tint = androidx.compose.material3.LocalContentColor.current,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -230,7 +231,7 @@ fun SplitReferenceNotePane(
                     Icon(
                         imageVector = Icons.Default.Close,
                         contentDescription = "Close split view",
-                        tint = colorScheme.onSurfaceVariant,
+                        tint = androidx.compose.material3.LocalContentColor.current,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -279,6 +280,7 @@ fun SplitReferenceNotePane(
                             modifier = Modifier.weight(1f)
                         )
                         Surface(
+                            modifier = Modifier.widthIn(max = 112.dp),
                             shape = RoundedCornerShape(999.dp),
                             color = colorScheme.secondaryContainer
                         ) {
@@ -398,6 +400,16 @@ fun PageThumbnailStrip(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val safePageCount = pageCount.coerceAtLeast(1)
+    val selectedPage = currentPageIndex.coerceIn(0, safePageCount - 1)
+    val strip = rememberLazyListState()
+    LaunchedEffect(selectedPage, safePageCount) {
+        val layout = strip.layoutInfo
+        val visible = layout.visibleItemsInfo.any {
+            it.index == selectedPage && it.offset >= layout.viewportStartOffset &&
+                it.offset + it.size <= layout.viewportEndOffset
+        }
+        if (!visible) strip.scrollToItem(selectedPage)
+    }
 
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -406,16 +418,15 @@ fun PageThumbnailStrip(
         tonalElevation = 2.dp,
         border = BorderStroke(1.dp, colorScheme.outlineVariant)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 10.dp, vertical = 4.dp),
+        LazyRow(
+            state = strip,
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            for (index in 0 until safePageCount) {
-                val isSelected = index == currentPageIndex
+            items(safePageCount) { index ->
+                val isSelected = index == selectedPage
                 FilterChip(
                     selected = isSelected,
                     onClick = { onSelectPage(index) },
@@ -435,28 +446,30 @@ fun PageThumbnailStrip(
                 )
             }
 
-            AssistChip(
-                onClick = onAddPage,
-                label = {
-                    Text(
-                        text = "+ Page",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
-                        maxLines = 1
+            item(key = "add-page") {
+                AssistChip(
+                    onClick = onAddPage,
+                    label = {
+                        Text(
+                            text = "+ Page",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                            maxLines = 1
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = "Add page",
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    colors = AssistChipDefaults.assistChipColors(
+                        containerColor = colorScheme.secondaryContainer.copy(alpha = 0.5f),
+                        labelColor = colorScheme.onSecondaryContainer,
+                        leadingIconContentColor = colorScheme.onSecondaryContainer
                     )
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = "Add page",
-                        modifier = Modifier.size(16.dp)
-                    )
-                },
-                colors = AssistChipDefaults.assistChipColors(
-                    containerColor = colorScheme.secondaryContainer.copy(alpha = 0.5f),
-                    labelColor = colorScheme.onSecondaryContainer,
-                    leadingIconContentColor = colorScheme.onSecondaryContainer
                 )
-            )
+            }
         }
     }
 }

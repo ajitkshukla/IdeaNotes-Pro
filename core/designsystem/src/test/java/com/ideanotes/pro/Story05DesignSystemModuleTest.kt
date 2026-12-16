@@ -32,7 +32,7 @@ class Story05DesignSystemModuleTest {
     }
 
     @Test
-    fun eInkThemeSource_wrapsBothEInkModeBranchesInCompositionLocalProvider() {
+    fun eInkThemeSource_keepsEditorAtOneCallSiteInsideCompositionLocalProvider() {
         val source = locateDesignSystemFile("src/main/java/com/ideanotes/pro/ui/EInkTheme.kt").readText()
 
         assertTrue(
@@ -52,17 +52,13 @@ class Story05DesignSystemModuleTest {
         )
 
         val providerBlock = extractBlock(surfaceBlock, "CompositionLocalProvider(LocalEInkDisplayState provides")
-        val falseBranchIdx = providerBlock.indexOf("if (!eInkMode)")
-        val elseBranchIdx = providerBlock.indexOf("} else {")
-        assertTrue(
-            "CompositionLocalProvider must enclose both eInkMode == false and eInkMode == true branches",
-            falseBranchIdx >= 0 && elseBranchIdx > falseBranchIdx
-        )
+        val calls = Regex("""\bcontent\(\)""").findAll(providerBlock).toList()
+        assertEquals("A theme switch must preserve one editor call site", 1, calls.size)
+        assertTrue("The editor must precede the conditional paper overlay",
+            providerBlock.indexOf("if (eInkMode)") > calls.single().range.first)
+        assertTrue("The editor must not be split into separate display branches",
+            !providerBlock.contains("if (!eInkMode)"))
 
-        val falseBranchText = providerBlock.substring(falseBranchIdx, elseBranchIdx)
-        val trueBranchText = providerBlock.substring(elseBranchIdx)
-        assertTrue("eInkMode == false branch must invoke content()", falseBranchText.contains("content()"))
-        assertTrue("eInkMode == true branch must invoke content()", trueBranchText.contains("content()"))
     }
 
     @Test
