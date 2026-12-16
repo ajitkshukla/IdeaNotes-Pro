@@ -755,6 +755,35 @@ class NotesCoordinator(
         return current.size == reviewed.size && current.indices.all { current[it] === reviewed[it] }
     }
 
+    internal suspend fun recognizeFraction(noteId: Long?, reviewed: List<InkStroke>): String? {
+        val version = previewVersion.get()
+        fun current(): Boolean {
+            val state = _uiState.value
+            return noteId != null && state.activeNoteId == noteId && previewVersion.get() == version &&
+                state.detectedTable == null && !state.isPreviewLoading && !state.isConvertingHandwriting &&
+                !state.isPolishingHandwriting && matchesReviewedInk(reviewed)
+        }
+        if (!current()) return null
+        val strokes = inkEngine.ocrStrokes()
+        val (top, bottom) = withContext(computeDispatcher) {
+            if (HandDrawnTableDetector.detectTable(strokes) != null) null else FractionLayout.split(strokes)
+        } ?: return null
+        suspend fun read(group: List<InkStroke>): String? {
+            if (!current()) return null
+            val result = recognizer.recognize(group).getOrNull()?.trim() ?: return null
+            return result.takeIf { current() && it.isNotBlank() && it.length <= 1020 }
+        }
+        return try {
+            val numerator = read(top) ?: return null
+            val denominator = read(bottom) ?: return null
+            "($numerator)/($denominator)"
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     suspend fun keepPendingHandwritingAsInk() {
         val locked = inkEngine.lockPendingOcrStrokesAsInk()
         if (locked > 0) {

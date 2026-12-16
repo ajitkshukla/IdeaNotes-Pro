@@ -403,6 +403,9 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
             !current.isPolishingHandwriting && coordinator.matchesReviewedInk(ink)
     }
 
+    internal suspend fun recognizeFraction(noteId: Long?, reviewed: List<InkStroke>): String? =
+        coordinator.recognizeFraction(noteId, reviewed)
+
     internal fun appendReviewedCopy(
         noteId: Long?, preview: String?, ink: List<com.ideanotes.pro.ink.InkStroke>, text: String
     ): Boolean {

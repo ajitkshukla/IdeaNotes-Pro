@@ -266,6 +266,7 @@ fun UnifiedNoteCanvas(
     onAutoConvertHandwriting: (insertAtOffset: Int?) -> Unit = { offset -> onDoubleTapConvert(offset, false, null) },
     onFindOcrClusterAt: (Float, Float) -> Set<Int> = { _, _ -> emptySet() },
     onKeepHandwritingAsInk: () -> Unit = {},
+    onReadFraction: suspend (Long?, List<InkStroke>) -> String? = { _, _ -> null },
     onAppendReviewedCopy: (Long?, String?, List<InkStroke>, String) -> Boolean = { _, _, _, _ -> false },
     onShowStatus: (String) -> Unit,
     isPaged: Boolean = false,
@@ -422,6 +423,9 @@ fun UnifiedNoteCanvas(
                 calculatorNoteId = null
                 review = null
             },
+            readFraction = if (source.math && source.preview != null) {
+                { onReadFraction(activeNoteId, source.ink) }
+            } else null,
             append = { onAppendReviewedCopy(activeNoteId, source.preview, source.ink, it) }
         )
     }
@@ -4340,7 +4344,7 @@ fun UnifiedNoteCanvas(
 
                 // Floating Live Handwriting / Math Preview Bar (Double-tap to convert or solve)
                 val showLivePreviewBanner = !showLassoActionBar && (
-                    (hasHandwritingStrokes && (hasMeaningfulPreview || isPreviewLoading || isConverting || isPolishingHandwriting)) ||
+                    (hasHandwritingStrokes && (hasMeaningfulPreview || toolMode == InkToolMode.MATH || isPreviewLoading || isConverting || isPolishingHandwriting)) ||
                         detectedTableLabel != null
                     )
                 androidx.compose.animation.AnimatedVisibility(
@@ -4406,6 +4410,7 @@ fun UnifiedNoteCanvas(
                                         detectedTableLabel != null -> detectedTableLabel
                                         showMathResult -> mathSolutionPreview
                                         livePreview.isNotBlank() -> livePreview
+                                        isMathMode && !isPreviewLoading -> "Review handwritten math"
                                         isMathMode -> "Recognizing math expression..."
                                         else -> "Recognizing handwriting..."
                                     },
@@ -4418,7 +4423,8 @@ fun UnifiedNoteCanvas(
                                 Text(
                                     text = when {
                                         detectedTableLabel != null -> "Double-tap for interactive table, or insert as Markdown"
-                                        showMathResult -> "Math solved • Double-tap here or on ink to insert equation"
+                                        showMathResult -> "Tap Edit to review and add the solution"
+                                        isMathMode && livePreview.isBlank() && !isPreviewLoading -> "Tap Edit to read a stacked fraction"
                                         isMathMode -> "Math mode • Double-tap here or on ink to solve & insert"
                                         pendingInsertOffset != null -> "Live preview • Double-tap to insert at caret"
                                         else -> "Live preview • Double-tap a phrase to convert only it, or Keep as Ink"
@@ -4475,7 +4481,7 @@ fun UnifiedNoteCanvas(
                                 }
                                 Spacer(Modifier.width(6.dp))
                             }
-                            if (detectedTableLabel == null && livePreview.isNotBlank() &&
+                            if (detectedTableLabel == null && (livePreview.isNotBlank() || isMathMode) &&
                                 !isPreviewLoading && !isConverting && !isPolishingHandwriting
                             ) {
                                 IconButton(onClick = {

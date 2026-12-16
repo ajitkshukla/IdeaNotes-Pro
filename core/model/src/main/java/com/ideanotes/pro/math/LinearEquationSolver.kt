@@ -8,6 +8,12 @@ object CalculationPreview {
     fun render(input: String): String? {
         if (input.length > 2048) return null
         val source = input.trim().replace('＝', '=')
+        if (source.startsWith('∫') || source.startsWith("integrate(", ignoreCase = true)) {
+            return PolynomialIntegral.render(source)?.let { "$source = $it" }
+        }
+        when (source.substringBefore('(').trim().lowercase()) {
+            "det", "inv", "transpose", "mul" -> return MatrixMath.render(source)?.let { "$source = $it" }
+        }
         if (source.count { it == '=' } == 2) {
             return LinearEquationSolver.solveSystem(source)?.let { "$source  →  $it" }
         }
@@ -27,7 +33,20 @@ object LinearEquationSolver {
     private val zero = BigInteger.ZERO
     private val one = BigInteger.ONE
 
-    fun solve(raw: String): String? {
+    fun steps(input: String): List<String> {
+        if (input.length > 2048) return emptyList()
+        val work = mutableListOf<String>()
+        val result = when (input.count { it == '=' || it == '＝' }) {
+            1 -> solve(input.trim(), work)
+            2 -> solveSystem(input, work)
+            else -> null
+        } ?: return emptyList()
+        return work + result
+    }
+
+    fun solve(raw: String): String? = solve(raw, null)
+
+    private fun solve(raw: String, work: MutableList<String>?): String? {
         if (raw.length > 512) return null
         val expression = raw.replace('X', 'x').replace('＝', '=')
             .replace('×', '*').replace('·', '*').replace('÷', '/')
@@ -37,14 +56,13 @@ object LinearEquationSolver {
             val left = Parser(expression.substringBefore('=')).parse()
             val right = Parser(expression.substringAfter('=')).parse()
             val diff = left + -right
+            work?.add("Collect x terms and clear denominators  ${diff.a}x = ${-diff.b}")
             when {
                 diff.a == zero && diff.b == zero -> "All real x"
                 diff.a == zero -> "No solution"
                 else -> {
-                    val gcd = diff.a.gcd(diff.b)
-                    val denominator = diff.a.abs() / gcd
-                    val numerator = (if (diff.a.signum() < 0) diff.b else -diff.b) / gcd
-                    if (denominator == one) "x = $numerator" else "x = $numerator/$denominator"
+                    work?.add("Divide both sides by ${diff.a}  →  x = (${-diff.b}) / (${diff.a})")
+                    "x = " + ratio(-diff.b, diff.a)
                 }
             }
         } catch (_: IllegalArgumentException) {
@@ -52,7 +70,9 @@ object LinearEquationSolver {
         }
     }
 
-    fun solveSystem(raw: String): String? {
+    fun solveSystem(raw: String): String? = solveSystem(raw, null)
+
+    private fun solveSystem(raw: String, work: MutableList<String>?): String? {
         if (raw.length > 2048) return null
         val rows = raw.trim().replace("\r\n", "\n").replace('\r', '\n')
             .replace('X', 'x').replace('Y', 'y').replace('＝', '=')
@@ -70,6 +90,18 @@ object LinearEquationSolver {
             val det = p.a * q.yCoeff - q.a * p.yCoeff
             val dx = p.yCoeff * q.b - q.yCoeff * p.b
             val dy = q.a * p.b - p.a * q.b
+            if (work != null) {
+                work.add("Collect terms and clear denominators\n${p.row()}\n${q.row()}")
+                work.add("D = (${p.a})(${q.yCoeff}) − (${q.a})(${p.yCoeff}) = $det")
+                work.add("Dx = (${-p.b})(${q.yCoeff}) − (${-q.b})(${p.yCoeff}) = $dx")
+                work.add("Dy = (${p.a})(${-q.b}) − (${q.a})(${-p.b}) = $dy")
+                work.add(when {
+                    det != zero -> "Divide by D  →  x = ($dx)/($det), y = ($dy)/($det)"
+                    p.contradiction() || q.contradiction() -> "A row equates zero with a nonzero value."
+                    dx != zero || dy != zero -> "D is zero but a replacement determinant is nonzero."
+                    else -> "Both equations are consistent and impose at most one independent constraint."
+                })
+            }
             when {
                 det != zero -> "x = " + ratio(dx, det) + ", y = " + ratio(dy, det)
                 dx != zero || dy != zero || p.contradiction() || q.contradiction() ->
@@ -93,6 +125,8 @@ object LinearEquationSolver {
         val a: BigInteger, val b: BigInteger, val d: BigInteger,
         val hasVariable: Boolean, val yCoeff: BigInteger = BigInteger.ZERO
     ) {
+        fun row() = "${a}x " + (if (yCoeff.signum() < 0) "− " else "+ ") + "${yCoeff.abs()}y = ${-b}"
+
         fun contradiction() = a == zero && yCoeff == zero && b != zero
 
         operator fun unaryMinus() = copy(a = -a, b = -b, yCoeff = -yCoeff)

@@ -589,6 +589,65 @@ class SaveCancellationRegressionTest {
         points = listOf(InkPoint(x, 2f, time), InkPoint(x + 8f, 7f, time + 10L))
     )
 
+    private fun fractionStrokes(): List<InkStroke> = listOf(
+        sampleStroke(40f, 10L).copy(points = listOf(InkPoint(40f, 10f, 10L), InkPoint(40f, 35f, 20L))),
+        sampleStroke(10f, 30L).copy(points = listOf(InkPoint(10f, 50f, 30L), InkPoint(90f, 50f, 40L))),
+        sampleStroke(30f, 50L).copy(points = listOf(InkPoint(30f, 60f, 50L), InkPoint(55f, 78f, 60L)))
+    )
+
+    @Test
+    fun fractionRecognition_readsGroupsWithoutDividerAndPreservesNote() = runTest {
+        val ink = fractionStrokes()
+        val calls = mutableListOf<InkStroke>()
+        val editor = editor(recognition = { group ->
+            calls.add(group.single())
+            Result.success(" " + calls.size + " ")
+        })
+        ink.forEach { editor.addStroke(it) }
+        assertEquals("(1)/(2)", editor.recognizeFraction(a.id, ink))
+        assertEquals(2, calls.size)
+        assertTrue(calls[0] === ink[0] && calls[1] === ink[2])
+        assertTrue(editor.matchesReviewedInk(ink))
+        assertEquals(a.body, editor.uiState.value.body)
+        assertEquals(a.body, stored.getNoteById(a.id)?.body)
+    }
+
+    @Test
+    fun fractionRecognition_rejectsAmbiguousBarsAndStaleIdentityBeforeOcr() = runTest {
+        var calls = 0
+        val editor = editor(recognition = { calls++; Result.success("1") })
+        val ink = fractionStrokes()
+        ink.forEach { editor.addStroke(it) }
+        assertNull(editor.recognizeFraction(b.id, ink))
+        assertNull(editor.recognizeFraction(a.id, ink.map { it.copy() }))
+        val extraBar = ink[1].copy(points = listOf(InkPoint(10f, 42f, 70L), InkPoint(90f, 42f, 80L)))
+        editor.addStroke(extraBar)
+        assertNull(editor.recognizeFraction(a.id, ink + extraBar))
+        assertEquals(0, calls)
+        assertTrue(editor.matchesReviewedInk(ink + extraBar))
+    }
+
+    @Test
+    fun fractionRecognition_discardsDelayedResultAfterEqualLookingReplacement() = runTest {
+        val gate = Gate()
+        var calls = 0
+        val editor = editor(recognition = {
+            if (++calls == 2) gate.pause()
+            Result.success(calls.toString())
+        })
+        val ink = fractionStrokes()
+        ink.forEach { editor.addStroke(it) }
+        val reading = async { editor.recognizeFraction(a.id, ink) }
+        gate.entered.await()
+        editor.deleteSelectedStrokes(setOf(2))
+        val replacement = ink.last().copy()
+        editor.addStroke(replacement)
+        gate.release.complete(Unit)
+        assertNull(reading.await())
+        assertTrue(editor.matchesReviewedInk(ink.take(2) + replacement))
+        assertEquals(a.body, editor.uiState.value.body)
+    }
+
     @Test
     fun failedScratchUndoAndRedoPreservePendingTextAndInkForRetry() = runTest {
         val editor = editor()

@@ -11,9 +11,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
-import com.ideanotes.pro.math.CalculationPreview
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -22,6 +22,7 @@ internal fun InkReviewDialog(
     math: Boolean,
     fromInk: Boolean,
     dismiss: () -> Unit,
+    readFraction: (suspend () -> String?)? = null,
     append: (String) -> Boolean
 ) {
     // Only the standalone calculator can be restored without an ink identity check.
@@ -31,20 +32,29 @@ internal fun InkReviewDialog(
         remember { mutableStateOf(TextFieldValue(initial, TextRange(initial.length))) }
     }
     var overLimit by remember { mutableStateOf(false) }
+    var reading by remember { mutableStateOf(false) }
+    var revision by remember { mutableStateOf(0) }
+    var failedRead by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     fun edit(next: TextFieldValue) {
+        revision++
+        failedRead = false
         overLimit = math && !fromInk && next.text.length > 2048
         if (!overLimit) input = next
     }
     var stale by remember { mutableStateOf(false) }
     val source = input.text
-    var equation by remember(source, math) { mutableStateOf<String?>(null) }
+    var details by remember(source, math) { mutableStateOf(MathDetails()) }
+    var showSteps by remember(source) { mutableStateOf(false) }
+    val equation = details.answer
+    val plotting = math && source.trimStart().startsWith("plot(", true)
     var calculating by remember(source, math) {
         mutableStateOf(math && source.isNotBlank() && source.length <= 2048)
     }
     LaunchedEffect(source, math) {
         if (!calculating) return@LaunchedEffect
         delay(100)
-        equation = withContext(Dispatchers.Default) { CalculationPreview.render(source) }
+        details = withContext(Dispatchers.Default) { mathDetails(source) }
         calculating = false
     }
     var paragraphs by remember { mutableStateOf(false) }
@@ -61,6 +71,29 @@ internal fun InkReviewDialog(
                     label = { Text(if (math) "Expression" else "Recognized text") },
                     modifier = Modifier.fillMaxWidth(), maxLines = 5
                 )
+                if (math && fromInk && readFraction != null) {
+                    TextButton(enabled = !reading && !stale, onClick = {
+                        if (!reading && !stale) {
+                            reading = true
+                            failedRead = false
+                            val before = revision
+                            scope.launch {
+                                try {
+                                    val fraction = readFraction()
+                                    if (revision == before) {
+                                        if (fraction == null) failedRead = true
+                                        else edit(TextFieldValue(fraction, TextRange(fraction.length)))
+                                    }
+                                } finally {
+                                    reading = false
+                                }
+                            }
+                        }
+                    }) { Text(if (reading) "Reading…" else "Read fraction") }
+                    if (failedRead) {
+                        Text("Couldn’t read one fraction. Check the horizontal bar or edit the expression above.")
+                    }
+                }
                 if (fromInk && !math) {
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(selected = !paragraphs, onClick = { paragraphs = false }, label = { Text("Keep lines") })
@@ -87,29 +120,53 @@ internal fun InkReviewDialog(
                     }
                     Text(equation ?: when {
                         calculating -> "Calculating…"
-                        source.isBlank() -> "Try 2(x + 1) = 8 or ∛27 + 5!"
+                        source.isBlank() -> "Try an example"
                         input.text.length > 2048 -> "Use at most 2,048 characters."
+                        plotting -> "Try plot(x^2) or plot(sin(x)). Use up to 512 characters."
+                        '[' in source -> "Use up to 4 × 4 entries, as in det([1,2;3,4]). An inverse needs a nonzero determinant."
+                        source.trimStart().startsWith("integrate", true) || '∫' in source ->
+                            "Enter an expanded polynomial up to degree 32, such as integrate(x^2 + 1)."
                         source.contains('y', true) || ';' in source || '\n' in source ->
                             "Enter two linear equations in x and y, one per row. Use up to 512 characters per equation."
                         input.text.contains('x', ignoreCase = true) && '=' in input.text ->
                             "Use a linear equation in x (up to 512 characters). Use × to multiply."
                         else -> "Check the expression and its symbols."
                     }, style = MaterialTheme.typography.titleMedium)
+                    if (details.graph.isNotEmpty()) GraphPreview(details.graph)
+                    if (details.steps.isNotEmpty()) {
+                        TextButton(onClick = { showSteps = !showSteps }) {
+                            Text(if (showSteps) "Hide steps" else "Show steps")
+                        }
+                        if (showSteps) details.steps.forEachIndexed { index, step ->
+                            Text("${index + 1}. $step", style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
                     if (source.isBlank()) {
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            for ((label, example) in mathExamples) {
+                                SuggestionChip(onClick = {
+                                    if (input.text.isBlank()) edit(TextFieldValue(example, TextRange(0, example.length)))
+                                }, label = { Text(label) })
+                            }
+                        }
                         Text("For two equations, try x + y = 3 and x − y = 1 on separate rows.",
                             style = MaterialTheme.typography.bodySmall)
                     }
                 }
-                Text(if (fromInk) "Adds a copy at the end of this note and keeps the ink." else "Calculates offline. Add the result to the end of this note.")
+                Text(when {
+                    plotting -> "The graph is a preview. Only the formula is added to your note. Original ink stays in place."
+                    fromInk -> "Adds a copy at the end of this note and keeps the ink."
+                    else -> "Calculates offline. Add the result to the end of this note."
+                })
                 if (stale) Text("The note changed. Close and reopen this preview.", color = MaterialTheme.colorScheme.error)
             }
         },
         confirmButton = {
-            Button(enabled = output != null && !overLimit && !stale, onClick = {
-                if (source == input.text && !overLimit && !stale) {
+            Button(enabled = output != null && !overLimit && !stale && !reading, onClick = {
+                if (source == input.text && !overLimit && !stale && !reading) {
                     if (output != null && append(output)) dismiss() else stale = true
                 }
-            }) { Text(if (math) "Add calculation" else "Add text") }
+            }) { Text(if (plotting) "Add formula" else if (math) "Add calculation" else "Add text") }
         },
         dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } }
     )

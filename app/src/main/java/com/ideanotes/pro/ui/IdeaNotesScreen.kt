@@ -1584,6 +1584,7 @@ fun IdeaNotesScreen(
                                 bodyText = state.body,
                                 onBodyChange = { viewModel.updateBody(it) },
                                 onAppendReviewedCopy = viewModel::appendReviewedCopy,
+                                onReadFraction = viewModel::recognizeFraction,
                                 paperTemplate = state.paperTemplate,
                                 attachments = attachments,
                                 playingAudioUri = state.playingAudioUri,

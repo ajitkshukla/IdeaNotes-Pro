@@ -63,7 +63,9 @@ object MathExpressionEvaluator {
      * - converts `π` to `pi`
      * - inserts explicit `*` for implicit multiplication (`2(3+4)` -> `2*(3+4)`, `3pi` -> `3*pi`)
      */
-    fun normalizeOcrMath(raw: String): String {
+    fun normalizeOcrMath(raw: String): String = normalize(raw, graph = false)
+
+    private fun normalize(raw: String, graph: Boolean): String {
         if (raw.length > MAX_INPUT_LENGTH) return ""
         var s = raw.trim()
         if (s.isEmpty()) return ""
@@ -123,7 +125,7 @@ object MathExpressionEvaluator {
         s = PERCENT_OF.replace(s, "% * ")
 
         // Convert 'x' / 'X' used as multiplication between digits/parens/functions
-        while (true) {
+        while (!graph) {
             val next = X_MULTIPLY_REGEX.replace(s, "$1$2*$3")
             if (next == s) break
             s = next
@@ -165,6 +167,27 @@ object MathExpressionEvaluator {
             formattedResult = formatNumber(cleanValue),
             numericValue = cleanValue
         )
+    }
+
+    // The graph variable is a primary, never textual substitution. This preserves
+    // the sign of the base in x^2 and leaves ordinary OCR multiplication unchanged.
+    internal fun graphFunction(expression: String): (Double) -> Double {
+        val explicit = expression
+            .replace(Regex("""([πΠ]|[pP][iI])(?=[xX])"""), "$1*")
+            .replace(Regex("""√\s*[xX]\b"""), "sqrt(x)")
+            .replace(Regex("""∛\s*[xX]\b"""), "cbrt(x)")
+        val normalized = normalize(explicit, graph = true)
+        val tokens = ArrayList<Token>()
+        for (token in tokenize(normalized)) {
+            val prev = tokens.lastOrNull()
+            if ((token.text == "x" && (prev?.type == TokenType.NUMBER ||
+                    prev?.type == TokenType.RPAREN || prev?.text == "pi" || prev?.text == "e")) ||
+                (prev?.text == "x" && (token.type == TokenType.LPAREN || token.type == TokenType.IDENT))
+            ) tokens.add(Token(TokenType.STAR, "*"))
+            tokens.add(token)
+        }
+        require(tokens.isNotEmpty() && tokens.size <= 160)
+        return { x -> Parser(tokens, x).parse() }
     }
 
     internal fun formatNumber(value: Double): String {
@@ -299,7 +322,7 @@ object MathExpressionEvaluator {
      *   postfix        := primary '!'? ( postfix '%' )*
      *   primary        := NUMBER | '(' expression ')' | constant | function '(' expression ')'
      */
-    private class Parser(private val tokens: List<Token>) {
+    private class Parser(private val tokens: List<Token>, private val x: Double? = null) {
         private var pos: Int = 0
         private var depth = 0
 
@@ -455,6 +478,7 @@ object MathExpressionEvaluator {
                 TokenType.IDENT -> {
                     consume()
                     when (token.text) {
+                        "x" -> requireNotNull(x) { "Unknown identifier 'x'." }
                         "pi" -> Math.PI
                         "e" -> Math.E
                         "sqrt", "cbrt", "abs", "sin", "cos", "tan", "log", "ln" -> {
