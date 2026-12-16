@@ -84,4 +84,31 @@ class OfflineMathTest {
         assertEquals(1e-19, solve("sin(1e-19)").numericValue, 1e-32)
         assertTrue(solve("sin(pi+1e-15)").numericValue < 0.0)
     }
+
+    @Test fun tangentRejectsOddQuarterTurns() {
+        for (input in listOf("tan(pi/2)", "tan(-3*pi/2)", "tan(5*π/2)", "tan(pi/4 + pi/4)")) {
+            assertTrue(input, MathExpressionEvaluator.evaluate(input).isFailure)
+        }
+    }
+
+    @Test fun undefinedTangentCannotBeMaskedByOuterOperations() {
+        for (input in listOf("1/tan(pi/2)", "0*tan(-pi/2)", "tan(3*pi/2)^0")) {
+            assertTrue(input, MathExpressionEvaluator.evaluate(input).isFailure)
+        }
+    }
+
+    @Test fun tangentRemainsFiniteOnBothSidesOfPole() {
+        val left = solve("tan(pi/2-1e-15)").numericValue
+        val right = solve("tan(pi/2+1e-15)").numericValue
+        assertTrue(left.isFinite() && left > 1e14)
+        assertTrue(right.isFinite() && right < -1e14)
+    }
+
+    @Test fun tangentPreservesExactZerosAndOrdinaryValues() {
+        for (input in listOf("tan(0)", "tan(pi)", "tan(-2*pi)")) {
+            assertEquals(input, "0", solve(input).formattedResult)
+        }
+        assertEquals(1.0, solve("tan(pi/4)").numericValue, 1e-12)
+        assertEquals(1e-19, solve("tan(1e-19)").numericValue, 1e-32)
+    }
 }

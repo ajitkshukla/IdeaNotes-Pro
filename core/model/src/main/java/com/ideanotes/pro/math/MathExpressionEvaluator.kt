@@ -497,7 +497,12 @@ object MathExpressionEvaluator {
                 "abs" -> abs(arg)
                 "sin" -> if (isExactTrigZero(arg, false)) 0.0 else sin(arg)
                 "cos" -> if (isExactTrigZero(arg, true)) 0.0 else cos(arg)
-                "tan" -> if (isExactTrigZero(arg, false)) 0.0 else tan(arg)
+                "tan" -> when {
+                    isExactTrigZero(arg, true) ->
+                        throw ArithmeticException("Tangent is undefined at odd multiples of pi/2.")
+                    isExactTrigZero(arg, false) -> 0.0
+                    else -> tan(arg)
+                }
                 "log" -> {
                     if (arg <= 0.0) throw ArithmeticException("Logarithm of non-positive number.")
                     log10(arg)
