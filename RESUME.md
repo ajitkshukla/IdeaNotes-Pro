@@ -1,3 +1,7 @@
+## 3.4.0 · cleared for tablet signing
+
+5c2e29dbaad48feb39b8966b46134764c3ae68fb passed independent review, 258 independent JVM checks and [1,099 CI tests](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49887134295/attempts/2) after retrying KSP resolution. Counts overlap. QA's empty-stroke reproduction failed on d0e84f5 and passed on 5c2e29d. Unsigned digest 1983e5a3f45208c42af896193719480ecf204bde41e6808bea0852a8a62286a8. Protected signing requested. Main unchanged.
+
 ## Verification update
 
 Independent QA blocked d0e84f5 because text-only notes matched has:ink. Correction 5c2e29dbaad48feb39b8966b46134764c3ae68fb is now on fix/parity-01. [Corrected Actions](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49887134295). Require independent QA, review and CI on this replacement before signing.
