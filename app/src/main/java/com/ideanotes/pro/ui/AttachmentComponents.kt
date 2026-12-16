@@ -102,6 +102,44 @@ import com.ideanotes.pro.media.CropRect
 import com.ideanotes.pro.media.ImageTransformHelper
 import kotlin.math.roundToInt
 
+@Composable
+internal fun ConfirmCanvasRemoval(
+    title: String,
+    message: String,
+    action: String = "Remove",
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { Text(message, maxLines = 5, overflow = TextOverflow.Ellipsis) },
+        confirmButton = {
+            TextButton(onClick = {
+                onDismiss()
+                onConfirm()
+            }) { Text(action, color = MaterialTheme.colorScheme.error) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+
+internal enum class TableEdge(val label: String) {
+    LAST_ROW("row"), LAST_COLUMN("column");
+
+    fun populatedCells(table: CanvasTableData): Int = when (this) {
+        LAST_ROW -> table.cells.last().count { it.isNotEmpty() }
+        LAST_COLUMN -> table.cells.count { it.last().isNotEmpty() }
+    }
+
+    fun removeFrom(table: CanvasTableData) = when (this) {
+        LAST_ROW -> table.removeRow()
+        LAST_COLUMN -> table.removeCol()
+    }
+}
+
 /**
  * Renders static inline attachments (videos and links) cleanly inside the note column.
  * Image, text box, table, and audio attachments are rendered on the infinite canvas via their
@@ -137,6 +175,15 @@ fun InlineNoteAttachments(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         nonImageAttachments.forEach { item ->
+            var confirmRemoval by remember(item.noteId, item.id, item.uriOrUrl) { mutableStateOf(false) }
+            if (confirmRemoval) {
+                ConfirmCanvasRemoval(
+                    title = "Remove attachment?",
+                    message = "Remove this attachment from the note?\n${item.label}",
+                    onDismiss = { confirmRemoval = false },
+                    onConfirm = { onDeleteAttachment(item) }
+                )
+            }
             val type = runCatching { AttachmentType.valueOf(item.type) }
                 .getOrDefault(AttachmentType.LINK)
 
@@ -150,6 +197,9 @@ fun InlineNoteAttachments(
                     .clickable {
                         when (type) {
                             AttachmentType.LINK -> runCatching { uriHandler.openUri(item.uriOrUrl) }
+                                .onFailure {
+                                    android.widget.Toast.makeText(context, "Couldn’t open this link.", android.widget.Toast.LENGTH_SHORT).show()
+                                }
                             AttachmentType.AUDIO -> onToggleAudio(item.uriOrUrl)
                             AttachmentType.VIDEO -> {
                                 runCatching {
@@ -168,6 +218,8 @@ fun InlineNoteAttachments(
                                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                     }
                                     context.startActivity(intent)
+                                }.onFailure {
+                                    android.widget.Toast.makeText(context, "Couldn’t open this video.", android.widget.Toast.LENGTH_SHORT).show()
                                 }
                             }
                             AttachmentType.IMAGE, AttachmentType.TEXT_BOX, AttachmentType.TABLE, AttachmentType.PDF_DOCUMENT -> Unit
@@ -207,12 +259,12 @@ fun InlineNoteAttachments(
                         modifier = Modifier.weight(1f)
                     )
                     IconButton(
-                        onClick = { onDeleteAttachment(item) },
-                        modifier = Modifier.size(28.dp)
+                        onClick = { confirmRemoval = true },
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             Icons.Default.Close,
-                            contentDescription = "Remove",
+                            contentDescription = "Remove attachment ${item.label}",
                             modifier = Modifier.size(16.dp)
                         )
                     }
@@ -1729,6 +1781,27 @@ fun DraggableResizableTableCard(
         latestOnUpdateTableData(next)
     }
 
+    var pendingEdge by remember(attachment.id, tableData) { mutableStateOf<TableEdge?>(null) }
+
+    fun requestRemoval(edge: TableEdge) {
+        if (edge.populatedCells(tableData) == 0) emitTableUpdate(edge.removeFrom(tableData))
+        else pendingEdge = edge
+    }
+
+    pendingEdge?.let { edge ->
+        val count = edge.populatedCells(tableData)
+        val snapshot = tableData
+        ConfirmCanvasRemoval(
+            title = "Remove last ${edge.label}?",
+            message = if (count == 1) "One cell contains text that will be deleted."
+                      else "$count cells contain text that will be deleted.",
+            onDismiss = { pendingEdge = null },
+            onConfirm = {
+                if (snapshot == tableData) emitTableUpdate(edge.removeFrom(snapshot))
+            }
+        )
+    }
+
     val tableBackground = when {
         isEInkMode -> MaterialTheme.colorScheme.surface
         isDarkPaper -> Color(0xFF1E222D)
@@ -1999,7 +2072,7 @@ fun DraggableResizableTableCard(
                         enabled = tableData.rows > CanvasTableData.MIN_ROWS,
                         contentColor = toolbarContentColor,
                         contentDescription = "Remove table row",
-                        onClick = { emitTableUpdate(tableData.removeRow()) }
+                        onClick = { requestRemoval(TableEdge.LAST_ROW) }
                     )
                     TableControlChip(
                         label = "+C",
@@ -2013,7 +2086,7 @@ fun DraggableResizableTableCard(
                         enabled = tableData.cols > CanvasTableData.MIN_COLS,
                         contentColor = toolbarContentColor,
                         contentDescription = "Remove table column",
-                        onClick = { emitTableUpdate(tableData.removeCol()) }
+                        onClick = { requestRemoval(TableEdge.LAST_COLUMN) }
                     )
 
                     if (pageCount > 1 && latestOnMoveToPage != null) {
@@ -2417,6 +2490,18 @@ fun DraggableAudioCard(
     val latestOnDelete by rememberUpdatedState(onDeleteAttachment)
     val latestOnBoundsChanged by rememberUpdatedState(onBoundsChanged)
 
+    var confirmAudioRemoval by remember(attachment.noteId, attachment.id, attachment.uriOrUrl) {
+        mutableStateOf(false)
+    }
+    if (confirmAudioRemoval) {
+        ConfirmCanvasRemoval(
+            title = "Remove recording?",
+            message = "Remove this recording from the note?\n${attachment.label}",
+            onDismiss = { confirmAudioRemoval = false },
+            onConfirm = { latestOnDelete(latestAttachment) }
+        )
+    }
+
     fun Modifier.audioWindowDragPointerInput(
         coordsProvider: () -> LayoutCoordinates?
     ): Modifier = pointerInput(attachment.id) {
@@ -2533,7 +2618,7 @@ fun DraggableAudioCard(
             }
             IconButton(
                 onClick = { latestOnToggleAudio(latestAttachment.uriOrUrl) },
-                modifier = Modifier.size(32.dp)
+                modifier = Modifier.size(48.dp)
             ) {
                 Icon(
                     imageVector = if (isPlaying) Icons.Default.Stop else Icons.Default.PlayArrow,
@@ -2569,7 +2654,7 @@ fun DraggableAudioCard(
                     renameText = latestAttachment.label
                     showRenameDialog = true
                 },
-                modifier = Modifier.size(30.dp)
+                modifier = Modifier.size(48.dp)
             ) {
                 Icon(
                     imageVector = Icons.Default.Edit,
@@ -2578,8 +2663,8 @@ fun DraggableAudioCard(
                 )
             }
             IconButton(
-                onClick = { latestOnDelete(latestAttachment) },
-                modifier = Modifier.size(30.dp)
+                onClick = { confirmAudioRemoval = true },
+                modifier = Modifier.size(48.dp)
             ) {
                 Icon(
                     imageVector = Icons.Default.Close,

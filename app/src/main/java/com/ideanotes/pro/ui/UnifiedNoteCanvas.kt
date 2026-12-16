@@ -342,6 +342,16 @@ fun UnifiedNoteCanvas(
     var penWidth by remember { mutableFloatStateOf(PEN_DEFAULT_WIDTH) }
     var highlighterWidth by remember { mutableFloatStateOf(HIGHLIGHTER_DEFAULT_WIDTH) }
     var penShortcutsEnabled by remember { mutableStateOf(true) }
+    var confirmClear by remember(activeNoteId, strokes) { mutableStateOf(false) }
+    if (confirmClear) {
+        ConfirmCanvasRemoval(
+            title = "Clear all ink?",
+            message = "This removes all handwriting, drawings and highlights across this note. Typed text and attachments stay in place.",
+            action = "Clear ink",
+            onDismiss = { confirmClear = false },
+            onConfirm = onClear
+        )
+    }
     var showShortcutsDialog by remember { mutableStateOf(false) }
     var showExpandedTools by remember { mutableStateOf(false) }
     var showMinimalColorStrip by remember { mutableStateOf(false) }
@@ -1492,7 +1502,7 @@ fun UnifiedNoteCanvas(
 
                 // 2. Dense Target-Gated Scribble-to-Erase (ONLY activates when directly overlapping
                 //    existing ink strokes OR actual typed characters—never deletes cursive on blank space!)
-                if (latestToolMode == InkToolMode.PEN || latestToolMode == InkToolMode.MATH) {
+                if (latestPenShortcuts && (latestToolMode == InkToolMode.PEN || latestToolMode == InkToolMode.MATH)) {
                     val strokeBox = finishedStroke.boundingBox()
                     val isOverTable = strokeBox != null && isOverTableCard(strokeBox.centerX, strokeBox.centerY)
                     val scribbleBounds = PenGestureDetector.detectScribble(finishedStroke, compactMode = isOverTable)
@@ -1509,7 +1519,7 @@ fun UnifiedNoteCanvas(
                         val clearedTableCell = latestOnScribbleClearTableCell(scx, scy, density.density)
                         val overTable = isOverTableCard(scx, scy)
                         val layout = textLayoutResult
-                        val hitsTypedText = if (!clearedTableCell && !overTable && layout != null && textFieldValue.text.isNotEmpty() && textContentHeightPx > 0f) {
+                        val hitsTypedText = if (!hitsExistingInk && !clearedTableCell && !overTable && layout != null && textFieldValue.text.isNotEmpty() && textContentHeightPx > 0f) {
                             runCatching {
                                 val localCenterY = scribbleBounds.centerY - textOriginYPx
                                 if (localCenterY !in -16f..(textContentHeightPx + 18f)) {
@@ -2139,8 +2149,8 @@ fun UnifiedNoteCanvas(
                             colors = chipColors
                         )
 
-                        IconButton(onClick = onClear, enabled = strokes.isNotEmpty(), modifier = Modifier.size(34.dp)) {
-                            Icon(Icons.Default.DeleteSweep, contentDescription = "Clear ink")
+                        IconButton(onClick = { confirmClear = true }, enabled = strokes.isNotEmpty(), modifier = Modifier.size(34.dp)) {
+                            Icon(Icons.Default.DeleteSweep, contentDescription = "Clear all ink in this note")
                         }
                     }
 
@@ -2485,8 +2495,8 @@ fun UnifiedNoteCanvas(
                     ) {
                         Icon(Icons.AutoMirrored.Filled.Redo, contentDescription = "Redo ink")
                     }
-                    IconButton(onClick = onClear, enabled = strokes.isNotEmpty(), modifier = Modifier.size(34.dp)) {
-                        Icon(Icons.Default.DeleteSweep, contentDescription = "Clear ink")
+                    IconButton(onClick = { confirmClear = true }, enabled = strokes.isNotEmpty(), modifier = Modifier.size(34.dp)) {
+                        Icon(Icons.Default.DeleteSweep, contentDescription = "Clear all ink in this note")
                     }
                 }
 
@@ -4298,12 +4308,12 @@ fun UnifiedNoteCanvas(
                             }
                             Spacer(Modifier.width(4.dp))
                             IconButton(
-                                onClick = onClear,
+                                onClick = { confirmClear = true },
                                 modifier = Modifier.size(32.dp)
                             ) {
                                 Icon(
-                                    Icons.Default.Close,
-                                    contentDescription = "Clear ink",
+                                    Icons.Default.DeleteSweep,
+                                    contentDescription = "Clear all ink in this note",
                                     tint = contentColor,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -4651,7 +4661,7 @@ private fun PenShortcutsHelpDialog(onDismiss: () -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("• Double-tap ink or preview bar: Convert handwriting to text (or solve equation in Math mode).")
                 Text("• Draw mode: Freehand sketches preserved separately from handwriting-to-text OCR.")
-                Text("• Scribble back-and-forth: Erase handwriting strokes OR typed words underneath.")
+                Text("• With Pen Shortcuts on, scribble to erase ink first, or words if no ink overlaps. In a table, this clears both ink and cell text.")
                 Text("• Move tool: Drag any handwritten word, phrase, or shape anywhere on the page.")
                 Text("• Vertical line (|) over text: Insert a space between characters/words.")
                 Text("• Return gesture (↓ then ←) over text: Insert a new line.")
