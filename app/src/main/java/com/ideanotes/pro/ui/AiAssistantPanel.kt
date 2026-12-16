@@ -61,6 +61,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
@@ -548,11 +553,11 @@ fun AiAssistantPanel(
                                     text = aiError,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onErrorContainer,
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }
                                 )
                                 IconButton(
                                     onClick = onDismissError,
-                                    modifier = Modifier.size(24.dp)
+                                    modifier = Modifier.size(48.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Close,
@@ -725,7 +730,9 @@ fun AiAssistantPanel(
                 ) {
                     IconButton(
                         onClick = onToggleWebSearch,
-                        modifier = Modifier.size(34.dp)
+                        modifier = Modifier.size(48.dp).semantics {
+                            stateDescription = if (webSearchEnabled) "On" else "Off"
+                        }
                     ) {
                         Icon(
                             imageVector = Icons.Default.Public,
@@ -762,7 +769,9 @@ fun AiAssistantPanel(
                             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                             keyboardActions = KeyboardActions(onSend = { submitPrompt() }),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth().semantics {
+                                contentDescription = "AI prompt"
+                            }
                         )
                     }
 
@@ -776,7 +785,7 @@ fun AiAssistantPanel(
                         } else {
                             Color.Transparent
                         },
-                        modifier = Modifier.size(34.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
