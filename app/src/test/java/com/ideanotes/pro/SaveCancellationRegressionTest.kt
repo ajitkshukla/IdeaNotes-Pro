@@ -11,6 +11,7 @@ import com.ideanotes.pro.ink.InkPoint
 import com.ideanotes.pro.ink.InkStroke
 import com.ideanotes.pro.ink.StrokeJsonCodec
 import com.ideanotes.pro.ui.NotesCoordinator
+import com.ideanotes.pro.ui.TextDocument
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
@@ -220,6 +221,32 @@ class SaveCancellationRegressionTest {
         val payload = BackupCodec.decode(editor.createBackupJson())
         assertEquals(b, payload.notes.single { it.id == b.id })
         assertEquals(listOf(memo), payload.attachments)
+    }
+
+    @Test
+    fun slowTextImportCreatesNewNoteWithoutChangingSubsequentSelection() = runTest {
+        val editor = editor()
+        val target = editor.textImportTarget()
+        editor.updateBodyInMemory("preserved")
+        editor.selectNoteByIdAsync(b.id)
+        editor.importTextCopy(target, TextDocument("Imported", "new content"))
+        assertEquals("preserved", stored.getNoteById(a.id)?.body)
+        assertEquals(b, stored.getNoteById(b.id))
+        assertEquals(b.id, editor.uiState.value.activeNoteId)
+        val imported = stored.getAllNotesSnapshot().single { it.id != a.id && it.id != b.id }
+        assertEquals("Imported", imported.title)
+        assertEquals("new content", imported.body)
+    }
+
+    @Test
+    fun textImportSavesDraftBeforeOpeningTheNewNote() = runTest {
+        val editor = editor()
+        editor.updateBodyInMemory("current draft")
+        editor.importTextCopy(editor.textImportTarget(), TextDocument("Copy", "incoming"))
+        assertEquals("current draft", stored.getNoteById(a.id)?.body)
+        assertEquals("incoming", editor.uiState.value.body)
+        assertEquals("Copy", editor.uiState.value.title)
+        assertEquals(3, stored.getAllNotesSnapshot().size)
     }
 
     @Test
