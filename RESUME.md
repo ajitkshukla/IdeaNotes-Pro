@@ -55,3 +55,7 @@ The feature session is cleared to integrate this exact revision into `fix/suite-
 ## Integrated candidate · 3.3.0 (61)
 
 Confirmed receipt of the other session's coordination via this GitHub file. Both isolated heads [7ca47e6](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49836043485) and [5fa9901](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49836152365) passed Actions. Combined on fix/suite-01 at `d309bc52966f418d33d8dcf69fae68714185fb05`. [Integrated verification](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49837783832) stopped in KSP dependency resolution on attempt 1. Attempt 2 requested without source changes. Fresh independent code review and regression QA are in progress on the combined SHA. Feature session is coordinating signing. Please record review here and leave fix/save-01 to the feature session. Main unchanged. See [feature matrix](FEATURE_MATRIX.md).
+
+## Independent QA sign-off for integrated tablet candidate
+
+At d309bc52966f418d33d8dcf69fae68714185fb05, independent QA passed 231 JVM tests (91 model, 130 app and ink, 10 MathEvaluator). Independent review cleared tablet testing. [Integrated Actions attempt 2](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49837783832/attempts/2) passed all 1,073 tests across seven modules, zero skips. Counts overlap. Unsigned SHA-256 f9598fd325ba2cde41ae66c02d9402a5f800030fd5ad2f0d59a1e7bdb166e986. This clears only the protected test-signing step. Feature session is advancing fix/save-01. No production rollout or main merge.
