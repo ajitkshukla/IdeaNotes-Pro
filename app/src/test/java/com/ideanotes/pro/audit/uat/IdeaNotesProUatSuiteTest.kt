@@ -3534,8 +3534,8 @@ class IdeaNotesProUatSuiteTest {
                 .containsMatchIn(screenSrc)
         )
         assertTrue(
-            "IdeaNotesScreen.kt dictation pill Done button must enforce 48dp min height",
-            Regex("""FilledTonalButton\([\s\S]{0,320}?onStartDictation\(\)[\s\S]{0,180}?\.heightIn\(min\s*=\s*48\.dp\)[\s\S]{0,160}?Text\("Done"\)""")
+            "Done must stop dictation with a 48dp minimum touch height and an accessible label",
+            Regex("""FilledTonalButton\([\s\S]{0,320}?onStartDictation\(\)[\s\S]{0,180}?\.heightIn\(min\s*=\s*48\.dp\)\.semantics\s*\{\s*contentDescription = "Stop dictation"\s*\}\s*\)\s*\{\s*Text\("Done"\)""")
                 .containsMatchIn(screenSrc)
         )
 
@@ -6706,8 +6706,13 @@ class IdeaNotesProUatSuiteTest {
                     .containsMatchIn(screenSrc)
         )
         assertTrue(
-            "IdeaNotesScreen PDF top banner chip must include a trailing remove IconButton calling viewModel.removeAttachment",
-            Regex("""AssistChip\([\s\S]{0,1000}?text = "PDF: \$\{att\.label\}"[\s\S]{0,600}?trailingIcon\s*=\s*\{[\s\S]{0,400}?viewModel\.removeAttachment\(att\)[\s\S]{0,400}?Icons\.Default\.Close""")
+            "The PDF close button must request confirmation for its attachment, never remove on tap",
+            Regex("""AssistChip\([\s\S]{0,1000}?text = "PDF: \$\{att\.label\}"[\s\S]{0,600}?trailingIcon\s*=\s*\{\s*IconButton\(\s*onClick = \{ pendingPdfRemoval = att\.id \}[\s\S]{0,400}?Icons\.Default\.Close""")
+                .containsMatchIn(screenSrc)
+        )
+        assertTrue(
+            "Only confirmation for the matching attachment on the current note may remove the PDF",
+            Regex("""pendingPdfRemoval\?\.let \{ id ->\s*attachments\.firstOrNull \{ it\.id == id && it\.noteId == state\.activeNoteId \}\?\.let \{ pdf ->\s*ConfirmRemoval\([\s\S]{0,300}?"Remove", \{ pendingPdfRemoval = null \}\s*\) \{\s*pendingPdfRemoval = null\s*viewModel\.removeAttachment\(pdf\)""")
                 .containsMatchIn(screenSrc)
         )
         val attachmentComponentsSrc = File(rootDir, "app/src/main/java/com/ideanotes/pro/ui/AttachmentComponents.kt").readText()
