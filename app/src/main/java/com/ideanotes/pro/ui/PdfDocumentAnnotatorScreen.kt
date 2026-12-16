@@ -112,6 +112,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
@@ -208,6 +209,37 @@ private data class SnipSelection(
 )
 
 private fun PointerType.isPen() = this == PointerType.Stylus || this == PointerType.Eraser
+
+// One guard for the entire scroll viewport. A palm can rest on a different
+// page from the pen and remain there after the pen is lifted.
+internal class PdfPalmGuard {
+    private var blocking = false
+
+    fun suppressTouch(penContact: Boolean, touchPressed: Boolean): Boolean {
+        val suppress = penContact || blocking
+        blocking = suppress && touchPressed
+        return suppress
+    }
+}
+
+internal fun pdfCanEditNote(tool: PdfMarkupTool): Boolean =
+    tool == PdfMarkupTool.TEXT_NOTE || tool == PdfMarkupTool.STICKY_NOTE
+
+private fun Modifier.protectPdfViewport(engine: PdfPageRendererEngine) = pointerInput(engine) {
+    awaitPointerEventScope {
+        val guard = PdfPalmGuard()
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            val suppress = guard.suppressTouch(
+                penContact = event.changes.any { it.type.isPen() && (it.pressed || it.previousPressed) },
+                touchPressed = event.changes.any { it.type == PointerType.Touch && it.pressed }
+            )
+            if (suppress) {
+                event.changes.forEach { if (it.type == PointerType.Touch) it.consume() }
+            }
+        }
+    }
+}
 
 internal enum class PdfGesture { PEN, PINCH, SINGLE }
 
@@ -1185,7 +1217,10 @@ fun PdfDocumentAnnotatorPane(
                     val hScrollState = rememberScrollState()
 
                     // Prefetch nearby pages using PdfViewportCachePolicy
-                    LaunchedEffect(currentPage, pageRenderWidthPx, pageCount) {
+                    LaunchedEffect(engine, currentPage, pageRenderWidthPx, listState.isScrollInProgress) {
+                        // Give visible pages priority while flinging, scrubbing or zooming.
+                        if (listState.isScrollInProgress) return@LaunchedEffect
+                        delay(150L)
                         val prefetchPages = PdfViewportCachePolicy.pagesToPrefetch(
                             currentPage = currentPage,
                             pageCount = pageCount
@@ -1202,6 +1237,7 @@ fun PdfDocumentAnnotatorPane(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
+                            .protectPdfViewport(engine)
                             .horizontalScroll(hScrollState, enabled = zoomScale > 1.01f)
                     ) {
                         LazyColumn(
@@ -1219,10 +1255,10 @@ fun PdfDocumentAnnotatorPane(
                                 count = pageCount,
                                 key = { pageIdx -> "pdf_page_$pageIdx" }
                             ) { pageIndex ->
-                                val pageStrokes = remember(annotationRevision, pageIndex) {
+                                val pageStrokes = remember(engine, annotationRevision, pageIndex) {
                                     annotationEngine.strokesForPage(pageIndex)
                                 }
-                                val pageStickyNotes = remember(annotationRevision, pageIndex) {
+                                val pageStickyNotes = remember(engine, annotationRevision, pageIndex) {
                                     annotationEngine.stickyNotesForPage(pageIndex)
                                 }
                                 PdfAnnotatablePageItem(
@@ -1775,8 +1811,10 @@ private fun PdfAnnotatablePageItem(
     val density = LocalDensity.current
     var aspectRatio by remember(engine, pageIndex) { mutableFloatStateOf(0.7727f) }
     var pageBitmap by remember(engine, pageIndex) { mutableStateOf<Bitmap?>(null) }
-    var liveStroke by remember(pageIndex) { mutableStateOf<PdfPageStroke?>(null) }
-    var liveSnip by remember(pageIndex) { mutableStateOf<SnipSelection?>(null) }
+    var renderFailed by remember(engine, pageIndex) { mutableStateOf(false) }
+    var renderAttempt by remember(engine, pageIndex) { mutableIntStateOf(0) }
+    var liveStroke by remember(engine, pageIndex) { mutableStateOf<PdfPageStroke?>(null) }
+    var liveSnip by remember(engine, pageIndex) { mutableStateOf<SnipSelection?>(null) }
 
     val latestTool by rememberUpdatedState(activeTool)
     val latestAllowFinger by rememberUpdatedState(allowFingerDraw)
@@ -1792,7 +1830,8 @@ private fun PdfAnnotatablePageItem(
         aspectRatio = engine.getPageAspectRatio(pageIndex)
     }
 
-    LaunchedEffect(engine, pageIndex, requestedWidthPx) {
+    LaunchedEffect(engine, pageIndex, requestedWidthPx, renderAttempt) {
+        renderFailed = false
         val rendered = engine.renderPage(
             pageIndex = pageIndex,
             requestedWidthPx = requestedWidthPx,
@@ -1800,9 +1839,13 @@ private fun PdfAnnotatablePageItem(
         )
         if (rendered != null) {
             pageBitmap = rendered
+        } else if (pageBitmap == null) {
+            renderFailed = true
         }
     }
 
+    val ready = pageBitmap != null
+    val orderedStrokes = remember(strokes) { strokes.sortedBy { if (it.isHighlighter) 0 else 1 } }
     Column(modifier = modifier) {
         BoxWithConstraints(
             modifier = Modifier
@@ -1812,13 +1855,17 @@ private fun PdfAnnotatablePageItem(
                 .clip(RoundedCornerShape(4.dp))
                 .background(Color.White)
                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(4.dp))
-                .pointerInput(pageIndex) {
+                .pointerInput(engine, pageIndex, ready) {
+                    if (!ready) return@pointerInput
                     awaitPointerEventScope {
                         var pending: PointerEvent? = null
                         while (true) {
                             val event = pending ?: awaitPointerEvent()
                             pending = null
                             val gesture = event.pdfGesture()
+                            if (gesture != PdfGesture.PEN &&
+                                event.changes.any { it.type == PointerType.Touch && it.isConsumed }
+                            ) continue
                             if (gesture == PdfGesture.PINCH) {
                                 liveStroke = null
                                 liveSnip = null
@@ -1833,7 +1880,7 @@ private fun PdfAnnotatablePageItem(
                             }
 
                             val down = event.changes.firstOrNull {
-                                it.pressed && !it.previousPressed && (gesture != PdfGesture.PEN || it.type.isPen())
+                                !it.isConsumed && it.pressed && !it.previousPressed && (gesture != PdfGesture.PEN || it.type.isPen())
                             } ?: continue
                             val pointerType = down.type
                             val isStylusOrEraser = pointerType.isPen()
@@ -1843,7 +1890,9 @@ private fun PdfAnnotatablePageItem(
                                     move.changes.forEach { if (it.type == PointerType.Touch) it.consume() }
                                     return false
                                 }
-                                if (move.pdfGesture() == PdfGesture.SINGLE) return false
+                                if (move.pdfGesture() == PdfGesture.SINGLE) {
+                                    return move.changes.any { it.type == PointerType.Touch && it.isConsumed }
+                                }
                                 // Replay this event so the outer loop sees the initial pen down.
                                 pending = move
                                 return true
@@ -1920,11 +1969,10 @@ private fun PdfAnnotatablePageItem(
                             if (currentTool == PdfMarkupTool.STICKY_NOTE || currentTool == PdfMarkupTool.TEXT_NOTE) {
                                 val startPos = down.position
                                 var maxDrag = 0f
-                                var cancelled = false
+                                var released = false
                                 while (true) {
                                     val moveEvent = awaitPointerEvent()
                                     if (interruptTouch(moveEvent)) {
-                                        cancelled = true
                                         break
                                     }
                                     val change = moveEvent.changes.firstOrNull { it.id == pointerId } ?: break
@@ -1934,9 +1982,12 @@ private fun PdfAnnotatablePageItem(
                                     ).toFloat()
                                     if (dist > maxDrag) maxDrag = dist
                                     change.consume()
-                                    if (!change.pressed) break
+                                    if (!change.pressed) {
+                                        released = true
+                                        break
+                                    }
                                 }
-                                if (!cancelled && maxDrag < 28f) {
+                                if (released && maxDrag < viewConfiguration.touchSlop) {
                                     latestTapSticky(startNx, startNy, currentTool == PdfMarkupTool.TEXT_NOTE)
                                 }
                                 continue
@@ -2037,21 +2088,26 @@ private fun PdfAnnotatablePageItem(
                     contentAlignment = Alignment.Center
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            text = "Rendering page ${pageIndex + 1}...",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.Gray
-                        )
+                        if (renderFailed) {
+                            Text("Could not render page ${pageIndex + 1}", color = Color.DarkGray)
+                            Button(onClick = { renderAttempt++ }) { Text("Retry page") }
+                        } else {
+                            CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = "Rendering page ${pageIndex + 1}...",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.Gray
+                            )
+                        }
                     }
                 }
             }
 
             // Vector Markup & Live Snip Marquee Overlay
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val ordered = strokes.sortedBy { if (it.isHighlighter) 0 else 1 }
-                for (stroke in ordered) {
+                if (!ready) return@Canvas
+                for (stroke in orderedStrokes) {
                     drawNormalizedPdfPageStroke(stroke)
                 }
                 liveStroke?.let { current ->
@@ -2096,7 +2152,11 @@ private fun PdfAnnotatablePageItem(
             // Clickable Inline Typed Notes & Pin-Style Sticky Note Badges
             val boxWidthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
             val boxHeightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
-            for (note in stickyNotes) {
+            if (ready) for (note in stickyNotes) {
+                // Drawing across a note must not transfer keyboard focus to a dialog.
+                val editNote = if (pdfCanEditNote(activeTool)) {
+                    Modifier.clickable { onTapExistingStickyNote(note) }
+                } else Modifier
                 if (note.isInlineBox) {
                     val inlineWidthPx = (note.widthNorm.coerceIn(0.15f, 0.85f) * boxWidthPx)
                     val inlineWidthDp = with(density) { inlineWidthPx.toDp() }
@@ -2107,12 +2167,12 @@ private fun PdfAnnotatablePageItem(
                         .roundToInt()
                         .coerceIn(0, (boxHeightPx - 36f).roundToInt().coerceAtLeast(0))
                     Surface(
-                        onClick = { onTapExistingStickyNote(note) },
                         shape = RoundedCornerShape(6.dp),
                         color = Color(note.colorArgb).copy(alpha = 0.94f),
                         shadowElevation = 2.dp,
                         modifier = Modifier
                             .offset { IntOffset(offsetX, offsetY) }
+                            .then(editNote)
                             .width(inlineWidthDp)
                             .border(1.dp, Color(0xFF795548).copy(alpha = 0.45f), RoundedCornerShape(6.dp))
                     ) {
@@ -2128,12 +2188,12 @@ private fun PdfAnnotatablePageItem(
                     val offsetX = (note.nx * boxWidthPx).roundToInt().coerceIn(0, (boxWidthPx - 28f).roundToInt().coerceAtLeast(0))
                     val offsetY = (note.ny * boxHeightPx).roundToInt().coerceIn(0, (boxHeightPx - 28f).roundToInt().coerceAtLeast(0))
                     Surface(
-                        onClick = { onTapExistingStickyNote(note) },
                         shape = RoundedCornerShape(6.dp),
                         color = Color(note.colorArgb),
                         shadowElevation = 3.dp,
                         modifier = Modifier
                             .offset { IntOffset(offsetX, offsetY) }
+                            .then(editNote)
                             .border(1.dp, Color(0xFFB7950B), RoundedCornerShape(6.dp))
                     ) {
                         Row(
