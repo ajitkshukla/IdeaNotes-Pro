@@ -1,3 +1,14 @@
+## Current handoff · 3.3.0 (61) signed tablet test build
+
+**Resume from fix/save-01 at d309bc52966f418d33d8dcf69fae68714185fb05.** This supersedes earlier checkpoints below. Main unchanged at 10368ff. No outstanding signing action. Remote development only. Preserve the signing identity, data and separate review gates.
+
+[Signed APK ZIP](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49867294294/artifacts/17031418693) · [Signing logs](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49867294294) · [Integrated CI](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49837783832) · [Feature matrix and tablet checklist](FEATURE_MATRIX.md) · [Tracker](BUGS.md)
+
+- New editable handwriting and calculation preview preserves original ink. Seven more shapes, 15° guides, offline calculator, cube roots, factorials, percentage-of and scientific notation fixes. Also PDF annotation navigation, wiki aliases, Markdown styling and UTF-8 text import/export. See tracker for failed save recovery and stale ink fixes.
+- Independent review cleared tablet testing. Independent QA passed 231 overlapping JVM tests. Both integrated and protected runs passed 1,073 tests each with zero failures, errors or skips. Identical unsigned APK digests. Package com.ideanotes.pro, min SDK 29, target 35. APK alignment and v3 verification passed. One signer matching the original SHA-256 cfc6282d5801e9356a2911cf14413efa95af4f0a1431e1f86eb2467d4c1323ce.
+- Extract IdeaNotesPro-v3.3.0.apk from the ZIP and update in place. Signed APK SHA-256 `beea4eec2ba408d5e437593d729819509e40d4f3af219ed1f8c64bf7c8afe916`. Do not uninstall. If installation reports a conflict, stop and check the installed package and certificate.
+- Next session should prioritize Lenovo device checks, palm rejection after pen-up, failed-save recovery and calculator draft recreation. No tablet run or production rollout. Full seven-app parity remains open. Gemini personal account uses a manual browser handoff. The backup limit remains 16 MiB. Update this handoff after each change.
+
 # IdeaNotes Pro · development handoff
 
 The starting baseline was 3.2.6 (59), e831554 on fix/save-01. Main stays at 10368ff. The candidate branch is fix/refine-01. All development is remote. Never replace the signing key or uninstall the existing package.
