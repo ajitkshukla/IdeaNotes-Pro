@@ -52,6 +52,7 @@ import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.AutoFixHigh
@@ -92,6 +93,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -135,6 +137,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextLayoutResult
@@ -213,8 +217,8 @@ private val inkPalette = listOf(
  * StylusInterceptFrameLayout so:
  * - Stylus events (Lenovo Tab Pen Plus) are intercepted BEFORE BasicTextField or Gboard's
  *   Android 14–16 system stylus-to-text IME can ever hijack or cancel them.
- * - Finger touches in default "Stylus Ink / Touch Type" mode flow 100% natively into
- *   BasicTextField (keyboard, cursor, selection) and verticalScroll (infinite scroll).
+ * - Touch can scroll and zoom the page. Only Type enables tap-to-edit.
+ *   Pen contact immediately returns the canvas to writing mode.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -287,6 +291,7 @@ fun UnifiedNoteCanvas(
     onToggleOsHandwritingMode: () -> Unit = {},
     osHandwritingAvailable: Boolean = true,
     onOpenStylusSettings: () -> Unit = {},
+    canvasInput: MutableState<CanvasInputMode>? = null,
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
@@ -335,6 +340,10 @@ fun UnifiedNoteCanvas(
 
     // Ink & tool state
     var toolMode by remember { mutableStateOf(InkToolMode.PEN) }
+    var inputMode by (canvasInput ?: remember(activeNoteId) { mutableStateOf(CanvasInputMode.WRITING) })
+    // The AndroidView child composition outlives note and tool changes.
+    val latestInputMode by rememberUpdatedState(inputMode)
+    val typing = inputMode == CanvasInputMode.TYPING
     var selectedShape by remember { mutableStateOf(ShapeKind.RECTANGLE) }
     var selectedColor by remember { mutableLongStateOf(inkPalette.first()) }
     var lastPenColor by remember { mutableLongStateOf(inkPalette.first()) }
@@ -391,6 +400,9 @@ fun UnifiedNoteCanvas(
     val committedInkCache = remember { CommittedInkBitmapCache() }
     var flingJob by remember { mutableStateOf<Job?>(null) }
     var autoConvertJob by remember { mutableStateOf<Job?>(null) }
+    LaunchedEffect(toolMode) {
+        if (toolMode != InkToolMode.PEN) inputMode = CanvasInputMode.WRITING
+    }
     LaunchedEffect(activeNoteId, osHandwritingMode, toolMode) {
         autoConvertJob?.cancel()
         autoConvertJob = null
@@ -965,6 +977,8 @@ fun UnifiedNoteCanvas(
 
     fun shouldInterceptMotion(ev: MotionEvent): Boolean {
         if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+            // Includes synthetic pen-down when a palm was already resting on the page.
+            inputMode = inputMode.onPointerDown(isStylusOrEraserEvent(ev))
             flingJob?.cancel()
             flingJob = null
         }
@@ -1020,14 +1034,15 @@ fun UnifiedNoteCanvas(
         // Never hijack touches inside a floating text box (with 12px margin) so typing,
         // dragging its header, resizing its corner, and tapping -/+/X work smoothly with finger & stylus!
         if (isOverTextBox(docX, docY)) return false
-        // Allow direct touch/stylus drag on selected text to reorder it seamlessly
-        if (!latestTextFieldValue.selection.collapsed &&
+        // Only an explicit typing session can move selected text with a finger.
+        if (inputMode == CanvasInputMode.TYPING && !latestTextFieldValue.selection.collapsed &&
             latestToolMode != InkToolMode.ERASER &&
             latestToolMode != InkToolMode.LASSO &&
             isOverSelectedText(docX, docY)
         ) {
             return true
         }
+        if (inputMode == CanvasInputMode.TYPING && !isStylusOrEraserEvent(ev)) return false
         // In Move mode, never hijack touches inside an image card so dragging images works seamlessly
         if (latestToolMode == InkToolMode.MOVE && (isOverImageCard(docX, docY) || isOverTableCard(docX, docY))) return false
         return when {
@@ -1081,7 +1096,7 @@ fun UnifiedNoteCanvas(
                 if (latestSelectedTableId != null && !isOverTableControlHandle(docX, docY) && !isOverTableCard(docX, docY)) {
                     selectedTableId = null
                 }
-                if (!latestTextFieldValue.selection.collapsed &&
+                if (inputMode == CanvasInputMode.TYPING && !latestTextFieldValue.selection.collapsed &&
                     latestToolMode != InkToolMode.ERASER &&
                     latestToolMode != InkToolMode.LASSO &&
                     isOverSelectedText(docX, docY)
@@ -1777,7 +1792,26 @@ fun UnifiedNoteCanvas(
         inkPalette
     }
 
+    @Composable
+    fun TypingChip() {
+        FilterChip(
+            selected = typing,
+            onClick = {
+                if (toolMode != InkToolMode.PEN) {
+                    toolMode = InkToolMode.PEN
+                    selectedColor = lastPenColor
+                }
+                inputMode = inputMode.toggleTyping()
+            },
+            label = { Text(if (typing) "Done typing" else "Type") },
+            leadingIcon = { Icon(Icons.Default.Keyboard, contentDescription = null) },
+            modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+            colors = chipColors
+        )
+    }
+
     fun selectPaletteColor(argb: Long) {
+        inputMode = CanvasInputMode.WRITING
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         if (toolMode == InkToolMode.HIGHLIGHTER) {
             selectedColor = argb
@@ -1841,6 +1875,7 @@ fun UnifiedNoteCanvas(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
+                            TypingChip()
                             // Active Color/Stroke Dot Button + anchored DropdownMenu Popover Picker
                             Box(contentAlignment = Alignment.Center) {
                                 Box(
@@ -1986,8 +2021,9 @@ fun UnifiedNoteCanvas(
                             )
 
                             FilterChip(
-                                selected = toolMode == InkToolMode.PEN,
+                                selected = !typing && toolMode == InkToolMode.PEN,
                                 onClick = {
+                                    inputMode = CanvasInputMode.WRITING
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     toolMode = InkToolMode.PEN
                                     selectedColor = lastPenColor
@@ -2145,7 +2181,7 @@ fun UnifiedNoteCanvas(
                         FilterChip(
                             selected = stylusOnlyPalmRejection,
                             onClick = onTogglePalmRejection,
-                            label = { Text(if (stylusOnlyPalmRejection) "Stylus Ink / Touch Type" else "Draw with Touch") },
+                            label = { Text(if (stylusOnlyPalmRejection) "Pen only" else "Draw with Touch") },
                             colors = chipColors
                         )
 
@@ -2293,6 +2329,7 @@ fun UnifiedNoteCanvas(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    TypingChip()
                     displayedPalette.forEach { argb ->
                         val selected = toolMode != InkToolMode.ERASER && toolMode != InkToolMode.MOVE && toolMode != InkToolMode.LASSO && selectedColor == argb
                         Box(
@@ -2327,8 +2364,9 @@ fun UnifiedNoteCanvas(
                     )
 
                     FilterChip(
-                        selected = toolMode == InkToolMode.PEN,
+                        selected = !typing && toolMode == InkToolMode.PEN,
                         onClick = {
+                            inputMode = CanvasInputMode.WRITING
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             toolMode = InkToolMode.PEN
                             selectedColor = lastPenColor
@@ -2471,7 +2509,7 @@ fun UnifiedNoteCanvas(
                     FilterChip(
                         selected = stylusOnlyPalmRejection,
                         onClick = onTogglePalmRejection,
-                        label = { Text(if (stylusOnlyPalmRejection) "Stylus Ink / Touch Type" else "Draw with Touch") },
+                        label = { Text(if (stylusOnlyPalmRejection) "Pen only" else "Draw with Touch") },
                         colors = chipColors
                     )
 
@@ -2799,6 +2837,23 @@ fun UnifiedNoteCanvas(
                             }
                             setParentCompositionContext(parentComposition)
                             setContent {
+                                val keyboard = LocalSoftwareKeyboardController.current
+                                val focus = LocalFocusManager.current
+                                val editing = latestInputMode.acceptsText(
+                                    StylusHandwritingRoutingPolicy.shouldEnableAutoHandwritingOnCanvas(
+                                        osHandwritingMode = latestOsHandwritingMode,
+                                        isPenTool = latestToolMode == InkToolMode.PEN,
+                                        isOsHandwritingAvailable = latestOsHandwritingAvailable
+                                    )
+                                )
+                                LaunchedEffect(latestInputMode) {
+                                    if (latestInputMode == CanvasInputMode.TYPING) {
+                                        bodyFocusRequester.requestFocus()
+                                        keyboard?.show()
+                                    } else if (!editing) {
+                                        focus.clearFocus(force = true)
+                                    }
+                                }
                                 val isDarkPaper = AdaptiveInkColorPolicy.resolveIsDarkPaper(
                                     isDarkPaperTemplate = latestPaperTemplate == PaperTemplate.DARK,
                                     darkMode = latestDarkMode,
@@ -2979,7 +3034,8 @@ fun UnifiedNoteCanvas(
                                             Box(modifier = Modifier.fillMaxWidth()) {
                                                 if (textFieldValue.text.isEmpty()) {
                                                     Text(
-                                                        text = "Tap anywhere to type with your keyboard, or write with your Lenovo Tab Pen Plus...",
+                                                        text = if (latestInputMode == CanvasInputMode.TYPING) "Start typing…"
+                                                            else "Write with your pen or choose Type for the keyboard.",
                                                         style = MaterialTheme.typography.bodyLarge.copy(
                                                             fontSize = 18.sp,
                                                             lineHeight = 28.sp,
@@ -2994,6 +3050,7 @@ fun UnifiedNoteCanvas(
                                                 }
                                                 BasicTextField(
                                                     value = textFieldValue,
+                                                    enabled = editing,
                                                     onValueChange = { updated ->
                                                         if (selectedImageId != null) {
                                                             selectedImageId = null
@@ -3141,6 +3198,7 @@ fun UnifiedNoteCanvas(
                                                 val curY = if (tbItem.posX < 0f || tbItem.posY < 0f) fallbackY.coerceAtLeast(0f) else tbItem.posY
                                                 DraggableResizableTextBoxCard(
                                                     item = tbItem,
+                                                    textEditingEnabled = editing,
                                                     defaultY = fallbackY,
                                                     canvasWidthPx = canvasWidthPx,
                                                     isDarkPaper = isDarkPaper,
@@ -3176,6 +3234,7 @@ fun UnifiedNoteCanvas(
                                                 val tablePosY = tableAtt.posY.coerceAtLeast(0f)
                                                 DraggableResizableTableCard(
                                                     attachment = tableAtt,
+                                                    textEditingEnabled = editing,
                                                     isSelected = latestSelectedTableId == tableAtt.id,
                                                     isEInkMode = latestEInkMode,
                                                     isDarkPaper = isDarkPaper,
