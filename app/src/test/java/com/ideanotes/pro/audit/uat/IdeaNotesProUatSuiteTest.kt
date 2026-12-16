@@ -6537,11 +6537,11 @@ class IdeaNotesProUatSuiteTest {
     }
 
     // =========================================================================
-    // UAT 40: v3.2.4 Zero-API-Key Side-by-Side Web AI Side Sheet, Clipboard
+    // UAT 40: v3.2.5 Zero-API-Key Side-by-Side Web AI Side Sheet, Clipboard
     //         Reply Bridge, PDF Ask-AI & Declutter Audit
     // =========================================================================
     @Test
-    fun uat40_v324ZeroApiKeyWebAiSideSheetAndDeclutterAudit() {
+    fun uat40_v325ZeroApiKeyWebAiSideSheetAndDeclutterAudit() {
         fun resolveProjectRoot(): File {
             val direct = File("settings.gradle.kts")
             if (direct.exists()) return File(".").canonicalFile
@@ -6552,23 +6552,23 @@ class IdeaNotesProUatSuiteTest {
 
         val rootDir = resolveProjectRoot()
 
-        // 1. Release invariants: applicationId = "com.ideanotes.pro", versionCode = 57, versionName = "3.2.4", Room DB version = 4
+        // 1. Release invariants: applicationId = "com.ideanotes.pro", versionCode = 58, versionName = "3.2.5", Room DB version = 4
         val appBuildGradle = File(rootDir, "app/build.gradle.kts").readText()
         assertTrue(
             "app/build.gradle.kts must set applicationId = \"com.ideanotes.pro\"",
             appBuildGradle.contains("applicationId = \"com.ideanotes.pro\"")
         )
         assertTrue(
-            "app/build.gradle.kts must declare versionCode = 57",
-            Regex("""versionCode\s*=\s*57\b""").containsMatchIn(appBuildGradle)
+            "app/build.gradle.kts must declare versionCode = 58",
+            Regex("""versionCode\s*=\s*58\b""").containsMatchIn(appBuildGradle)
         )
         assertTrue(
-            "app/build.gradle.kts must declare versionName = \"3.2.4\"",
-            Regex("""versionName\s*=\s*"3\.2\.4"""").containsMatchIn(appBuildGradle)
+            "app/build.gradle.kts must declare versionName = \"3.2.5\"",
+            Regex("""versionName\s*=\s*"3\.2\.5"""").containsMatchIn(appBuildGradle)
         )
         val appDatabaseSrc = File(rootDir, "app/src/main/java/com/ideanotes/pro/data/AppDatabase.kt").readText()
         assertTrue(
-            "AppDatabase must remain at version = 4 for seamless v3.2.2 and v3.2.3 to v3.2.4 upgrades",
+            "AppDatabase must remain at version = 4 for seamless upgrades from v3.2.2, v3.2.3 and v3.2.4 to v3.2.5",
             Regex("""@Database\([\s\S]{0,120}?version\s*=\s*4\b""").containsMatchIn(appDatabaseSrc)
         )
 
