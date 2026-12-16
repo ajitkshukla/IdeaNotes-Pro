@@ -2092,6 +2092,20 @@ class NotesCoordinator(
         }
     }
 
+    // The delayed microphone handoff can finish after the backup picker returns.
+    internal fun tryBeginMemo(): Long? {
+        while (true) {
+            val state = _uiState.value
+            if (state.isRecordingAudio) return null
+            if (state.isSyncingDrive) {
+                showStatus("Wait for the backup or restore to finish before recording.")
+                return null
+            }
+            val id = state.activeNoteId ?: return null
+            if (_uiState.compareAndSet(state, state.copy(isRecordingAudio = true))) return id
+        }
+    }
+
     fun setRecordingAudio(recording: Boolean) {
         _uiState.update { it.copy(isRecordingAudio = recording) }
     }

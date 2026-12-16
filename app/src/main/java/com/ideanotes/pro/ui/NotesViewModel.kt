@@ -1097,13 +1097,12 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
         if (uiState.value.isRecordingAudio) {
             stopActiveRecordingIfNeeded()
         } else {
-            audioRecorder.stopPlayback()
-            coordinator.setPlayingAudioUri(null)
-            val targetNoteId = uiState.value.activeNoteId
+            val targetNoteId = coordinator.tryBeginMemo() ?: return
             runCatching {
+                audioRecorder.stopPlayback()
+                coordinator.setPlayingAudioUri(null)
                 audioRecorder.startRecording()
                 recordingNoteId = targetNoteId
-                coordinator.setRecordingAudio(true)
                 coordinator.showStatus("Recording voice memo...")
             }.onFailure { err ->
                 recordingNoteId = null

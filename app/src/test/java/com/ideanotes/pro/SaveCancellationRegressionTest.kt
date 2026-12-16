@@ -131,6 +131,22 @@ class SaveCancellationRegressionTest {
     }
 
     @Test
+    fun delayedMemoStartWaitsForRestoreAndUsesRestoredNote() = runTest {
+        val editor = editor()
+        assertTrue(editor.tryBeginBackupTransfer())
+        assertNull(editor.tryBeginMemo())
+        assertFalse(editor.uiState.value.isRecordingAudio)
+        editor.restoreBackupPayload(listOf(b), emptyList())
+        assertNull(editor.tryBeginMemo())
+        editor.setSyncingDrive(false)
+        assertEquals(b.id, editor.tryBeginMemo())
+        assertTrue(editor.uiState.value.isRecordingAudio)
+        assertFalse(editor.tryBeginBackupTransfer())
+        editor.setRecordingAudio(false)
+        assertTrue(editor.tryBeginBackupTransfer())
+    }
+
+    @Test
     fun activeRecordingBlocksTransferWithoutStoppingMemo() = runTest {
         val editor = editor()
         editor.setRecordingAudio(true)
