@@ -1,3 +1,14 @@
+## 3.5.0 regression tracker
+
+| ID | Severity | Evidence and scope | Commits and tests |
+|---|---|---|---|
+| SAVE-05 | High | Immediate writes during deletion, undo and redo could throw. Preserve pending revisions and history for retry, surface save errors and propagate cancellation. | 8fe3870, SaveCancellationRegressionTest including failed retry and cancellation before switching. 36 focused checks passed. |
+| PALM-04 | High | Single-finger events reached embedded controls while writing. Parent now consumes them in pen-only writing mode and locks on pen contact. | b803ae1, StylusTakeoverTest includes native child dispatch, delayed palm and two-finger takeover. Physical tablet still required. |
+| PDF-10 | Medium | Delayed touches could annotate after pen lift. Ignore single annotation contacts starting within 500 ms through release. | a864624, PdfDelayedPalmTest, 3 focused checks passed. |
+| INK-10 gestures | High impact | Pen scratch can remove whole strokes. Require opt-in, confirmation and identity check outside tables. | 1b85a4f, PenInkGestureTest, 3 focused checks passed. |
+| INK-10 reflow | Medium | Joining lines can remove intentional structure. Preserve editable source, lists and paragraph breaks. | c630c55, HandwritingReflowTest, 4 focused checks passed. |
+| GEO-01 | Medium | Ensure shape preview and commit agree when snapping. | e532dfb, ShapeDragTest, 10 focused checks passed. 3f14561 adds PrecisionShapeTest polygon checks. |
+
 ## Latest · 3.4.0 (62) signed tablet test build
 
 **Resume from fix/save-01 at 5c2e29dbaad48feb39b8966b46134764c3ae68fb.** This supersedes all pending status entries below. Main unchanged at 10368ff. No production release or device sign-off. Keep development remote, isolate branches and require independent QA, review and green Actions on the same commit before advancing the protected signing branch.

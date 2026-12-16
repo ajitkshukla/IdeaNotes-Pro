@@ -1,3 +1,12 @@
+## 3.5.0 (63) · handwriting and geometry candidate
+
+Resume on fix/ink-35 at 051a37994d63190bceec7e51b7d731291d2dd2ca, from 5c2e29d. [Integrated verification](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49899631671), independent review and independent regression checks in progress. Keep protected signing on hold until all three gates pass for the exact same commit. Do not merge main or replace the key. Remote development only.
+
+- Palm routing b803ae1 and PDF guard a864624. Pen only reserves a finger for navigation gestures. Use Type to interact with content. A pen relocks touch. On PDFs an intentional single annotation tap may need a 500 ms pause after pen-up.
+- Pen ink gestures 1b85a4f, reflow c630c55, save recovery 8fe3870. Use Pen Shortcuts then Ink gestures to review circle selection or scratch deletion. Keep mark retains a misclassified stroke. Existing typed-word and table scribble shortcuts can still act directly. Review handwriting → Reflow paragraphs adds text while preserving ink.
+- Shape palette 3f14561 and e2fd890. Guide implementation e532dfb. Select Line or Arrow to reveal Ruler and Protractor. Snap in 10 dp page units and 15° increments. No claim of physical length calibration. Version dfc7a3c.
+- Real Lenovo device validation remains open. Check stylus after Type, palm after a delay, tablet rotation, zoom, accuracy of lasso and erase, failed write recovery and accessibility. The remaining seven-app roadmap is in FEATURE_MATRIX.md.
+
 ## Latest · 3.4.0 (62) signed tablet test build
 
 **Resume from fix/save-01 at 5c2e29dbaad48feb39b8966b46134764c3ae68fb.** This supersedes all pending status entries below. Main unchanged at 10368ff. No production release or device sign-off. Keep development remote, isolate branches and require independent QA, review and green Actions on the same commit before advancing the protected signing branch.
