@@ -4,6 +4,13 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -199,6 +206,7 @@ fun ExtensionsHubDialog(
                                 )
                             }
                             Switch(
+                                modifier = Modifier.semantics { contentDescription = ext.title },
                                 checked = isEnabled,
                                 onCheckedChange = { onToggleCoreExtension(ext) }
                             )
@@ -327,20 +335,17 @@ fun ExtensionsHubDialog(
                                     }
                                 }
                                 Switch(
+                                    modifier = Modifier.semantics { contentDescription = pack.name },
                                     checked = pack.enabled,
                                     onCheckedChange = { onToggleCustomPack(pack.id) }
                                 )
-                                IconButton(
-                                    onClick = { onRemoveCustomPack(pack.id) },
-                                    modifier = Modifier.size(34.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Delete,
-                                        contentDescription = "Remove ${pack.name}",
-                                        tint = MaterialTheme.colorScheme.error,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
+                                ConfirmRemoval(
+                                    item = pack,
+                                    title = "Remove ${pack.name}?",
+                                    explanation = "This removes the pack’s templates and AI actions. Text already inserted into notes stays in place.",
+                                    action = "Remove",
+                                    onConfirm = { onRemoveCustomPack(pack.id) }
+                                )
                             }
                         }
                     }
@@ -356,6 +361,43 @@ fun ExtensionsHubDialog(
 }
 
 @Composable
+private fun ConfirmRemoval(
+    item: Any,
+    title: String,
+    explanation: String,
+    action: String,
+    enabled: Boolean = true,
+    onConfirm: () -> Unit
+) {
+    // Dismiss a pending confirmation if a refresh replaces the item in this position.
+    var confirming by remember(item, enabled) { mutableStateOf(false) }
+    IconButton(enabled = enabled, onClick = { confirming = true }) {
+        Icon(
+            imageVector = Icons.Default.Delete,
+            contentDescription = title.removeSuffix("?"),
+            tint = if (enabled) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outline
+        )
+    }
+    if (confirming) {
+        AlertDialog(
+            onDismissRequest = { confirming = false },
+            title = { Text(title) },
+            text = { Text(explanation) },
+            dismissButton = { TextButton(onClick = { confirming = false }) { Text("Cancel") } },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (!confirming || !enabled) return@TextButton
+                    confirming = false
+                    onConfirm()
+                }) {
+                    Text(action, color = MaterialTheme.colorScheme.error)
+                }
+            }
+        )
+    }
+}
+
+@Composable
 fun FlashcardsStudyDialog(
     cards: List<FlashcardItem>,
     onGenerateWithAi: () -> Unit,
@@ -364,10 +406,10 @@ fun FlashcardsStudyDialog(
     sm2States: Map<String, Sm2State> = emptyMap(),
     onReviewCard: ((cardId: String, rating: RecallRating) -> Sm2State)? = null
 ) {
-    var currentIndex by remember(cards.size) { mutableIntStateOf(0) }
-    var isFlipped by remember(cards.size) { mutableStateOf(false) }
-    var reviewedCount by remember { mutableIntStateOf(0) }
-    var lastReviewFeedback by remember { mutableStateOf<String?>(null) }
+    var currentIndex by remember(cards) { mutableIntStateOf(0) }
+    var isFlipped by remember(cards) { mutableStateOf(false) }
+    var reviewedCount by remember(cards) { mutableIntStateOf(0) }
+    var lastReviewFeedback by remember(cards) { mutableStateOf<String?>(null) }
     val localSm2States = remember { mutableStateMapOf<String, Sm2State>() }
 
     AlertDialog(
@@ -393,7 +435,7 @@ fun FlashcardsStudyDialog(
         text = {
             if (cards.isEmpty()) {
                 Column(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
@@ -441,8 +483,9 @@ fun FlashcardsStudyDialog(
                     localSm2States[card.id] ?: Sm2State()
                 }
 
+                val scroll = androidx.compose.runtime.key(card, reviewedCount) { rememberScrollState() }
                 Column(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().verticalScroll(scroll),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Row(
@@ -464,7 +507,7 @@ fun FlashcardsStudyDialog(
                             onClick = { onJumpToNote(card.sourceNoteId) },
                             label = {
                                 Text(
-                                    text = card.sourceNoteTitle,
+                                    text = card.sourceNoteTitle.ifBlank { "Untitled" },
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     style = MaterialTheme.typography.labelSmall
@@ -567,7 +610,7 @@ fun FlashcardsStudyDialog(
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }
                         )
                     }
 
@@ -578,42 +621,38 @@ fun FlashcardsStudyDialog(
                             RecallRating.GOOD to "Good",
                             RecallRating.EASY to "Easy"
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            ratings.forEach { (rating, label) ->
-                                val previewNext = FlashcardEngine.review(currentSm2, rating)
-                                OutlinedButton(
-                                    onClick = {
-                                        val next = if (onReviewCard != null) {
-                                            onReviewCard(card.id, rating)
-                                        } else {
-                                            FlashcardEngine.review(currentSm2, rating).also {
-                                                localSm2States[card.id] = it
-                                            }
+                        AdaptiveGrid(ratings, minCellDp = 104) { (rating, label) ->
+                            val previewNext = FlashcardEngine.review(currentSm2, rating)
+                            OutlinedButton(
+                                onClick = {
+                                    if (!isFlipped || safeIndex != currentIndex) return@OutlinedButton
+                                    isFlipped = false
+                                    val next = if (onReviewCard != null) {
+                                        onReviewCard(card.id, rating)
+                                    } else {
+                                        FlashcardEngine.review(currentSm2, rating).also {
+                                            localSm2States[card.id] = it
                                         }
-                                        reviewedCount += 1
-                                        lastReviewFeedback = "$label · Next interval: ${next.intervalDays}d"
-                                        isFlipped = false
-                                        currentIndex = (safeIndex + 1) % cards.size
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Text(
-                                            text = label,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1
-                                        )
-                                        Text(
-                                            text = "${previewNext.intervalDays}d",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1
-                                        )
                                     }
+                                    reviewedCount += 1
+                                    lastReviewFeedback = "$label · Next interval: ${next.intervalDays}d"
+                                    currentIndex = (safeIndex + 1) % cards.size
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1
+                                    )
+                                    Text(
+                                        text = "${previewNext.intervalDays}d",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1
+                                    )
                                 }
                             }
                         }
@@ -684,31 +723,16 @@ fun DataviewDashboardDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // KPI Stat Cards Row
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    DataviewKpiCard(
-                        label = "Notes",
-                        value = summary.totalNotes.toString(),
-                        modifier = Modifier.weight(1f)
-                    )
-                    DataviewKpiCard(
-                        label = "Words",
-                        value = summary.totalWords.toString(),
-                        modifier = Modifier.weight(1f)
-                    )
-                    DataviewKpiCard(
-                        label = "Open Tasks",
-                        value = summary.openTasks.size.toString(),
-                        modifier = Modifier.weight(1f)
-                    )
-                    DataviewKpiCard(
-                        label = "Completed",
-                        value = summary.completedTasksCount.toString(),
-                        modifier = Modifier.weight(1f)
-                    )
+                AdaptiveGrid(
+                    listOf(
+                        "Notes" to summary.totalNotes,
+                        "Words" to summary.totalWords,
+                        "Open Tasks" to summary.openTasks.size,
+                        "Completed" to summary.completedTasksCount
+                    ),
+                    minCellDp = 116
+                ) { (label, value) ->
+                    DataviewKpiCard(label, value.toString(), Modifier.fillMaxWidth())
                 }
 
                 // Open Tasks Section
@@ -869,6 +893,24 @@ fun DataviewDashboardDialog(
 }
 
 @Composable
+private fun <T> AdaptiveGrid(
+    items: List<T>,
+    minCellDp: Int,
+    cell: @Composable (T) -> Unit
+) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val columns = gridColumns(maxWidth.value, LocalDensity.current.fontScale, minCellDp)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items.chunked(columns).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { item -> Box(Modifier.weight(1f)) { cell(item) } }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun DataviewKpiCard(
     label: String,
     value: String,
@@ -908,6 +950,8 @@ fun TemplatePickerDialog(
     onSelectTemplate: (CustomTemplateExtension) -> Unit,
     onDismiss: () -> Unit
 ) {
+    var query by remember { mutableStateOf("") }
+    val matching = remember(templates, query) { matchingTemplates(templates, query) }
     AlertDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -942,7 +986,27 @@ fun TemplatePickerDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
-                templates.forEach { template ->
+                if (templates.isEmpty()) {
+                    Text("Enable a template pack in Extensions to insert templates.")
+                } else {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        singleLine = true,
+                        label = { Text("Find a template or /command") },
+                        modifier = Modifier.fillMaxWidth(),
+                        trailingIcon = {
+                            if (query.isNotEmpty()) {
+                                IconButton(onClick = { query = "" }) {
+                                    Icon(Icons.Default.Close, contentDescription = "Clear template search")
+                                }
+                            }
+                        }
+                    )
+                    if (matching.isEmpty()) Text("No matching templates. Try another name or command.")
+                }
+
+                matching.forEach { template ->
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         tonalElevation = 1.dp,
@@ -1060,7 +1124,11 @@ private fun OnDeviceLocalAiSection(
                 }
             ) {
                 Text(
-                    text = if (isActiveOffline) "Installed & Active (Offline)" else "Not Installed",
+                    text = when {
+                        isActiveOffline -> "Active offline"
+                        installedModelIds.isNotEmpty() -> "Installed"
+                        else -> "Not installed"
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = if (isActiveOffline) {
@@ -1267,17 +1335,14 @@ private fun LocalModelCard(
                                     Text("Use")
                                 }
                             }
-                            IconButton(
-                                onClick = onDelete,
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Delete,
-                                    contentDescription = "Delete ${spec.displayName}",
-                                    tint = MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
+                            ConfirmRemoval(
+                                item = spec,
+                                title = "Delete ${spec.displayName}?",
+                                explanation = "This deletes the local model file. Download or import it again to resume offline use.",
+                                action = "Delete",
+                                enabled = !isAnyDownloadInProgress,
+                                onConfirm = onDelete
+                            )
                         }
                     }
                     else -> {
