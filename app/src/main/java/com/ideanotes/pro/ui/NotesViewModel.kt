@@ -397,6 +397,12 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
         scheduleDebouncedAutosave()
     }
 
+    internal fun isCurrentGestureInk(noteId: Long?, ink: List<InkStroke>): Boolean {
+        val current = uiState.value
+        return noteId != null && noteId == current.activeNoteId && !current.isConvertingHandwriting &&
+            !current.isPolishingHandwriting && coordinator.matchesReviewedInk(ink)
+    }
+
     internal fun appendReviewedCopy(
         noteId: Long?, preview: String?, ink: List<com.ideanotes.pro.ink.InkStroke>, text: String
     ): Boolean {
