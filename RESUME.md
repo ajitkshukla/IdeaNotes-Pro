@@ -1,3 +1,11 @@
+## 3.6.0 development checkpoint · offline calculator
+
+[090ed42](https://github.com/ajitkshukla/IdeaNotes-Pro/commit/090ed423280e6c42aa2cf2af081438819fa18d0c) on `fix/math-360` passed [Actions](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49906267382/job/153806796397) with 1,132 tests across seven modules, zero failures, errors or skips. Independent code review and static E2E passed. **UAT Sign-Off: PASS** for MATH-03 and MATH-04 only.
+
+Resume development from this commit. Preview two equations by entering x+y=3 and x-y=1 on separate rows, or use a semicolon. Both previews show x = 2, y = 1. Confirming the editable review appends a copy and keeps the original strokes. See [BUGS.md](BUGS.md) for limitations.
+
+The signed baseline remains 3.5.0 (63). This development build retains baseline metadata. Update version and CI checks together for a release. No tablet test or release approval. Remaining roadmap items include spatial fraction recognition, matrix operations, symbolic integration, graphing and worked steps.
+
 ## Active 3.6.0 ownership · receiving session
 
 The prior session is unavailable. This session now coordinates remote development, integration and independent QA from `a2c5a00` on `fix/math-360`. This supersedes the pending handoff. Leave main and the signing branch untouched during development.

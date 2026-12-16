@@ -1,3 +1,11 @@
+## 3.6.0 development · MATH-03 and MATH-04
+
+[090ed42](https://github.com/ajitkshukla/IdeaNotes-Pro/commit/090ed423280e6c42aa2cf2af081438819fa18d0c) on `fix/math-360` passed [Actions](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49906267382/job/153806796397) with 1,132 tests across seven modules, zero failures, errors or skips. Independent code review and static E2E passed. **UAT Sign-Off: PASS** for MATH-03 and MATH-04 only.
+
+- MATH-03 · medium · fixed. At a2c5a00, tan(pi/2) returned a finite number. The evaluator rejects poles in the supported range, including nested use. Tests cover both sides, ±1025 quarter turns and large numeric literals. When adjacent doubles are over a microradian apart the calculator uses platform trigonometry. It does not track symbolic multiples of pi.
+- MATH-04 · medium · fixed in live and editable previews. The two views previously used different evaluators. They now share exact two-variable linear solving with background work and stale result checks. LinearSystemTest and SaveCancellationRegressionTest cover fractions, singular cases, invalid systems and preserving note text and stroke identity.
+- Follow-up · medium · direct conversion in NotesCoordinator still uses arithmetic-only handling for selections, whole pages and table cells. Test on Lenovo with a recognized system and compare to explicit review before changing conversion semantics. Physical recognition accuracy remains unverified.
+
 ## Latest · 3.5.0 (63) · signed tablet test build
 
 **Resume from fix/save-01 at a2c5a00c26cd83c37f07dcc8a5bb7495cf02ccc7.** Supersedes all pending entries below. Main unchanged at 10368ff. Remote only. Use isolated branches, independent QA and review, and successful Actions on the exact SHA before advancing fix/save-01. Never replace the signing key or uninstall the app.
