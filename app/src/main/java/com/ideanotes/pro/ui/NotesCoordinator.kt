@@ -765,10 +765,7 @@ class NotesCoordinator(
             )
             // The reviewed text and locked strokes share a pending draft. Leave
             // both available to the next flush if the immediate write fails.
-            val saved = tryEditorOperation("Save failed. Keep this note open and retry.") {
-                syncInkStateAndPersist()
-            }
-            if (saved) showStatus("Kept handwriting as ink — ready to write more.")
+            if (trySaveInkEdit()) showStatus("Kept handwriting as ink — ready to write more.")
         }
     }
 
@@ -782,8 +779,7 @@ class NotesCoordinator(
 
     suspend fun deleteSelectedStrokes(indices: Set<Int>) {
         val removed = inkEngine.deleteStrokes(indices)
-        if (removed > 0) {
-            syncInkStateAndPersist()
+        if (removed > 0 && trySaveInkEdit()) {
             val suffix = if (removed == 1) "" else "s"
             showStatus("Deleted $removed selected stroke$suffix.")
         }
@@ -856,30 +852,19 @@ class NotesCoordinator(
         return result
     }
 
-    suspend fun undoStroke() {
-        if (inkEngine.undo()) {
-            _uiState.update {
-                it.copy(
-                    detectedTable = null,
-                    liveHandwritingPreview = "",
-                    mathSolutionPreview = ""
-                )
-            }
+    // Publish the changed strokes and undo history before suspending. The pending
+    // revision survives a failed write, so retry saves the edit without replaying it.
+    private suspend fun trySaveInkEdit(): Boolean =
+        tryEditorOperation("Save failed. Keep this note open and retry.") {
             syncInkStateAndPersist()
         }
+
+    suspend fun undoStroke() {
+        if (inkEngine.undo()) trySaveInkEdit()
     }
 
     suspend fun redoStroke() {
-        if (inkEngine.redo()) {
-            _uiState.update {
-                it.copy(
-                    detectedTable = null,
-                    liveHandwritingPreview = "",
-                    mathSolutionPreview = ""
-                )
-            }
-            syncInkStateAndPersist()
-        }
+        if (inkEngine.redo()) trySaveInkEdit()
     }
 
     suspend fun clearStrokes() {

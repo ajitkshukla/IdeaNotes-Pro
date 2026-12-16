@@ -590,6 +590,58 @@ class SaveCancellationRegressionTest {
     )
 
     @Test
+    fun failedScratchUndoAndRedoPreservePendingTextAndInkForRetry() = runTest {
+        val editor = editor()
+        val strokes = listOf(sampleStroke(1f, 10L), sampleStroke(20f, 30L), sampleStroke(40f, 50L))
+        for (stroke in strokes) editor.addStroke(stroke)
+        val remaining = listOf(strokes.last())
+
+        suspend fun verify(body: String, expected: List<InkStroke>, edit: suspend () -> Unit) {
+            val before = stored.getNoteById(a.id)
+            editor.updateBodyInMemory(body)
+            editor.clearStatus()
+            repository.failNextWrite = true
+            edit()
+            assertFalse(repository.failNextWrite)
+            assertTrue(editor.uiState.value.statusMessage.orEmpty().contains("Save failed"))
+            assertEquals(before, stored.getNoteById(a.id))
+            assertTrue(editor.hasPendingAutosave)
+            assertEquals(expected, editor.uiState.value.strokes)
+            assertTrue(editor.tryFlushAutosave())
+            assertFalse(editor.hasPendingAutosave)
+            val reopened = editor(stored)
+            reopened.selectNoteByIdAsync(a.id)
+            assertEquals(body, reopened.uiState.value.body)
+            assertEquals(expected, reopened.uiState.value.strokes)
+            assertEquals(b, stored.getNoteById(b.id))
+        }
+
+        verify("scratch", remaining) { editor.deleteSelectedStrokes(setOf(0, 1)) }
+        assertTrue(editor.uiState.value.canUndo)
+        verify("undo", strokes) { editor.undoStroke() }
+        assertTrue(editor.uiState.value.canRedo)
+        verify("redo", remaining) { editor.redoStroke() }
+    }
+
+    @Test
+    fun cancelledScratchSaveIsDrainedBeforeSwitchingNotes() = runTest {
+        val editor = editor()
+        editor.addStroke(sampleStroke(1f, 10L))
+        val gate = Gate()
+        repository.nextWrite = gate
+        val deletion = launch { editor.deleteSelectedStrokes(setOf(0)) }
+        gate.entered.await()
+        deletion.cancelAndJoin()
+        assertTrue(editor.hasPendingAutosave)
+        assertTrue(editor.uiState.value.strokes.isEmpty())
+        editor.selectNoteByIdAsync(b.id)
+        assertEquals(b.id, editor.uiState.value.activeNoteId)
+        assertFalse(editor.hasPendingAutosave)
+        assertTrue(StrokeJsonCodec.decode(requireNotNull(stored.getNoteById(a.id)).inkStrokesJson).isEmpty())
+        assertEquals(b, stored.getNoteById(b.id))
+    }
+
+    @Test
     fun reviewedInkRequiresTheSameStrokeInstances() = runTest {
         val editor = editor()
         val original = sampleStroke(1f, 10L)
