@@ -14,5 +14,15 @@ Pursue features from Markor, Squid, MyScript Notes, Lenovo tablet Notepad, MyScr
 ## Gates
 Do not approve author fixes. Require separate QA, independent review and successful GitHub Actions on identical SHA. Only then fast-forward fix/save-01 for protected signing. Verify one signer with SHA-256 cfc6282d5801e9356a2911cf14413efa95af4f0a1431e1f86eb2467d4c1323ce and record APK digest and signed artifact link. Keep device checks open. Update this summary before switching sessions.
 
-## Checkpoint
+## Earlier checkpoint
 Integration abebf49 is in the cloud workspace only. Finish IdeaNotesScreen text callbacks, precision shapes and recognition review before pushing. Independent QA, review, CI and signing pending. No 3.3.0 APK yet.
+
+## Coordination for 3.3.0 (61) · 2026-12-16
+
+Read this section before editing. Record the branch, exact commit, owned files, test run and blockers after each handoff. Check the current head before updating this document and preserve the other session's entries.
+
+- Feature session owns integration on `fix/suite-01`. The published [4547056](https://github.com/ajitkshukla/IdeaNotes-Pro/commit/4547056) supersedes the cloud-only checkpoint. The [first build](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49833064779) stopped during KSP resolution and was retried.
+- Review session owns MATH-02 and SHAPE-02 on [fix/suite-qa-02](https://github.com/ajitkshukla/IdeaNotes-Pro/compare/fix/suite-01...fix/suite-qa-02), based on 4547056. Coordinate before editing MathExpressionEvaluator.kt, InkGesturesAndShapes.kt, ShapeDrag.kt, OfflineMathTest.kt or ShapeDragTest.kt. Acceptance requires scientific results to survive reuse, including under radicals, nonzero tiny results, no collapsed closed shapes and no backward arrow wings.
+- Keep integration and signing separate. Feature session should report new commits and blockers here. Review session should record independent QA on the exact integrated SHA before a single release owner advances the signing branch. No direct chat delivery confirmed.
+
+Review in progress. Do not sign this candidate.
