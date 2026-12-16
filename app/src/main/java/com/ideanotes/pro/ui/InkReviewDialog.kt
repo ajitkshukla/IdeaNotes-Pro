@@ -36,7 +36,10 @@ internal fun InkReviewDialog(
     val equation = remember(input.text, math) {
         if (math) CalculationPreview.render(input.text) else null
     }
-    val output = if (math) equation else input.text.trim().takeIf { it.isNotBlank() }
+    var paragraphs by remember { mutableStateOf(false) }
+    val output = remember(input.text, math, paragraphs) {
+        if (math) equation else HandwritingReflow.copy(input.text, paragraphs).takeIf { it.isNotBlank() }
+    }
     AlertDialog(
         onDismissRequest = dismiss,
         title = { Text(if (!math) "Review handwriting" else if (fromInk) "Review calculation" else "Calculator") },
@@ -47,6 +50,19 @@ internal fun InkReviewDialog(
                     label = { Text(if (math) "Expression" else "Recognized text") },
                     modifier = Modifier.fillMaxWidth(), maxLines = 5
                 )
+                if (fromInk && !math) {
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = !paragraphs, onClick = { paragraphs = false }, label = { Text("Keep lines") })
+                        FilterChip(selected = paragraphs, onClick = { paragraphs = true }, label = { Text("Reflow paragraphs") })
+                    }
+                    if (paragraphs && output != null) {
+                        Text("Text to add", style = MaterialTheme.typography.labelLarge)
+                        Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceVariant) {
+                            Text(output, modifier = Modifier.fillMaxWidth().padding(12.dp))
+                        }
+                        Text("Edit the lines above. Leave a blank line between paragraphs.", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
                 if (overLimit) Text("Edit exceeds 2,048 characters. Shorten the expression.", color = MaterialTheme.colorScheme.error)
                 if (math) {
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
