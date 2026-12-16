@@ -282,7 +282,11 @@ fun IdeaNotesScreen(
     val search = remember(searchQuery, state.selectedFolder, state.selectedTag) {
         NoteSearch(searchQuery, state.selectedFolder, state.selectedTag)
     }
-    val filteredNotes = remember(notes, search) { notes.filter(search::matches) }
+    val filteredNotes by androidx.compose.runtime.produceState<List<NoteEntity>>(emptyList(), notes, search) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            notes.filter(search::matches)
+        }
+    }
 
     val referenceNote = remember(notes, state.splitReferenceNoteId) {
         notes.firstOrNull { it.id == state.splitReferenceNoteId }

@@ -405,10 +405,15 @@ fun UnifiedNoteCanvas(
     var flingJob by remember { mutableStateOf<Job?>(null) }
     var autoConvertJob by remember { mutableStateOf<Job?>(null) }
     var review by remember(activeNoteId) { mutableStateOf<ReviewSource?>(null) }
-    review?.let { source ->
+    var calculatorNoteId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Long?>(null) }
+    val openCalculator = activeNoteId != null && calculatorNoteId == activeNoteId
+    (if (openCalculator) ReviewSource(math = true) else review)?.let { source ->
         InkReviewDialog(
             initial = source.preview.orEmpty(), math = source.math, fromInk = source.preview != null,
-            dismiss = { review = null },
+            dismiss = {
+                calculatorNoteId = null
+                review = null
+            },
             append = { onAppendReviewedCopy(activeNoteId, source.preview, source.ink, it) }
         )
     }
@@ -2182,7 +2187,8 @@ fun UnifiedNoteCanvas(
                         )
 
                         AssistChip(
-                            onClick = { review = ReviewSource(math = true) },
+                            onClick = { calculatorNoteId = activeNoteId },
+                        enabled = activeNoteId != null,
                             label = { Text("Calculator") }
                         )
 
@@ -2445,7 +2451,8 @@ fun UnifiedNoteCanvas(
                     )
 
                     AssistChip(
-                        onClick = { review = ReviewSource(math = true) },
+                        onClick = { calculatorNoteId = activeNoteId },
+                        enabled = activeNoteId != null,
                         label = { Text("Calculator") }
                     )
 
