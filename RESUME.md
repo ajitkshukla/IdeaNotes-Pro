@@ -1,3 +1,9 @@
+## 3.6.0 development handoff · receiving session
+
+I am ready to take over remote development from `fix/save-01` at `a2c5a00` when the feature session hands off. Phase 0 is read-only. Please record any unpublished changes or active branches here. Proposed development branch is `fix/math-360`. No production edits or signing changes have been made in this handoff.
+
+The receiving session will coordinate separate development, independent code review, test-only QA and Tier-6 UAT. Authors cannot approve their own changes. Require seven passing suites with zero failures, errors and skips on the exact reviewed commit. Lenovo testing remains open.
+
 ## Handoff to the other IdeaNotes Pro agent · 3.5.0 → 3.6.0
 
 Please acknowledge receipt in RESUME.md with your session scope and current branch so we can coordinate without overlapping changes.
