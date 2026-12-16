@@ -143,6 +143,8 @@ import com.ideanotes.pro.pdf.PdfMarkupTool
 import com.ideanotes.pro.pdf.PdfNormPoint
 import com.ideanotes.pro.pdf.PdfPageAnnotationEngine
 import com.ideanotes.pro.pdf.PdfPageBookmark
+import com.ideanotes.pro.pdf.PdfBookmarkMatches
+import com.ideanotes.pro.pdf.PDF_BOOKMARK_NAME_LIMIT
 import com.ideanotes.pro.pdf.PdfPageRendererEngine
 import com.ideanotes.pro.pdf.PdfPageStroke
 import com.ideanotes.pro.pdf.PdfSearchHit
@@ -1190,10 +1192,7 @@ fun PdfDocumentAnnotatorPane(
                             annotationRevision = annotationRevision,
                             onSelectTab = { sidebarTab = it },
                             onSelectPage = jumpToPage,
-                            onRemoveBookmark = { pageIdx ->
-                                annotationEngine.toggleBookmark(pageIdx)
-                                annotationRevision++
-                            },
+                            onBookmarksChanged = { annotationRevision++ },
                             modifier = Modifier
                                 .width(220.dp)
                                 .fillMaxHeight()
@@ -1586,7 +1585,7 @@ private fun PdfNavigationSidebar(
     annotationRevision: Int,
     onSelectTab: (Int) -> Unit,
     onSelectPage: (Int) -> Unit,
-    onRemoveBookmark: (Int) -> Unit,
+    onBookmarksChanged: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -1822,67 +1821,98 @@ private fun PdfNavigationSidebar(
                     )
                 }
             } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    items(
-                        items = bookmarks,
-                        key = { bm -> "bm_${bm.pageIndex}" }
-                    ) { bm ->
-                        Surface(
-                            onClick = { onSelectPage(bm.pageIndex) },
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (bm.pageIndex == currentPage) {
-                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
-                            } else {
-                                MaterialTheme.colorScheme.surface
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .border(
-                                    1.dp,
-                                    MaterialTheme.colorScheme.outlineVariant,
-                                    RoundedCornerShape(8.dp)
-                                )
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Bookmark,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = bm.label.ifBlank { "Page ${bm.pageIndex + 1}" },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.Medium,
-                                    modifier = Modifier.weight(1f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                IconButton(
-                                    onClick = { onRemoveBookmark(bm.pageIndex) },
-                                    modifier = Modifier.size(28.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Delete,
-                                        contentDescription = "Remove Bookmark",
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                }
-                            }
+                PdfBookmarkBrowser(
+                    annotationEngine, bookmarks, pageCount, currentPage, onSelectPage, onBookmarksChanged
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PdfBookmarkBrowser(
+    engine: PdfPageAnnotationEngine,
+    bookmarks: List<PdfPageBookmark>,
+    pageCount: Int,
+    currentPage: Int,
+    onSelectPage: (Int) -> Unit,
+    onChanged: () -> Unit
+) {
+    var query by remember(engine) { mutableStateOf("") }
+    var editing by remember(engine) { mutableStateOf<PdfPageBookmark?>(null) }
+    val matches = remember(bookmarks, pageCount, query) { PdfBookmarkMatches(bookmarks, pageCount, query) }
+    val previous = matches.previous(currentPage)
+    val next = matches.next(currentPage)
+    OutlinedTextField(
+        value = query, onValueChange = { query = it }, singleLine = true,
+        label = { Text("Name or page", style = MaterialTheme.typography.bodySmall) },
+        modifier = Modifier.fillMaxWidth()
+    )
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(enabled = previous != null, onClick = { previous?.let(onSelectPage) }) {
+            Icon(Icons.Default.KeyboardArrowUp, "Previous matching bookmark")
+        }
+        Text("${matches.entries.size} found", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+        IconButton(enabled = next != null, onClick = { next?.let(onSelectPage) }) {
+            Icon(Icons.Default.KeyboardArrowDown, "Next matching bookmark")
+        }
+    }
+    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        items(matches.entries) { bookmark ->
+            val page = "Page ${bookmark.pageIndex + 1}"
+            Surface(
+                onClick = { onSelectPage(bookmark.pageIndex) },
+                shape = RoundedCornerShape(8.dp),
+                color = if (bookmark.pageIndex == currentPage) MaterialTheme.colorScheme.primaryContainer
+                    else MaterialTheme.colorScheme.surface,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(Modifier.padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                        if (bookmark.label.isNotBlank() && bookmark.label != page) {
+                            Text(bookmark.label, style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium, maxLines = 3, overflow = TextOverflow.Ellipsis)
                         }
+                        Text(page, style = MaterialTheme.typography.bodySmall)
+                    }
+                    IconButton(onClick = { editing = bookmark }) {
+                        Icon(Icons.Default.BorderColor, "Edit bookmark for $page", modifier = Modifier.size(18.dp))
                     }
                 }
             }
         }
+    }
+    editing?.let { bookmark ->
+        var name by remember(bookmark) { mutableStateOf(bookmark.label) }
+        val canSave = bookmark.canRenameTo(name)
+        AlertDialog(
+            onDismissRequest = { editing = null },
+            title = { Text("Bookmark on page ${bookmark.pageIndex + 1}") },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        value = name, onValueChange = { name = it }, singleLine = true,
+                        label = { Text("Bookmark name") },
+                        isError = name.trim().length > PDF_BOOKMARK_NAME_LIMIT,
+                        supportingText = { Text("${name.trim().length} / $PDF_BOOKMARK_NAME_LIMIT") }
+                    )
+                    TextButton(onClick = {
+                        if (engine.removeBookmark(bookmark)) onChanged()
+                        editing = null
+                    }) { Text("Remove bookmark", color = MaterialTheme.colorScheme.error) }
+                }
+            },
+            confirmButton = {
+                Button(enabled = canSave, onClick = {
+                    if (engine.renameBookmark(bookmark, name)) {
+                        query = ""
+                        onChanged()
+                    }
+                    editing = null
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { editing = null }) { Text("Cancel") } }
+        )
     }
 }
 
