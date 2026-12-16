@@ -1649,6 +1649,7 @@ fun IdeaNotesScreen(
                                 onShowStatus = { msg -> viewModel.showStatus(msg) },
                                 isPaged = state.isPaged,
                                 activeNoteId = state.activeNoteId,
+                                onInkGestureCurrent = viewModel::isCurrentGestureInk,
                                 onDeleteSelectedStrokes = { viewModel.deleteSelectedStrokes(it) },
                                 onRecolorSelectedStrokes = { indices, colorArgb ->
                                     viewModel.recolorSelectedStrokes(indices, colorArgb)

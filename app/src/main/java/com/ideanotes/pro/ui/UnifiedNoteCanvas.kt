@@ -164,6 +164,7 @@ import com.ideanotes.pro.ink.InkBounds
 import com.ideanotes.pro.ink.InkPoint
 import com.ideanotes.pro.ink.InkStroke
 import com.ideanotes.pro.ink.LassoSelectionHelper
+import com.ideanotes.pro.ink.PenInkGesture
 import com.ideanotes.pro.ink.PaperViewportCuller
 import com.ideanotes.pro.ink.PenGesture
 import com.ideanotes.pro.ink.PenGestureDetector
@@ -269,6 +270,7 @@ fun UnifiedNoteCanvas(
     onShowStatus: (String) -> Unit,
     isPaged: Boolean = false,
     activeNoteId: Long? = null,
+    onInkGestureCurrent: (Long?, List<InkStroke>) -> Boolean = { _, _ -> false },
     onDeleteSelectedStrokes: (Set<Int>) -> Unit = {},
     onRecolorSelectedStrokes: (Set<Int>, Long) -> Unit = { _, _ -> },
     onDuplicateSelectedStrokes: (Set<Int>, (Set<Int>) -> Unit) -> Unit = { _, _ -> },
@@ -354,6 +356,9 @@ fun UnifiedNoteCanvas(
     var lastHighlighterColor by remember { mutableLongStateOf(CanvasZoomHelper.HIGHLIGHTER_PALETTE.first()) }
     var penWidth by remember { mutableFloatStateOf(PEN_DEFAULT_WIDTH) }
     var highlighterWidth by remember { mutableFloatStateOf(HIGHLIGHTER_DEFAULT_WIDTH) }
+    var inkGestures by remember(activeNoteId) { mutableStateOf(false) }
+    var gestureAtDown by remember { mutableStateOf(false) }
+    var pendingGesture by remember(activeNoteId) { mutableStateOf<PenInkGesture?>(null) }
     var penShortcutsEnabled by remember { mutableStateOf(true) }
     var confirmClear by remember(activeNoteId, strokes) { mutableStateOf(false) }
     if (confirmClear) {
@@ -1187,6 +1192,8 @@ fun UnifiedNoteCanvas(
 
                 // Pen, Draw, Math, or Highlighter stroke start
                 tidyThisStroke = latestToolMode == InkToolMode.DRAW && tidyDrawings
+                gestureAtDown = inkGestures && latestPenShortcuts && latestToolMode == InkToolMode.PEN &&
+                    ev.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS
                 strokeDownDocPos = Offset(docX, docY)
                 strokeDownTimeMs = ev.eventTime
                 strokeMaxTravelPx = 0f
@@ -1532,6 +1539,14 @@ fun UnifiedNoteCanvas(
                 if (latestPenShortcuts && (latestToolMode == InkToolMode.PEN || latestToolMode == InkToolMode.MATH)) {
                     val strokeBox = finishedStroke.boundingBox()
                     val isOverTable = strokeBox != null && isOverTableCard(strokeBox.centerX, strokeBox.centerY)
+                    if (gestureAtDown && inkGestures && latestToolMode == InkToolMode.PEN && !isOverTable) {
+                        val proposal = PenInkGesture.propose(finishedStroke, latestStrokes)
+                        if (proposal != null) {
+                            doubleTapDetector.reset()
+                            pendingGesture = proposal
+                            return
+                        }
+                    }
                     val scribbleBounds = PenGestureDetector.detectScribble(finishedStroke, compactMode = isOverTable)
                     if (scribbleBounds != null) {
                         doubleTapDetector.reset()
@@ -1539,6 +1554,12 @@ fun UnifiedNoteCanvas(
                         val scy = scribbleBounds.centerY
                         val hitsExistingInk = latestStrokes.any { existing ->
                             existing.points.any { pt -> scribbleBounds.intersectsPoint(pt.x, pt.y, padding = 4f) }
+                        }
+                        // Outside tables the Pen tool only erases ink after explicit review.
+                        if (hitsExistingInk && latestToolMode == InkToolMode.PEN && !isOverTable) {
+                            latestOnStrokeCompleted(finishedStroke)
+                            scheduleAutoConvertIfNeeded()
+                            return
                         }
                         if (hitsExistingInk) {
                             latestOnEraseInBounds(scribbleBounds)
@@ -1723,6 +1744,43 @@ fun UnifiedNoteCanvas(
                 textDropOffset = null
             }
         }
+    }
+
+    pendingGesture?.let { proposal ->
+        fun resolve(keep: Boolean) {
+            pendingGesture = null
+            if (!proposal.stillMatches(latestStrokes) || !onInkGestureCurrent(activeNoteId, proposal.ink)) {
+                latestOnShowStatus("Ink changed. Repeat the gesture.")
+                return
+            }
+            if (keep) {
+                latestOnStrokeCompleted(proposal.original)
+            } else if (proposal.erase) {
+                onDeleteSelectedStrokes(proposal.indices)
+            } else {
+                toolMode = InkToolMode.LASSO
+                lassoSelectedIndices = proposal.indices
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { pendingGesture = null },
+            title = { Text(if (proposal.erase) "Erase scratched ink?" else "Select circled ink?") },
+            text = {
+                val count = proposal.indices.size
+                val targets = if (count == 1) "1 stroke" else "$count strokes"
+                Text(if (proposal.erase) "Remove $targets in full. Undo restores them together."
+                    else "Switch to Lasso with $targets selected.")
+            },
+            confirmButton = {
+                TextButton(onClick = { resolve(false) }) { Text(if (proposal.erase) "Erase" else "Select") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { pendingGesture = null }) { Text("Cancel") }
+                    TextButton(onClick = { resolve(true) }) { Text("Keep mark") }
+                }
+            }
+        )
     }
 
     if (showShortcutsDialog) {
@@ -2349,6 +2407,17 @@ fun UnifiedNoteCanvas(
 
                         Spacer(Modifier.width(8.dp))
 
+                        if (toolMode == InkToolMode.PEN && penShortcutsEnabled) {
+                            FilterChip(
+                                selected = inkGestures,
+                                onClick = {
+                                    inkGestures = !inkGestures
+                                    if (inkGestures) latestOnShowStatus("Circle ink to select or scratch across ink to erase. Review before applying.")
+                                },
+                                label = { Text("Ink gestures") },
+                                colors = chipColors
+                            )
+                        }
                         FilterChip(
                             selected = penShortcutsEnabled,
                             onClick = { penShortcutsEnabled = !penShortcutsEnabled },
@@ -2718,6 +2787,17 @@ fun UnifiedNoteCanvas(
 
                     Spacer(Modifier.width(8.dp))
 
+                    if (toolMode == InkToolMode.PEN && penShortcutsEnabled) {
+                        FilterChip(
+                            selected = inkGestures,
+                            onClick = {
+                                inkGestures = !inkGestures
+                                if (inkGestures) latestOnShowStatus("Circle ink to select or scratch across ink to erase. Review before applying.")
+                            },
+                            label = { Text("Ink gestures") },
+                            colors = chipColors
+                        )
+                    }
                     FilterChip(
                         selected = penShortcutsEnabled,
                         onClick = { penShortcutsEnabled = !penShortcutsEnabled },
@@ -4783,10 +4863,11 @@ private fun PenShortcutsHelpDialog(onDismiss: () -> Unit) {
         onDismissRequest = onDismiss,
         title = { Text("Stylus Gestures & Shortcuts") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("• Double-tap ink or preview bar: Convert handwriting to text (or solve equation in Math mode).")
                 Text("• Draw mode: Freehand sketches preserved separately from handwriting-to-text OCR.")
-                Text("• With Pen Shortcuts on, scribble to erase ink first, or words if no ink overlaps. In a table, this clears both ink and cell text.")
+                Text("• Pen → Ink gestures: circle ink to select or scratch across ink to erase whole strokes. Choose Keep mark to write instead.")
+                Text("• Pen Shortcuts still erase typed words directly when no ink overlaps. In tables a scribble clears both ink and cell text.")
                 Text("• Draw → Auto shapes: sketch a line or close a rectangle, oval or diamond in one stroke. Undo removes the result.")
                 Text("• Shapes: Choose Line or Arrow, then Snap 15° to draw at fixed angles.")
                 Text("• Move tool: Drag any handwritten word, phrase, or shape anywhere on the page.")
