@@ -12,6 +12,26 @@ import androidx.compose.ui.unit.dp
 import com.ideanotes.pro.ai.*
 import com.ideanotes.pro.extensions.CustomAiActionExtension
 
+internal enum class StudyPreset(val label: String, val instruction: String) {
+    QUIZ("Quiz", "Ask me one question at a time about the supplied material. Wait for my answer, give feedback, then continue for up to five questions."),
+    CARDS("Flashcards", "Using only the supplied material, create up to eight flashcards. Return only one Question :: Answer pair per line, with no headings or numbering."),
+    MATH("Check math", "Check each step of the supplied calculation, including units and signs. Identify the first error and show a corrected derivation. Flag ambiguous handwriting instead of guessing."),
+    OUTLINE("Outline", "Turn the supplied material into a Markdown study outline with headings and short bullets. Separate open questions from confirmed facts.")
+}
+
+// Switch the leading preset while retaining any instructions or excerpt the user typed.
+internal fun StudyPreset.applyToDraft(draft: String): String {
+    val active = StudyPreset.entries.firstOrNull {
+        draft == it.instruction || draft.startsWith(it.instruction + "\n\n")
+    }
+    val remainder = when {
+        active == null -> draft
+        active.instruction == draft -> ""
+        else -> draft.drop(active.instruction.length + 2)
+    }
+    return if (remainder.isBlank()) instruction else "$instruction\n\n$remainder"
+}
+
 /** Google handles account access in the browser. No account state is inferred here. */
 @Composable
 internal fun AccountAssistant(
@@ -32,6 +52,7 @@ internal fun AccountAssistant(
     val payload = remember(question, title, body, includeNote) {
         accountPrompt(question, title, body, includeNote)
     }
+    var showPreview by remember(service, includeNote) { mutableStateOf(false) }
     var paste by remember { mutableStateOf(false) }
     var reply by remember { mutableStateOf("") }
     if (paste) {
@@ -75,11 +96,18 @@ internal fun AccountAssistant(
                     style = MaterialTheme.typography.bodySmall)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     AiQuickAction.entries.forEach { item ->
-                        SuggestionChip(onClick = { onQuestion(item.instruction); onInclude(true) },
+                        SuggestionChip(onClick = { onQuestion(item.instruction) },
                             label = { Text(item.label) })
                     }
                     actions.forEach { item ->
-                        SuggestionChip(onClick = { onQuestion(item.prompt); onInclude(true) },
+                        SuggestionChip(onClick = { onQuestion(item.prompt) },
+                            label = { Text(item.label) })
+                    }
+                }
+                Text("Study tools", style = MaterialTheme.typography.labelLarge)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    StudyPreset.entries.forEach { item ->
+                        SuggestionChip(onClick = { onQuestion(item.applyToDraft(question)) },
                             label = { Text(item.label) })
                     }
                 }
@@ -93,6 +121,21 @@ internal fun AccountAssistant(
                 if (includeNote) {
                     Text(if (title.isBlank() && body.isBlank()) "No typed text. Convert handwriting first."
                         else "Ink, files and attachments are excluded.", style = MaterialTheme.typography.bodySmall)
+                }
+                if (!includeNote) {
+                    Text("Only your prompt will be copied. Paste an excerpt or select the checkbox to include this note.",
+                        style = MaterialTheme.typography.bodySmall)
+                }
+                if (payload.isNotBlank() && payload.length <= MAX_WEB_PROMPT) {
+                    TextButton(onClick = { showPreview = !showPreview }) {
+                        Text(if (showPreview) "Hide prompt" else "Preview prompt (${payload.length} characters)")
+                    }
+                    if (showPreview) {
+                        Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceVariant,
+                            shape = MaterialTheme.shapes.small) {
+                            Text(payload, Modifier.padding(10.dp), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
                 }
                 if (payload.length > MAX_WEB_PROMPT) {
                     Text("Too much text. Uncheck the note and paste an excerpt of up to 12,000 characters.",
