@@ -34,6 +34,21 @@ class PenInkGestureTest {
         assertFalse(result.stillMatches(ink.drop(1)))
     }
 
+    @Test fun scratchHitsSparseSegmentsButNotAnEmptyCornerOfTheirBounds() {
+        fun line(x: Float, y: Float, endX: Float, endY: Float) =
+            ShapeStrokeGenerator.generate(ShapeKind.LINE, x, y, endX, endY, 1L, 4f, 1L)
+        val targets = listOf(
+            line(0f, 120f, 400f, 120f),
+            line(155f, 300f, 155f, 0f),
+            line(0f, 0f, 400f, 240f),
+            line(0f, 95f, 400f, 430f),
+            line(0f, 80f, 400f, 80f)
+        )
+        val result = requireNotNull(PenInkGesture.propose(scratch, targets))
+        assertTrue(result.erase)
+        assertEquals(setOf(0, 1, 2), result.indices)
+    }
+
     @Test fun scratchUsesOneUndoAndRequiresAnInkTarget() {
         val engine = InkEngine()
         ink.forEach { engine.addStroke(it) }

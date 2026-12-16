@@ -683,6 +683,11 @@ class InkEngine(
             return hypot(dx, dy)
         }
 
+        /** Use the same segment clipping for gesture previews and rectangular erasure. */
+        fun strokeHitsBounds(stroke: InkStroke, bounds: InkBounds, padding: Float): Boolean =
+            strokeIntersectsRect(stroke, bounds.minX - padding, bounds.minY - padding,
+                bounds.maxX + padding, bounds.maxY + padding)
+
         private fun strokeIntersectsRect(
             stroke: InkStroke,
             minX: Float,

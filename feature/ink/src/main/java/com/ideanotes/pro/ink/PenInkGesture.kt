@@ -18,7 +18,7 @@ class PenInkGesture private constructor(
             val scratch = PenGestureDetector.detectScribble(stroke)
             val indices = if (scratch != null) {
                 ink.indices.filterTo(linkedSetOf()) { index ->
-                    ink[index].points.any { scratch.intersectsPoint(it.x, it.y, padding = 4f) }
+                    InkEngine.strokeHitsBounds(ink[index], scratch, padding = 4f)
                 }
             } else {
                 val fitted = FreehandShape.tidy(stroke.copy(isDrawing = true))

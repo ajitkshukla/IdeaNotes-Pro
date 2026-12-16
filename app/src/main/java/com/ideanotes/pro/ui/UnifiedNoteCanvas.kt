@@ -1557,7 +1557,7 @@ fun UnifiedNoteCanvas(
                         val scx = scribbleBounds.centerX
                         val scy = scribbleBounds.centerY
                         val hitsExistingInk = latestStrokes.any { existing ->
-                            existing.points.any { pt -> scribbleBounds.intersectsPoint(pt.x, pt.y, padding = 4f) }
+                            com.ideanotes.pro.ink.InkEngine.strokeHitsBounds(existing, scribbleBounds, padding = 4f)
                         }
                         // Outside tables the Pen tool only erases ink after explicit review.
                         if (hitsExistingInk && latestToolMode == InkToolMode.PEN && !isOverTable) {
