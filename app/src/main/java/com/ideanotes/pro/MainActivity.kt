@@ -590,31 +590,32 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                // Markdown (.md) Export
+                val importTextLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.OpenDocument()
+                ) { uri -> viewModel.finishTextImport(uri?.takeUnless { isLockScreenMode }) }
+
+                val exportTextLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.CreateDocument("text/plain")
+                ) { uri -> viewModel.finishTextCopy(uri?.takeUnless { isLockScreenMode }, markdown = false) }
+
                 val exportMarkdownLauncher = rememberLauncherForActivityResult(
                     ActivityResultContracts.CreateDocument("text/markdown")
-                ) { uri ->
-                    if (uri != null) {
-                        val snapshot = viewModel.uiState.value
-                        val heading = snapshot.title.trim().ifEmpty { "Untitled Note" }
-                        val markdownContent = "# $heading\n\n${snapshot.body}"
-                        lifecycleScope.launch {
-                            val result = withContext(Dispatchers.IO) {
-                                runCatching {
-                                    val out = openTruncatingOutputStream(uri)
-                                        ?: error("Unable to open destination file.")
-                                    out.use { stream ->
-                                        stream.write(markdownContent.toByteArray(Charsets.UTF_8))
-                                        stream.flush()
-                                    }
-                                }
-                            }
-                            result.onSuccess {
-                                viewModel.showStatus("Exported note as Markdown (.md).")
-                            }.onFailure { err ->
-                                viewModel.showStatus("Markdown export failed: ${err.message}")
-                            }
-                        }
+                ) { uri -> viewModel.finishTextCopy(uri?.takeUnless { isLockScreenMode }, markdown = true) }
+
+                fun exportCopy(markdown: Boolean) {
+                    if (isLockScreenMode) return
+                    val note = viewModel.uiState.value
+                    if (!viewModel.pendingTextCopy.capture(note)) {
+                        viewModel.showStatus("Open a note and finish any pending export first.")
+                        return
+                    }
+                    try {
+                        val base = suggestedExportBaseName(note.title)
+                        if (markdown) exportMarkdownLauncher.launch("$base.md")
+                        else exportTextLauncher.launch("$base.txt")
+                    } catch (_: Exception) {
+                        viewModel.pendingTextCopy.take()
+                        viewModel.showStatus("Could not open the file picker. Try again.")
                     }
                 }
 
@@ -718,9 +719,18 @@ class MainActivity : ComponentActivity() {
                     onExportPdf = {
                         exportPdfLauncher.launch("${suggestedExportBaseName(viewModel.uiState.value.title)}.pdf")
                     },
-                    onExportMarkdown = {
-                        exportMarkdownLauncher.launch("${suggestedExportBaseName(viewModel.uiState.value.title)}.md")
+                    onImportText = {
+                        if (!isLockScreenMode && viewModel.beginTextImport()) {
+                            try {
+                                importTextLauncher.launch(arrayOf("text/plain", "text/markdown", "text/x-markdown", "application/octet-stream"))
+                            } catch (_: Exception) {
+                                viewModel.finishTextImport(null)
+                                viewModel.showStatus("Could not open the file picker. Try again.")
+                            }
+                        }
                     },
+                    onExportText = { exportCopy(markdown = false) },
+                    onExportMarkdown = { exportCopy(markdown = true) },
                     onImportExtensionJson = {
                         importExtensionJsonLauncher.launch(arrayOf("application/json", "text/plain"))
                     },

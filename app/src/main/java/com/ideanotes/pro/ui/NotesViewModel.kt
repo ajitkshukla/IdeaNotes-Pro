@@ -2,6 +2,7 @@ package com.ideanotes.pro.ui
 
 import android.app.Application
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.ideanotes.pro.ai.CloudAiDispatcher
@@ -72,6 +73,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -759,6 +761,75 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
             coordinator.tryEditorOperation {
                 coordinator.openOrCreateWikiLink(title)
                 scheduleLivePreview(immediate = true)
+            }
+        }
+    }
+
+    internal val pendingTextCopy = PendingTextCopy()
+    private var textTarget: NotesCoordinator.TextImportTarget? = null
+
+    internal fun finishTextCopy(uri: Uri?, markdown: Boolean) {
+        val document = pendingTextCopy.take()
+        if (uri == null) return
+        if (document == null) {
+            showStatus("Export expired. Select the note and export again.")
+            return
+        }
+        viewModelScope.launch {
+            try {
+                runInterruptible(Dispatchers.IO) {
+                    val resolver = getApplication<Application>().contentResolver
+                    val output = resolver.openOutputStream(uri, "wt") ?: error("No destination")
+                    document.writeCopy(output, markdown)
+                }
+                showStatus(if (markdown) "Saved a Markdown copy." else "Saved a plain text copy.")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                showStatus("Could not save the copy. Try another location.")
+            }
+        }
+    }
+
+    internal fun beginTextImport(): Boolean {
+        if (textTarget != null) return false
+        textTarget = coordinator.textImportTarget()
+        return true
+    }
+
+    internal fun finishTextImport(uri: Uri?) {
+        val target = textTarget
+        textTarget = null
+        if (uri == null) return
+        if (target == null) {
+            showStatus("Choose the text file again to import it.")
+            return
+        }
+        viewModelScope.launch {
+            val document = try {
+                runInterruptible(Dispatchers.IO) {
+                    val resolver = getApplication<Application>().contentResolver
+                    val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                        ?.use { cursor ->
+                            val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                            if (index >= 0 && cursor.moveToFirst()) cursor.getString(index) else null
+                        }
+                    TextDocument.read(name) { checkNotNull(resolver.openInputStream(uri)) }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                showStatus((error as? TextImportError)?.feedback ?: "Could not read the file. Check access and retry.")
+                return@launch
+            }
+            if (!flushAutosaveInternal()) return@launch
+            if (target.version == coordinator.textImportTarget().version) {
+                cancelNoteScopedJobs()
+                stopActiveRecordingIfNeeded()
+            }
+            coordinator.tryEditorOperation("Could not confirm import. Check your notes before retrying.") {
+                coordinator.importTextCopy(target, document)
+                showStatus("Imported a new note. The original file is unchanged.")
             }
         }
     }

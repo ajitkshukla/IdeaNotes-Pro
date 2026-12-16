@@ -238,6 +238,22 @@ class NotesCoordinator(
         )
     }
 
+    internal data class TextImportTarget(val version: Long, val folder: String)
+
+    internal fun textImportTarget() = TextImportTarget(
+        selectionVersion.get(), _uiState.value.selectedFolder.takeUnless { it == "All" } ?: "General"
+    )
+
+    internal suspend fun importTextCopy(target: TextImportTarget, document: TextDocument) {
+        val created = insertNewNote(document.title, document.body, target.folder)
+        persistenceMutex.withLock {
+            // A later selection wins, even if the picker or document provider was slow.
+            if (selectionVersion.compareAndSet(target.version, target.version + 1)) {
+                applyAfterSaveLocked(target.version + 1, created, emptyList())
+            }
+        }
+    }
+
     suspend fun createNoteFromAiReply(reply: String) {
         createNewNote(initialBody = reply)
         showStatus("Created new note with AI reply.")
