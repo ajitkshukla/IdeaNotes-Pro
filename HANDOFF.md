@@ -5,3 +5,19 @@ The last signed baseline was 3.2.6 (59), e831554 on fix/save-01. Main stays at 1
 Two reported issues drive 3.2.7 (60). Palm contact after pen-up can focus the body editor because stylus-only mode currently permits touch typing. The AI panel shows Gemini web, yet ordinary prompts can still reach the API backend without configuration. Work is isolated on refine/palm, refine/pdf, refine/audio, refine/db, refine/ext, refine/rel and fix/refine-01. Account sign-in must happen on Google's Gemini site. No automated personal account access or API key is required for the browser path.
 
 Approval requires separate review, independent regression testing and a passing GitHub Actions run at the exact commit. Protected signing runs only on fix/save-01. Compare the certificate to the baseline in BUGS.md. Physical tablet testing and Google sign-in are unavailable here.
+
+## Resumed work
+
+The first integrated build c603e4d failed Kotlin compilation in UnifiedNoteCanvas. Commit 7282410 removes the nullable delegate and uses the same explicit writing/typing state for the title, canvas and cards. [Verification](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49792779076) is running. QA and review were restarted after the interrupted session. Do not assume the build passed until the final record is available.
+
+| Change | Commit | What to verify |
+| --- | --- | --- |
+| INK-06 · High | 7b2f21d, bb08c14, 7282410 | Write, lift pen, place palm immediately and after a delay. No keyboard until Type. After typing, pen or eraser contact must restore writing mode. |
+| AI-04 · High | bb08c14 | With no API setup, use the account panel to open Gemini and sign in at Google. Questions can include typed note text. Paste and send in Gemini, then copy a reply for preview. Browser sign-in alone does not request a clipboard check. |
+| PDF-07 · High | 4965fbf | Palm rejection across page boundaries, retry failed page renders, verify page cache bounds. |
+| SAVE-05 · High | 0c5f0e0, ede0552 | Race restore with insert, delete and pin. Reject ambiguous backup IDs. |
+| AUDIO-03 · High | 21f6d49 | Stop recording at teardown, recover from permission and recorder errors. Retained files are not automatically reattached after failure. |
+| DISPLAY-01 · Medium | 18f295d | Toggle E-Ink while editing, large text and split-pane isolation. |
+| REL-05 | f0dda4d | Verify 3.2.7 (60), unchanged package and signer. |
+
+The 16 MiB JSON backup limit remains. This computer has no connected Lenovo tablet, ADB or KVM. Browser sign-in and real palm contact must still be tested on hardware.
