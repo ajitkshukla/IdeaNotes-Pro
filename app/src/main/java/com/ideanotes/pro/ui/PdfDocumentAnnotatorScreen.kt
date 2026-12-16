@@ -132,6 +132,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ideanotes.pro.ai.WebAiService
+import androidx.compose.ui.platform.LocalFocusManager
+import com.ideanotes.pro.pdf.annotationIndex
+import com.ideanotes.pro.pdf.PdfAnnotationEntry
 import com.ideanotes.pro.pdf.PdfAnnotationStore
 import com.ideanotes.pro.pdf.pdfPageTarget
 import com.ideanotes.pro.pdf.pdfNoteText
@@ -330,7 +333,7 @@ fun PdfDocumentAnnotatorPane(
     var zoomScale by remember(fileKey) { mutableFloatStateOf(1.0f) }
 
     var showSidebar by remember(fileKey) { mutableStateOf(false) }
-    var sidebarTab by remember(fileKey) { mutableIntStateOf(0) } // 0 = All Pages, 1 = Bookmarks
+    var sidebarTab by remember(fileKey) { mutableIntStateOf(0) } // 0 = All Pages, 1 = Bookmarks, 2 = Annotations
     var showSearchBar by remember(fileKey) { mutableStateOf(false) }
     var searchQuery by remember(fileKey) { mutableStateOf("") }
     var submittedSearch by remember(fileKey) { mutableStateOf<String?>(null) }
@@ -817,7 +820,7 @@ fun PdfDocumentAnnotatorPane(
                     IconButton(onClick = { showSidebar = !showSidebar }) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ViewSidebar,
-                            contentDescription = "Thumbnails and Bookmarks",
+                            contentDescription = "Pages, bookmarks and annotations",
                             tint = if (showSidebar) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -1385,6 +1388,10 @@ fun PdfDocumentAnnotatorPane(
                             savedRevision != annotationRevision -> "Saving…"
                             else -> "$annotatedPagesCount annotated · Saved"
                         },
+                        modifier = Modifier.clickable(onClickLabel = "Browse annotations") {
+                            sidebarTab = 2
+                            showSidebar = true
+                        }.padding(vertical = 8.dp),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1605,6 +1612,15 @@ private fun PdfNavigationSidebar(
             )
         }
 
+        FilterChip(
+            selected = selectedTab == 2,
+            onClick = { onSelectTab(2) },
+            label = { Text("Annotations", style = MaterialTheme.typography.labelMedium) },
+            leadingIcon = { Icon(Icons.Default.BorderColor, contentDescription = null, modifier = Modifier.size(16.dp)) },
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        var query by remember(engine) { mutableStateOf("") }
         Spacer(Modifier.height(8.dp))
 
         if (selectedTab == 0) {
@@ -1704,6 +1720,89 @@ private fun PdfNavigationSidebar(
                                             modifier = Modifier.size(14.dp)
                                         )
                                     }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else if (selectedTab == 2) {
+            val snapshot = remember(engine, annotationRevision) { annotationEngine.snapshot() }
+            var matches by remember(engine) { mutableStateOf<List<PdfAnnotationEntry>?>(null) }
+            LaunchedEffect(engine, annotationRevision, query) {
+                val searchText = query
+                matches = withContext(Dispatchers.Default) {
+                    snapshot.annotationIndex(pageCount, searchText)
+                }
+            }
+            val focus = LocalFocusManager.current
+            OutlinedTextField(
+                value = query,
+                onValueChange = {
+                    if (query != it) {
+                        query = it
+                        matches = null
+                    }
+                },
+                label = { Text("Note text or page") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+                trailingIcon = {
+                    if (query.isNotEmpty()) {
+                        IconButton(onClick = { query = ""; matches = null }) {
+                            Icon(Icons.Default.Close, contentDescription = "Clear annotation search")
+                        }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(8.dp))
+            val entries = matches
+            when {
+                entries == null -> CircularProgressIndicator(modifier = Modifier.size(20.dp))
+                entries.isEmpty() -> Text(
+                    if (query.isBlank()) "Draw, highlight or add a note to see pages here."
+                    else "No matching annotations. Try a page number or words from a note.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                else -> {
+                    Text(
+                        if (entries.size == 1) "1 page" else "${entries.size} pages",
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(entries, key = { it.pageIndex }) { entry ->
+                            val current = entry.pageIndex == currentPage
+                            Surface(
+                                onClick = {
+                                    focus.clearFocus()
+                                    onSelectPage(entry.pageIndex)
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (current) MaterialTheme.colorScheme.primaryContainer
+                                    else MaterialTheme.colorScheme.surface,
+                                modifier = Modifier.fillMaxWidth().semantics { selected = current }
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text("Page ${entry.pageIndex + 1}", style = MaterialTheme.typography.titleSmall)
+                                    entry.snippet?.let {
+                                        Text(it, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                                            style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    val counts = buildList {
+                                        if (entry.inkCount > 0) add("Ink ${entry.inkCount}")
+                                        if (entry.highlightCount > 0) add("Highlights ${entry.highlightCount}")
+                                        if (entry.noteCount > 0) add("Notes ${entry.noteCount}")
+                                    }
+                                    Text(counts.joinToString(" · "), style = MaterialTheme.typography.labelSmall)
                                 }
                             }
                         }
