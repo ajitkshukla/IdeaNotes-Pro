@@ -481,8 +481,8 @@ object MathExpressionEvaluator {
         // Only snap exact quarter turns. At large angles floating point spacing can mask offsets.
         private fun isExactTrigZero(arg: Double, oddQuarterTurn: Boolean): Boolean {
             val quarterTurn = Math.PI / 2.0
-            // Once adjacent doubles span a quarter turn, defer to platform trig.
-            if (!arg.isFinite() || Math.ulp(arg) >= quarterTurn) return false
+            // Keep platform trig where adjacent inputs are more than a microradian apart.
+            if (!arg.isFinite() || Math.ulp(arg) > 1e-6) return false
             val turns = Math.rint(arg / quarterTurn)
             return arg == turns * quarterTurn &&
                 (abs(turns % 2.0) == 1.0) == oddQuarterTurn

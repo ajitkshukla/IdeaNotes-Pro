@@ -783,4 +783,20 @@ class SaveCancellationRegressionTest {
         assertEquals("current", editor.commitHandwritingPreview().getOrThrow())
         assertEquals(2, calls)
     }
+
+    @Test
+    fun simultaneousEquationPreview_preservesInkAndNote() = runTest {
+        val input = "x+y=3;x-y=1"
+        val editor = editor(recognition = { Result.success(input) })
+        val stroke = sampleStroke(1f, 10L)
+        editor.addStroke(stroke)
+
+        assertEquals(input, editor.refreshHandwritingPreview().getOrThrow())
+        val state = editor.uiState.value
+        assertEquals(input, state.liveHandwritingPreview)
+        assertTrue(state.mathSolutionPreview.contains("x = 2, y = 1"))
+        assertTrue(state.strokes.single() === stroke)
+        assertEquals(a.body, state.body)
+        assertEquals(a.body, stored.getNoteById(a.id)?.body)
+    }
 }

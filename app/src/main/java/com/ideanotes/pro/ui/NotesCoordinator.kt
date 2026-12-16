@@ -22,6 +22,7 @@ import com.ideanotes.pro.ink.InkEngine
 import com.ideanotes.pro.ink.InkStroke
 import com.ideanotes.pro.ink.ShapeStrokeGenerator
 import com.ideanotes.pro.ink.StrokeJsonCodec
+import com.ideanotes.pro.math.CalculationPreview
 import com.ideanotes.pro.math.MathExpressionEvaluator
 import com.ideanotes.pro.media.UrlValidator
 import java.text.SimpleDateFormat
@@ -931,10 +932,10 @@ class NotesCoordinator(
         if (previewVersion.get() != request) return Result.success("")
         result.onSuccess { recognized ->
             val trimmed = recognized.trim()
-            val mathSolved = MathExpressionEvaluator.evaluate(trimmed)
-                .getOrNull()
-                ?.let { "${it.normalizedExpression} = ${it.formattedResult}" }
-                ?: ""
+            val mathSolved = withContext(computeDispatcher) {
+                CalculationPreview.render(trimmed).orEmpty()
+            }
+            if (previewVersion.get() != request) return Result.success("")
             _uiState.value = _uiState.value.copy(
                 liveHandwritingPreview = trimmed,
                 mathSolutionPreview = mathSolved,

@@ -127,4 +127,17 @@ class OfflineMathTest {
             assertTrue(angle, right.isFinite() && right < -9e8)
         }
     }
+
+    @Test fun largeLiteralAnglesPreserveNumericTrigResults() {
+        assertEquals(
+            kotlin.math.tan(5000000000000000.0),
+            solve("tan(5000000000000000)").numericValue,
+            1e-12
+        )
+        assertEquals(
+            kotlin.math.sin(3000000000000000.0),
+            solve("sin(3000000000000000)").numericValue,
+            1e-12
+        )
+    }
 }
