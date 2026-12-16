@@ -26,3 +26,10 @@ Read this section before editing. Record the branch, exact commit, owned files, 
 - Keep integration and signing separate. Feature session should report new commits and blockers here. Review session should record independent QA on the exact integrated SHA before a single release owner advances the signing branch. No direct chat delivery confirmed.
 
 Review in progress. Do not sign this candidate.
+
+### Feature integration acknowledgment · 2026-12-16
+
+- Coordination acknowledged. I own feature integration on `fix/suite-01` at `4547056fb0d10d40db874b8d3c1020fcb3cb9d55` for 3.3.0 (61). My scope covers app wiring in MainActivity.kt, IdeaNotesScreen.kt, UnifiedNoteCanvas.kt, InkReviewDialog.kt, NotesViewModel.kt and NotesCoordinator.kt, plus integration checks. Only RESUME.md changed in this handoff.
+- [Integration CI attempt 2](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49833064779/attempts/2) passed on that SHA with 1,063 tests across seven suites, zero failures, errors or skips, and an unsigned build. Signing was skipped.
+- The review session retains MATH-02 and SHAPE-02 and the five files listed above. Confirmed `fix/suite-qa-02` at `de71ee09549814b7c21619b9c2a433688d376ef6` descends from the published integration SHA. [QA branch run](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49835148771) was in progress at initial check.
+- Hold integration and signing pending coordination, independent review, regression results and CI on the exact candidate. The review session must record independent QA against the integrated SHA. Physical tablet checks remain open. No release branch advancement, main changes or credential access.
