@@ -1,3 +1,14 @@
+## Latest · 3.4.0 (62) signed tablet test build
+
+**Resume from fix/save-01 at 5c2e29dbaad48feb39b8966b46134764c3ae68fb.** This supersedes all pending status entries below. Main unchanged at 10368ff. No production release or device sign-off. Keep development remote, isolate branches and require independent QA, review and green Actions on the same commit before advancing the protected signing branch.
+
+[Download signed ZIP](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49889045841/artifacts/17044345177) · [Verification and signing](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49889045841) · [Candidate Actions](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49887134295) · [Coverage and checks](FEATURE_MATRIX.md) · [Tracker](BUGS.md)
+
+- Extract IdeaNotesPro-v3.4.0.apk and update in place. Do not uninstall. Signed APK SHA-256 `a172b641b9082bbd6cef55b012742a3c180cf6c04900e045ea8fd885a0fffbda`. Package com.ideanotes.pro, Android API 29+, target 35. APK v3 and alignment passed with one original certificate, SHA-256 `cfc6282d5801e9356a2911cf14413efa95af4f0a1431e1f86eb2467d4c1323ce`.
+- Separate review passed for tablet testing. Independent QA passed 258 JVM checks including the negative reproduction of SEARCH-02. Both Actions builds passed 1,099 tests with zero failures, errors or skips and identical unsigned APK digests. Counts overlap.
+- New in this build: Draw → Auto shapes, linear equations in Calculator and corrected ink, same-note calculator draft restoration, searchable PDF bookmarks, Markdown outline and tasks, structured filters and unlinked mentions, all-note text ZIP, and browser study prompts. ZIP is unencrypted and excludes ink and media. Gemini remains a manual browser workflow.
+- Next verify Lenovo palm rejection and keyboard, rotation, shape accuracy, calculator and PDF persistence. Check large-library has:ink latency. Full parity remains open, including mixed handwriting reflow, spatial math, audio-linked writing, synchronization, collaboration and plugin compatibility. Update this file after changes.
+
 ## 3.4.0 · review history
 
 | ID | Severity | Evidence | Commit and regression |
