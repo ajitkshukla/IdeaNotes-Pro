@@ -1168,7 +1168,8 @@ fun DraggableResizableTextBoxCard(
     onMoveToPage: ((Int) -> Unit)? = null,
     canvasZoom: Float = 1f,
     isSelected: Boolean = false,
-    isEInkMode: Boolean = false
+    isEInkMode: Boolean = false,
+    textEditingEnabled: Boolean = true
 ) {
     val density = LocalDensity.current
 
@@ -1467,6 +1468,7 @@ fun DraggableResizableTextBoxCard(
             ) {
                 BasicTextField(
                     value = text,
+                    enabled = textEditingEnabled,
                     onValueChange = { updated ->
                         text = updated
                         lastEmittedText = updated
@@ -1714,7 +1716,8 @@ fun DraggableResizableTableCard(
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
     canvasZoom: Float = 1f,
-    isDarkPaper: Boolean = false
+    isDarkPaper: Boolean = false,
+    textEditingEnabled: Boolean = true
 ) {
     val density = LocalDensity.current
     val minTableWidthDp = 180f
@@ -1886,6 +1889,7 @@ fun DraggableResizableTableCard(
                             ) {
                                 BasicTextField(
                                     value = cellValue,
+                                    enabled = textEditingEnabled,
                                     onValueChange = { updated ->
                                         latestOnSelect()
                                         emitTableUpdate(tableData.withCellText(r, c, updated))
