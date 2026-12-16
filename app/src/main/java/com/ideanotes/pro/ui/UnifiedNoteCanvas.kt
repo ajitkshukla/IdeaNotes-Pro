@@ -168,7 +168,7 @@ import com.ideanotes.pro.ink.PaperViewportCuller
 import com.ideanotes.pro.ink.PenGesture
 import com.ideanotes.pro.ink.PenGestureDetector
 import com.ideanotes.pro.ink.ShapeKind
-import com.ideanotes.pro.ink.ShapeStrokeGenerator
+import com.ideanotes.pro.ink.ShapeDrag
 import com.ideanotes.pro.ink.StylusDoubleTapDetector
 import com.ideanotes.pro.ink.TapEvaluationOutcome
 import com.ideanotes.pro.ink.VariablePressureNib
@@ -343,6 +343,7 @@ fun UnifiedNoteCanvas(
     // The AndroidView child composition outlives note and tool changes.
     val latestInputMode by rememberUpdatedState(canvasInput.value)
     val typing = canvasInput.value == CanvasInputMode.TYPING
+    var snapAngles by remember { mutableStateOf(false) }
     var selectedShape by remember { mutableStateOf(ShapeKind.RECTANGLE) }
     var selectedColor by remember { mutableLongStateOf(inkPalette.first()) }
     var lastPenColor by remember { mutableLongStateOf(inkPalette.first()) }
@@ -419,7 +420,7 @@ fun UnifiedNoteCanvas(
     // Active drawing / shape / drag state (observed directly by the Compose ink Canvas)
     val activePoints = remember { mutableStateListOf<InkPoint>() }
     var predictedPoint by remember { mutableStateOf<InkPoint?>(null) }
-    var shapeStart by remember { mutableStateOf<Offset?>(null) }
+    var shapeDrag by remember { mutableStateOf<ShapeDrag?>(null) }
     var shapeCurrent by remember { mutableStateOf<Offset?>(null) }
     var eraserReticle by remember { mutableStateOf<Offset?>(null) }
     var draggingIndices by remember { mutableStateOf<Set<Int>>(emptySet()) }
@@ -568,6 +569,10 @@ fun UnifiedNoteCanvas(
     }
     val coroutineScope = rememberCoroutineScope()
     var manualPageCount by remember { mutableIntStateOf(1) }
+    LaunchedEffect(activeNoteId, toolMode) {
+        shapeDrag = null
+        shapeCurrent = null
+    }
     LaunchedEffect(activeNoteId) {
         flingJob?.cancel()
         flingJob = null
@@ -638,6 +643,7 @@ fun UnifiedNoteCanvas(
     val latestIsPaged by rememberUpdatedState(isPaged)
     val latestComputedPageCount by rememberUpdatedState(computedPageCount)
     val latestToolMode by rememberUpdatedState(toolMode)
+    val latestNoteId by rememberUpdatedState(activeNoteId)
     val latestSelectedShape by rememberUpdatedState(selectedShape)
     val latestSelectedColor by rememberUpdatedState(selectedColor)
     val latestActiveWidth by rememberUpdatedState(activeWidth)
@@ -1154,7 +1160,10 @@ fun UnifiedNoteCanvas(
                 }
 
                 if (latestToolMode == InkToolMode.SHAPE) {
-                    shapeStart = Offset(docX, docY)
+                    shapeDrag = ShapeDrag(
+                        activeNoteId, latestSelectedShape, docX, docY,
+                        latestSelectedColor, latestActiveWidth, snapAngles
+                    )
                     shapeCurrent = Offset(docX, docY)
                     return
                 }
@@ -1437,24 +1446,10 @@ fun UnifiedNoteCanvas(
                 }
 
                 if (latestToolMode == InkToolMode.SHAPE) {
-                    val s = shapeStart
-                    val e = Offset(docX, docY)
-                    shapeStart = null
+                    val result = shapeDrag?.resolve(activeNoteId, docX, docY, ev.eventTime)
+                    shapeDrag = null
                     shapeCurrent = null
-                    if (s != null && hypot(e.x - s.x, e.y - s.y) >= 12f) {
-                        latestOnStrokeCompleted(
-                            ShapeStrokeGenerator.generate(
-                                kind = latestSelectedShape,
-                                startX = s.x,
-                                startY = s.y,
-                                endX = e.x,
-                                endY = e.y,
-                                colorArgb = latestSelectedColor,
-                                strokeWidth = latestActiveWidth,
-                                timestamp = ev.eventTime
-                            )
-                        )
-                    }
+                    if (result != null) latestOnStrokeCompleted(result.stroke)
                     return
                 }
 
@@ -1691,7 +1686,7 @@ fun UnifiedNoteCanvas(
                 doubleTapDetector.reset()
                 activePoints.clear()
                 predictedPoint = null
-                shapeStart = null
+                shapeDrag = null
                 shapeCurrent = null
                 eraserReticle = null
                 draggingIndices = emptySet()
@@ -1789,6 +1784,21 @@ fun UnifiedNoteCanvas(
         CanvasZoomHelper.HIGHLIGHTER_PALETTE
     } else {
         inkPalette
+    }
+
+    @Composable
+    fun AngleSnapChip() {
+        if (!ShapeDrag.supportsSnap(selectedShape)) return
+        FilterChip(
+            selected = snapAngles,
+            onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                snapAngles = !snapAngles
+            },
+            label = { Text("Snap 15°") },
+            modifier = Modifier.sizeIn(minHeight = 48.dp),
+            colors = chipColors
+        )
     }
 
     @Composable
@@ -2168,6 +2178,7 @@ fun UnifiedNoteCanvas(
                         )
 
                         if (toolMode == InkToolMode.SHAPE) {
+                            AngleSnapChip()
                             ShapeKind.entries.forEach { kind ->
                                 FilterChip(
                                     selected = selectedShape == kind,
@@ -2649,6 +2660,7 @@ fun UnifiedNoteCanvas(
 
                     if (toolMode == InkToolMode.SHAPE) {
                         Spacer(Modifier.width(6.dp))
+                        AngleSnapChip()
                         ShapeKind.entries.forEach { kind ->
                             FilterChip(
                                 selected = selectedShape == kind,
@@ -2910,6 +2922,13 @@ fun UnifiedNoteCanvas(
                                             type != AttachmentType.IMAGE && type != AttachmentType.TEXT_BOX && type != AttachmentType.TABLE && type != AttachmentType.AUDIO
                                         }
 
+                                        val anglePaint = remember {
+                                            android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                                                textAlign = android.graphics.Paint.Align.CENTER
+                                                color = android.graphics.Color.WHITE
+                                                isFakeBoldText = true
+                                            }
+                                        }
                                         val pagedLabelPaint = remember {
                                             android.graphics.Paint().apply {
                                                 isAntiAlias = true
@@ -3495,22 +3514,14 @@ fun UnifiedNoteCanvas(
                                                 )
                                             }
 
-                                            val sStart = shapeStart
-                                            val sCurr = shapeCurrent
-                                            if (sStart != null && sCurr != null) {
-                                                drawInkStroke(
-                                                    ShapeStrokeGenerator.generate(
-                                                        kind = latestSelectedShape,
-                                                        startX = sStart.x,
-                                                        startY = sStart.y,
-                                                        endX = sCurr.x,
-                                                        endY = sCurr.y,
-                                                        colorArgb = latestSelectedColor,
-                                                        strokeWidth = latestActiveWidth
-                                                    ),
-                                                    reusableStrokePath,
-                                                    isDarkCanvas = latestIsDarkCanvas
-                                                )
+                                            val cursor = shapeCurrent
+                                            if (cursor != null) {
+                                                shapeDrag?.resolve(latestNoteId, cursor.x, cursor.y, 0L)?.let { preview ->
+                                                    drawInkStroke(preview.stroke, reusableStrokePath, isDarkCanvas = latestIsDarkCanvas)
+                                                    if (preview.angleDegrees != null) {
+                                                        drawAngleGuide(preview, anglePaint, latestCanvasZoom)
+                                                    }
+                                                }
                                             }
 
                                             eraserReticle?.let { center ->
@@ -3589,7 +3600,7 @@ fun UnifiedNoteCanvas(
                         container.onCancelActiveStroke = {
                             activePoints.clear()
                             predictedPoint = null
-                            shapeStart = null
+                            shapeDrag = null
                             shapeCurrent = null
                             lassoPathPoints.clear()
                             if (activeGestureIsErasing) {
@@ -4721,6 +4732,7 @@ private fun PenShortcutsHelpDialog(onDismiss: () -> Unit) {
                 Text("• Double-tap ink or preview bar: Convert handwriting to text (or solve equation in Math mode).")
                 Text("• Draw mode: Freehand sketches preserved separately from handwriting-to-text OCR.")
                 Text("• With Pen Shortcuts on, scribble to erase ink first, or words if no ink overlaps. In a table, this clears both ink and cell text.")
+                Text("• Shapes: Choose Line or Arrow, then Snap 15° to draw at fixed angles.")
                 Text("• Move tool: Drag any handwritten word, phrase, or shape anywhere on the page.")
                 Text("• Vertical line (|) over text: Insert a space between characters/words.")
                 Text("• Return gesture (↓ then ←) over text: Insert a new line.")
@@ -4731,6 +4743,32 @@ private fun PenShortcutsHelpDialog(onDismiss: () -> Unit) {
             TextButton(onClick = onDismiss) { Text("Got it") }
         }
     )
+}
+
+// Guide marks belong only to the live overlay. They never enter the ink cache or undo stack.
+private fun DrawScope.drawAngleGuide(preview: ShapeDrag.Result, paint: android.graphics.Paint, zoom: Float) {
+    val start = preview.stroke.points.first()
+    val tip = preview.stroke.points[1]
+    val unit = 1.dp.toPx() / zoom.coerceAtLeast(0.01f)
+    // Keep the badge beside steep lines and above shallow lines, clear of the stroke.
+    val midX = (start.x + tip.x) / 2f
+    val midY = (start.y + tip.y) / 2f
+    val steep = abs(tip.y - start.y) > abs(tip.x - start.x)
+    val labelX = if (!steep) midX else if (midX < 70f * unit) midX + 42f * unit else midX - 42f * unit
+    val labelY = if (steep) midY else if (midY < 44f * unit) midY + 30f * unit else midY - 30f * unit
+    val centerX = labelX.coerceIn(24f * unit, maxOf(24f * unit, size.width - 24f * unit))
+    val centerY = labelY.coerceIn(13f * unit, maxOf(13f * unit, size.height - 13f * unit))
+    val ink = Color(0xFF18334A)
+    drawCircle(Color.White, 7f * unit, Offset(tip.x, tip.y), style = Stroke(4f * unit))
+    drawCircle(ink, 7f * unit, Offset(tip.x, tip.y), style = Stroke(2f * unit))
+    drawRoundRect(
+        color = ink,
+        topLeft = Offset(centerX - 23f * unit, centerY - 12f * unit),
+        size = Size(46f * unit, 24f * unit),
+        cornerRadius = androidx.compose.ui.geometry.CornerRadius(8f * unit)
+    )
+    paint.textSize = 13f * unit
+    drawContext.canvas.nativeCanvas.drawText("${preview.angleDegrees}°", centerX, centerY + 4.5f * unit, paint)
 }
 
 private fun normalizePressure(raw: Float): Float {

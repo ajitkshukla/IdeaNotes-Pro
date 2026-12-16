@@ -1,0 +1,74 @@
+package com.ideanotes.pro
+
+import com.ideanotes.pro.ink.InkEngine
+import com.ideanotes.pro.ink.ShapeDrag
+import com.ideanotes.pro.ink.ShapeKind
+import com.ideanotes.pro.ink.ShapeStrokeGenerator
+import kotlin.math.cos
+import kotlin.math.sin
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ShapeDragTest {
+    private fun drag(kind: ShapeKind = ShapeKind.LINE, snap: Boolean = true) =
+        ShapeDrag(7L, kind, 120f, 120f, 0xFF112233L, 3f, snap)
+
+    @Test
+    fun snapsOnBothSidesOfEveryAngleIncludingWraparound() {
+        for (angle in 0 until 360 step 15) {
+            for (deviation in listOf(-7, 7)) {
+                val raw = Math.toRadians((angle + deviation).toDouble())
+                val result = requireNotNull(drag().resolve(
+                    7L, 120f + 80f * cos(raw).toFloat(), 120f - 80f * sin(raw).toFloat(), 42L
+                ))
+                assertEquals(angle, result.angleDegrees)
+                val tip = result.stroke.points.last()
+                val expected = Math.toRadians(angle.toDouble())
+                assertEquals(120.0 + 80.0 * cos(expected), tip.x.toDouble(), 0.001)
+                assertEquals(120.0 - 80.0 * sin(expected), tip.y.toDouble(), 0.001)
+            }
+        }
+    }
+
+    @Test
+    fun previewAndCommitAgreeAndArrowUndoesAsOneStroke() {
+        val drag = drag(ShapeKind.ARROW)
+        val preview = requireNotNull(drag.resolve(7L, 121f, 40f, 0L))
+        val saved = requireNotNull(drag.resolve(7L, 121f, 40f, 100L)).stroke
+        assertEquals(preview.stroke.points.map { it.x to it.y }, saved.points.map { it.x to it.y })
+        assertEquals(120f, saved.points[1].x, 0f)
+        assertEquals(100L, saved.points.first().timestamp)
+        val engine = InkEngine()
+        assertTrue(engine.addStroke(saved))
+        assertTrue(engine.ocrStrokes().isEmpty())
+        assertTrue(engine.undo())
+        assertTrue(engine.strokes.isEmpty())
+        assertFalse(engine.undo())
+        assertTrue(engine.redo())
+        assertEquals(listOf(saved), engine.strokes)
+    }
+
+    @Test
+    fun rejectsTapInvalidInputAndNoteSwitch() {
+        assertNull(drag().resolve(7L, 123f, 120f, 1L))
+        assertNull(drag().resolve(7L, Float.NaN, 40f, 1L))
+        assertNull(drag().resolve(7L, 50f, Float.POSITIVE_INFINITY, 1L))
+        assertNull(drag().resolve(8L, 200f, 170f, 1L))
+    }
+
+    @Test
+    fun defaultAndUnsupportedShapesKeepOriginalGeometry() {
+        for (kind in ShapeKind.entries) {
+            val snap = kind != ShapeKind.LINE && kind != ShapeKind.ARROW
+            val result = requireNotNull(drag(kind, snap).resolve(7L, 65f, 41f, 15L))
+            assertNull(result.angleDegrees)
+            assertEquals(
+                ShapeStrokeGenerator.generate(kind, 120f, 120f, 65f, 41f, 0xFF112233L, 3f, 15L),
+                result.stroke
+            )
+        }
+    }
+}
