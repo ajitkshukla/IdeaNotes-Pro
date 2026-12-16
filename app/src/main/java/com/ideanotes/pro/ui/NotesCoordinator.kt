@@ -757,8 +757,12 @@ class NotesCoordinator(
                 detectedTable = null,
                 isPreviewLoading = false
             )
-            syncInkStateAndPersist()
-            showStatus("Kept handwriting as ink — ready to write more.")
+            // The reviewed text and locked strokes share a pending draft. Leave
+            // both available to the next flush if the immediate write fails.
+            val saved = tryEditorOperation("Save failed. Keep this note open and retry.") {
+                syncInkStateAndPersist()
+            }
+            if (saved) showStatus("Kept handwriting as ink — ready to write more.")
         }
     }
 
