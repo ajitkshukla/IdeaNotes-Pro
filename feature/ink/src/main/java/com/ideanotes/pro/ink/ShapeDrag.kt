@@ -25,6 +25,10 @@ class ShapeDrag(
         val length = hypot(dx, dy)
         if (!length.isFinite() || length < 12f) return null
 
+        if ((kind == ShapeKind.SQUARE || kind == ShapeKind.ROUND) &&
+            minOf(kotlin.math.abs(dx), kotlin.math.abs(dy)) < 12f
+        ) return null
+
         var toX = endX
         var toY = endY
         var angle: Int? = null

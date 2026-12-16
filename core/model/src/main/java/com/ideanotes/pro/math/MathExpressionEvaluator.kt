@@ -42,7 +42,7 @@ object MathExpressionEvaluator {
     private val IMPLICIT_MULT_BEFORE_PAREN = Regex("""([\d\)!])\s*\(""")
     private val IMPLICIT_MULT_AFTER_PAREN = Regex("""\)\s*(\d)""")
     private val IMPLICIT_MULT_BEFORE_IDENT = Regex(
-        """([\d\)!])\s*(?=(?:sqrt|cbrt|abs|sin|cos|tan|log|ln|pi|e)\b)""",
+        """([\d\)!])(?!(?<=\d)e[+-]\d)\s*(?=(?:sqrt|cbrt|abs|sin|cos|tan|log|ln|pi|e)\b)""",
         RegexOption.IGNORE_CASE
     )
     private val IMPLICIT_MULT_CONST_PAREN = Regex("""\b(pi|e)\s*\(""", RegexOption.IGNORE_CASE)
@@ -152,11 +152,7 @@ object MathExpressionEvaluator {
             throw ArithmeticException("Result is not a finite number.")
         }
 
-        val cleanValue = when {
-            rawValue == 0.0 -> 0.0
-            abs(rawValue) < 1e-15 -> 0.0
-            else -> rawValue
-        }
+        val cleanValue = if (rawValue == 0.0) 0.0 else rawValue
 
         MathResult(
             normalizedExpression = normalized,
@@ -167,7 +163,7 @@ object MathExpressionEvaluator {
 
     internal fun formatNumber(value: Double): String {
         if (!value.isFinite()) return value.toString()
-        if (value == 0.0 || abs(value) < 1e-15) return "0"
+        if (value == 0.0) return "0"
 
         val absVal = abs(value)
         if (absVal >= 1e15 || absVal < 1e-6) {
@@ -253,6 +249,15 @@ object MathExpressionEvaluator {
                     while (i < n && (input[i].isDigit() || input[i] == '.')) {
                         if (input[i] == '.') dotCount++
                         i++
+                    }
+                    // Read scientific output as a single literal. A standalone e remains Euler's number.
+                    if (i < n && (input[i] == 'e' || input[i] == 'E')) {
+                        var exponent = i + 1
+                        if (exponent < n && (input[exponent] == '+' || input[exponent] == '-')) exponent++
+                        if (exponent < n && input[exponent].isDigit()) {
+                            i = exponent
+                            while (i < n && input[i].isDigit()) i++
+                        }
                     }
                     val numStr = input.substring(start, i)
                     if (dotCount > 1 || numStr == ".") {
