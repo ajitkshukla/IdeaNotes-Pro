@@ -124,11 +124,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ideanotes.pro.ai.WebAiService
 import com.ideanotes.pro.pdf.PdfAnnotationStore
+import com.ideanotes.pro.pdf.pdfPageTarget
+import com.ideanotes.pro.pdf.pdfNoteText
 import com.ideanotes.pro.pdf.PdfDocumentAnnotations
 import com.ideanotes.pro.pdf.PdfMarkupTool
 import com.ideanotes.pro.pdf.PdfNormPoint
@@ -296,7 +301,8 @@ fun PdfDocumentAnnotatorPane(
     var sidebarTab by remember(fileKey) { mutableIntStateOf(0) } // 0 = All Pages, 1 = Bookmarks
     var showSearchBar by remember(fileKey) { mutableStateOf(false) }
     var searchQuery by remember(fileKey) { mutableStateOf("") }
-    var isSearching by remember(fileKey) { mutableStateOf(false) }
+    var submittedSearch by remember(fileKey) { mutableStateOf<String?>(null) }
+    val isSearching = submittedSearch != null
     var searchHits by remember(fileKey) { mutableStateOf<List<PdfSearchHit>>(emptyList()) }
     var activeHitIndex by remember(fileKey) { mutableIntStateOf(0) }
     var hasSearched by remember(fileKey) { mutableStateOf(false) }
@@ -312,6 +318,9 @@ fun PdfDocumentAnnotatorPane(
     var isScrubbing by remember(fileKey) { mutableStateOf(false) }
     var scrubPageFloat by remember(fileKey) { mutableFloatStateOf(0f) }
 
+    var saveFailed by remember(fileKey) { mutableStateOf(false) }
+    var retrySave by remember(fileKey) { mutableIntStateOf(0) }
+    var savedRevision by remember(fileKey) { mutableIntStateOf(0) }
     var loadFailed by remember(fileKey) { mutableStateOf(false) }
     var editorReady by remember(fileKey) { mutableStateOf(false) }
     var editorBusy by remember(fileKey) { mutableStateOf(false) }
@@ -409,16 +418,19 @@ fun PdfDocumentAnnotatorPane(
     }
 
     // Persist annotations asynchronously when modified or when page changes
-    LaunchedEffect(fileKey, annotationRevision, currentPage) {
+    LaunchedEffect(fileKey, annotationRevision, currentPage, retrySave) {
+        val revision = annotationRevision
         annotationEngine.lastOpenedPage = currentPage
         delay(250L)
         val snap = annotationEngine.snapshot()
         try {
             PdfAnnotationStore.enqueue { PdfAnnotationStore.saveAtomic(pdfFile, snap) }.await()
+            savedRevision = revision
+            saveFailed = false
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            onShowStatus("Could not save PDF annotations for $displayName")
+            saveFailed = true
         }
     }
 
@@ -429,6 +441,11 @@ fun PdfDocumentAnnotatorPane(
         coroutineScope.launch {
             listState.scrollToItem(clamped)
         }
+    }
+
+    val exportCopy: () -> Unit = {
+        annotationEngine.lastOpenedPage = currentPage
+        onExportAnnotatedPdf(pdfFile, annotationEngine.snapshot())
     }
 
     val askWebAiCurrentPage: () -> Unit = {
@@ -452,7 +469,18 @@ fun PdfDocumentAnnotatorPane(
     val bookmarksList = remember(annotationRevision) { annotationEngine.bookmarks() }
 
     // Go-to-Page Dialog
+    val openPagePicker: () -> Unit = {
+        goToPageInput = (currentPage + 1).toString()
+        showGoToPageDialog = true
+    }
     if (showGoToPageDialog) {
+        val target = pdfPageTarget(goToPageInput, pageCount)
+        val go: () -> Unit = {
+            if (target != null) {
+                jumpToPage(target)
+                showGoToPageDialog = false
+            }
+        }
         AlertDialog(
             onDismissRequest = { showGoToPageDialog = false },
             title = { Text("Go to Page") },
@@ -460,40 +488,22 @@ fun PdfDocumentAnnotatorPane(
                 OutlinedTextField(
                     value = goToPageInput,
                     onValueChange = { input ->
-                        goToPageInput = input.filter { it.isDigit() }.take(5)
+                        goToPageInput = input
                     },
-                    label = { Text("Page number (1 - $pageCount)") },
+                    label = { Text("Page number") },
+                    isError = goToPageInput.isNotBlank() && target == null,
+                    supportingText = { Text("Enter a page from 1 to $pageCount") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Number,
                         imeAction = ImeAction.Go
                     ),
-                    keyboardActions = KeyboardActions(
-                        onGo = {
-                            val parsed = goToPageInput.toIntOrNull()
-                            if (parsed != null && parsed in 1..pageCount) {
-                                jumpToPage(parsed - 1)
-                                showGoToPageDialog = false
-                            } else {
-                                onShowStatus("Enter a page between 1 and $pageCount.")
-                            }
-                        }
-                    ),
+                    keyboardActions = KeyboardActions(onGo = { go() }),
                     modifier = Modifier.fillMaxWidth()
                 )
             },
             confirmButton = {
-                Button(
-                    onClick = {
-                        val parsed = goToPageInput.toIntOrNull()
-                        if (parsed != null && parsed in 1..pageCount) {
-                            jumpToPage(parsed - 1)
-                            showGoToPageDialog = false
-                        } else {
-                            onShowStatus("Enter a page between 1 and $pageCount.")
-                        }
-                    }
-                ) {
+                Button(enabled = target != null, onClick = go) {
                     Text("Go")
                 }
             },
@@ -585,9 +595,10 @@ fun PdfDocumentAnnotatorPane(
             },
             confirmButton = {
                 Button(
+                    enabled = pdfNoteText(noteText) != null,
                     onClick = {
-                        val trimmed = noteText.trim()
-                        if (trimmed.isNotEmpty()) {
+                        val trimmed = pdfNoteText(noteText)
+                        if (trimmed != null) {
                             val updated = PdfStickyNote(
                                 id = dlg.existingNote?.id ?: UUID.randomUUID().toString(),
                                 pageIndex = dlg.pageIndex,
@@ -601,11 +612,8 @@ fun PdfDocumentAnnotatorPane(
                             )
                             annotationEngine.addOrUpdateStickyNote(updated)
                             annotationRevision++
-                        } else if (dlg.existingNote != null) {
-                            annotationEngine.deleteStickyNote(dlg.pageIndex, dlg.existingNote.id)
-                            annotationRevision++
+                            stickyDialog = null
                         }
-                        stickyDialog = null
                     }
                 ) {
                     Text("Save")
@@ -717,6 +725,7 @@ fun PdfDocumentAnnotatorPane(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
                         .padding(horizontal = 8.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -740,14 +749,11 @@ fun PdfDocumentAnnotatorPane(
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.widthIn(max = 160.dp)
                     )
 
                     AssistChip(
-                        onClick = {
-                            goToPageInput = (currentPage + 1).toString()
-                            showGoToPageDialog = true
-                        },
+                        onClick = openPagePicker,
                         label = {
                             Text(
                                 text = "Page ${currentPage + 1} / $pageCount",
@@ -784,7 +790,7 @@ fun PdfDocumentAnnotatorPane(
                         )
                     }
 
-                    IconButton(onClick = { showSearchBar = !showSearchBar }) {
+                    IconButton(onClick = { showSearchBar = !showSearchBar; submittedSearch = null }) {
                         Icon(
                             imageVector = Icons.Default.Search,
                             contentDescription = "Search PDF Text",
@@ -844,10 +850,7 @@ fun PdfDocumentAnnotatorPane(
                     }
 
                     OutlinedButton(
-                        onClick = {
-                            annotationEngine.lastOpenedPage = currentPage
-                            onExportAnnotatedPdf(pdfFile, annotationEngine.snapshot())
-                        },
+                        onClick = exportCopy,
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                     ) {
                         Icon(
@@ -856,7 +859,7 @@ fun PdfDocumentAnnotatorPane(
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(Modifier.width(4.dp))
-                        Text("Export", style = MaterialTheme.typography.labelMedium)
+                        Text("Export copy", style = MaterialTheme.typography.labelMedium)
                     }
                 }
             }
@@ -885,26 +888,35 @@ fun PdfDocumentAnnotatorPane(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.weight(1f)
                                 )
-                                IconButton(onClick = { showSearchBar = false }) {
+                                IconButton(onClick = { showSearchBar = false; submittedSearch = null }) {
                                     Icon(Icons.Default.Close, contentDescription = "Close Search")
                                 }
                             }
                         } else {
                             val runSearch: () -> Unit = {
-                                val trimmed = searchQuery.trim()
-                                if (trimmed.isNotEmpty()) {
-                                    isSearching = true
-                                    hasSearched = true
-                                    coroutineScope.launch {
-                                        val results = engine.searchDocumentText(trimmed)
-                                        searchHits = results
-                                        activeHitIndex = 0
-                                        isSearching = false
-                                        if (results.isNotEmpty()) {
-                                            jumpToPage(results.first().pageIndex)
-                                        }
-                                    }
+                                if (!isSearching && searchQuery.isNotBlank()) {
+                                    submittedSearch = searchQuery.trim()
+                                    searchHits = emptyList()
+                                    hasSearched = false
                                 }
+                            }
+                            // Leaving search or editing the query cancels the pending jump.
+                            LaunchedEffect(fileKey, submittedSearch) {
+                                val query = submittedSearch ?: return@LaunchedEffect
+                                try {
+                                    val hits = engine.searchDocumentText(query)
+                                    if (submittedSearch == query && showSearchBar) {
+                                        searchHits = hits
+                                        activeHitIndex = 0
+                                        hasSearched = true
+                                        hits.firstOrNull()?.let { jumpToPage(it.pageIndex) }
+                                    }
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (_: Exception) {
+                                    onShowStatus("Could not search this PDF.")
+                                }
+                                if (submittedSearch == query) submittedSearch = null
                             }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -913,7 +925,12 @@ fun PdfDocumentAnnotatorPane(
                             ) {
                                 OutlinedTextField(
                                     value = searchQuery,
-                                    onValueChange = { searchQuery = it },
+                                    onValueChange = {
+                                        searchQuery = it
+                                        submittedSearch = null
+                                        searchHits = emptyList()
+                                        hasSearched = false
+                                    },
                                     placeholder = { Text("Search inside PDF...") },
                                     singleLine = true,
                                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -958,7 +975,7 @@ fun PdfDocumentAnnotatorPane(
                                 ) {
                                     Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Next Hit")
                                 }
-                                IconButton(onClick = { showSearchBar = false }) {
+                                IconButton(onClick = { showSearchBar = false; submittedSearch = null }) {
                                     Icon(Icons.Default.Close, contentDescription = "Close Search")
                                 }
                             }
@@ -1083,7 +1100,13 @@ fun PdfDocumentAnnotatorPane(
                         val isSelected = activeColorArgb == argb
                         Box(
                             modifier = Modifier
-                                .size(24.dp)
+                                .semantics {
+                                    contentDescription = "$colorName ink"
+                                    selected = isSelected
+                                }
+                                .clickable { activeColorArgb = argb }
+                                .padding(8.dp)
+                                .size(28.dp)
                                 .clip(CircleShape)
                                 .background(Color(argb))
                                 .border(
@@ -1091,7 +1114,6 @@ fun PdfDocumentAnnotatorPane(
                                     color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
                                     shape = CircleShape
                                 )
-                                .clickable { activeColorArgb = argb }
                         )
                     }
 
@@ -1322,12 +1344,32 @@ fun PdfDocumentAnnotatorPane(
                     )
 
                     Text(
-                        text = "$annotatedPagesCount annotated",
+                        text = when {
+                            saveFailed -> "Unsaved"
+                            savedRevision != annotationRevision -> "Saving…"
+                            else -> "$annotatedPagesCount annotated · Saved"
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
+            }
+            if (saveFailed) {
+                Surface(color = MaterialTheme.colorScheme.errorContainer) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "Save failed. Retry or export a copy before closing.",
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        TextButton(onClick = exportCopy) { Text("Export copy") }
+                        TextButton(onClick = { retrySave++ }) { Text("Retry") }
+                    }
+                }
             }
         }
 
@@ -1354,7 +1396,7 @@ fun PdfDocumentAnnotatorPane(
                         text = "Page ${currentPage + 1}/$pageCount",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 6.dp)
+                        modifier = Modifier.clickable(onClick = openPagePicker).padding(8.dp)
                     )
 
                     VerticalDivider(modifier = Modifier.height(20.dp))
