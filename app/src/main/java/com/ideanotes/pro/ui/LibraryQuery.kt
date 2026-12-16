@@ -1,6 +1,7 @@
 package com.ideanotes.pro.ui
 
 import com.ideanotes.pro.data.NoteEntity
+import com.ideanotes.pro.ink.StrokeJsonCodec
 import com.ideanotes.pro.knowledge.WIKI_LINK_REGEX
 import com.ideanotes.pro.knowledge.extractTags
 import com.ideanotes.pro.knowledge.wikiLinksIn
@@ -16,7 +17,7 @@ private data class Clause(val field: String, val value: String, val excluded: Bo
         "link" -> wikiLinksIn(note.body).any { it.target.equals(value, true) }
         "is" -> note.isPinned
         "has" -> when (value.lowercase()) {
-            "ink" -> note.inkStrokesJson.any { it == '{' }
+            "ink" -> StrokeJsonCodec.decode(note.inkStrokesJson).isNotEmpty()
             else -> openTask.containsMatchIn(note.body)
         }
         else -> note.title.contains(value, true) || note.body.contains(value, true)
