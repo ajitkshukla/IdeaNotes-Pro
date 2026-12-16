@@ -1,0 +1,56 @@
+package com.ideanotes.pro
+
+import com.ideanotes.pro.math.MathExpressionEvaluator
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class OfflineMathTest {
+    private fun solve(expression: String) = MathExpressionEvaluator.evaluate(expression).getOrThrow()
+
+    @Test
+    fun factorialBindsBeforePowersAndNegation() {
+        assertEquals("1", solve("0!").formattedResult)
+        assertEquals("120", solve("(2 + 3)！ = ?").formattedResult)
+        assertEquals("64", solve("2^3!").formattedResult)
+        assertEquals("-6", solve("-3!").formattedResult)
+        assertEquals("10", solve("5! / (3! × 2!)").formattedResult)
+        assertEquals("30", solve("3!(2+3)").formattedResult)
+        assertEquals(7.257415615307999E306, solve("170!").numericValue, 1e292)
+    }
+
+    @Test
+    fun cubeRootsWorkForNegativeValuesDecimalsAndAdjacentFactors() {
+        assertEquals("-3", solve("∛−27").formattedResult)
+        assertEquals("-4", solve("cbrt(-64)").formattedResult)
+        assertEquals("8", solve("2∛(8 × 8)").formattedResult)
+        assertEquals("0.5", solve("∛.125").formattedResult)
+        assertEquals("7", solve("√9 + ∛64").formattedResult)
+    }
+
+    @Test
+    fun percentOfIsExplicitMultiplicationAndModuloIsUnchanged() {
+        assertEquals("30", solve("15％ of 200").formattedResult)
+        assertEquals("12.5", solve("25% OF (20 + 30)").formattedResult)
+        assertEquals("0.75", solve("50% + 25%").formattedResult)
+        assertEquals("2", solve("17 % 5").formattedResult)
+        assertEquals("1", solve("10 % (2+1)").formattedResult)
+    }
+
+    @Test
+    fun invalidOperandsAndMalformedInputsReturnFailures() {
+        for (input in listOf("(-1)!", "1.5!", "171!", "5!!", "!5", "5!=3", "∛", "cbrt()", "15% of",
+            "25% offer", "1/" + "9".repeat(320), "(10^300 * 10^300)^0")) {
+            assertTrue(input, MathExpressionEvaluator.evaluate(input).isFailure)
+        }
+    }
+
+    @Test
+    fun rejectsExcessiveRecursionAndLongOcrInputWithoutStackOverflow() {
+        for (input in listOf("(".repeat(200) + "1" + ")".repeat(200),
+            "-".repeat(200) + "1", "1^".repeat(200) + "1", "1+".repeat(2000) + "1")) {
+            assertTrue(MathExpressionEvaluator.evaluate(input).exceptionOrNull() is IllegalArgumentException)
+        }
+        assertEquals("200", solve(List(200) { "1" }.joinToString("+")).formattedResult)
+    }
+}
