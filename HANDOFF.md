@@ -21,3 +21,9 @@ The first integrated build c603e4d failed Kotlin compilation in UnifiedNoteCanva
 | REL-05 | f0dda4d | Verify 3.2.7 (60), unchanged package and signer. |
 
 The 16 MiB JSON backup limit remains. This computer has no connected Lenovo tablet, ADB or KVM. Browser sign-in and real palm contact must still be tested on hardware.
+
+## Verification before signing
+
+[7282410](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49792779076) compiled and ran 1,040 checks. Two source assertions failed on the palette feedback order and the new account panel before the model panel. Commit a28d04a restores feedback order and requires both panels to sit behind the unlocked-only guard. QA rejected four negative variants of the new check. Independent QA ran 188 tests and [GitHub Actions](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49793753798) passed all 1,040 tests on a28d04a, without failures, errors or skips. The counts overlap. GitHub confirmed com.ideanotes.pro 3.2.7 (60), minimum SDK 29, target SDK 35.
+
+Use Type to edit text. The writing mode has no timer that re-enables touch typing. For Google sign-in open AI settings and choose Open Gemini / Sign in with Google. The browser handles the account. Copy prompt & open Gemini prepares text on the clipboard. Paste and send in Gemini, then copy the response and return. If the preview does not appear, use Paste a reply manually. In-app automated processing such as Polish still requires its own configured model.
