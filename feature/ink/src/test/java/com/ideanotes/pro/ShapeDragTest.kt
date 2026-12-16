@@ -88,4 +88,13 @@ class ShapeDragTest {
         assertTrue(points.any { it.y < 120f && it.x < 132f })
         assertTrue(points.any { it.y > 120f && it.x < 132f })
     }
+
+    @Test fun onlyLinesAndArrowsAllowAxisAlignedDrags() {
+        for (kind in ShapeKind.entries) {
+            val allowed = kind == ShapeKind.LINE || kind == ShapeKind.ARROW
+            val tool = drag(kind)
+            assertEquals(kind.name, allowed, tool.resolve(7L, 120f, 20f, 1L) != null)
+            assertEquals(kind.name, allowed, tool.resolve(7L, 220f, 120f, 1L) != null)
+        }
+    }
 }
