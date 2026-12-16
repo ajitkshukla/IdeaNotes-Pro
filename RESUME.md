@@ -1,3 +1,15 @@
+## Latest · 3.5.0 (63) · signed tablet test build
+
+**Resume from fix/save-01 at a2c5a00c26cd83c37f07dcc8a5bb7495cf02ccc7.** Supersedes all pending entries below. Main unchanged at 10368ff. Remote only. Use isolated branches, independent QA and review, and successful Actions on the exact SHA before advancing fix/save-01. Never replace the signing key or uninstall the app.
+
+[Signed APK ZIP](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49901940835/artifacts/17046878642) · [Signing and verification](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49901940835) · [Candidate run](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49900693324) · [Regression evidence](BUGS.md) · [Coverage](FEATURE_MATRIX.md)
+
+- Extract IdeaNotesPro-v3.5.0.apk and choose Update. Signed SHA-256 `ba57b9290dbbfddcb462c9c82eac2325dda02497524aa78a011344abb874d82a`. Package com.ideanotes.pro, minimum SDK 29, target SDK 35, APK v3, alignment passed. Single original certificate SHA-256 `cfc6282d5801e9356a2911cf14413efa95af4f0a1431e1f86eb2467d4c1323ce`.
+- Separate review cleared tablet testing. Independent QA passed 276 JVM checks including an angle sweep across 1,440 combinations and a sparse-line regression that failed on the earlier revision. Both Actions runs passed 1,119 tests each across seven modules with zero failures, errors or skips. Counts overlap. Unsigned hashes matched.
+- No physical Lenovo run or production sign-off. Test immediate and delayed palm after Type and pen-up. In Pen only, use two fingers for navigation and select Type to touch text and cards. After lifting a pen on a PDF, single annotation touches may require a 500 ms pause.
+- Pen → Pen Shortcuts → Ink gestures enables reviewed circle selection and scratch erasure outside tables. Choose Keep mark to retain the drawn stroke. Verify undo, redo, reopen and failed save retry. Typed-word and table scribble shortcuts can still act directly. Review handwriting → Reflow paragraphs previews an editable text copy while keeping ink. This is paragraph reflow of recognized text, not spatial ink layout.
+- Shapes has a 15-item gallery. For Line or Arrow try Ruler, Protractor and optional 10 dp length and 15° angle snapping. Units refer to the page, without physical calibration. Test with zoom and rotation. Next roadmap topic is advanced mathematics, subject to real tablet findings. Full seven-app coverage remains open.
+
 ## INK-11 · Medium · superseding 3.5.0 candidate
 
 Independent QA identified missed scratch gestures across the middle of a line with only endpoints. Commit a2c5a00c26cd83c37f07dcc8a5bb7495cf02ccc7 uses the eraser's segment clipping to find crossing strokes. PenInkGestureTest covers horizontal, vertical and diagonal crossings and avoids false hits at empty bounding-box corners. [New verification](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49900693324) on fix/ink-35. Earlier 051a379 passed 275 independent checks and 1,118 Actions tests, but is superseded. Recheck all gates before signing.
