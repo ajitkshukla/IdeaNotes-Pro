@@ -1,3 +1,17 @@
+## 3.3.0 (61) · candidate d309bc5
+
+[Integration run](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49837783832) · [handoff](RESUME.md) · [feature checks](FEATURE_MATRIX.md)
+
+| ID | Severity | Evidence and correction | Commits | Regression evidence |
+|---|---|---|---|---|
+| SAVE-04 | High | An immediate save error after adding a reviewed copy could interrupt the editor. Retain text and ink for retry. | 552e31d, f270fc8 | SaveCancellationRegressionTest exercises retry and reopening. [Isolated CI passed](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49836152365). |
+| INK-08 | Medium | A replacement stroke with identical coordinates could be mistaken for the reviewed one. Compare instance identities. | 5fa9901 | Same isolated run covers equal-looking replacement. |
+| MATH-02 | High | Small measurements rounded to zero and radical expressions lost scientific exponents. Preserve measurements and exact trig zeros. | 98072f2, b025b9e, 7ca47e6 | MathEvaluatorTest caught sin(pi) regression. [Corrected run passed](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49836043485). |
+| SHAPE-02 | Medium | Very short arrows could point backward and flat drags created invisible polygons. Clamp wings and reject flat closed shapes. | 98072f2, de71ee0 | ShapeDragTest in corrected math and shape run. |
+| TEXT-01 | Medium | Choosing another note while a picker was open could change export content. Capture immutable copy and support write-only providers. | b90e9df, fff254e, 4547056 | TextDocumentTest and save selection tests in [baseline CI](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49833064779). External providers need device checks. |
+| REL-06 | Build | First combined run stopped resolving KSP before compilation. Same SHA retried. | 8536e88, d309bc5 | Independent review passed conditionally for tablet testing. |
+| CALC-01 | Low, open | Unsubmitted calculator edits are held in Compose memory. Android recreation can discard them. | 4547056 | Device recreation test pending. Add a calculation before leaving the screen. |
+
 ## 3.2.7 (60) · signed tablet test build
 
 [Download signed ZIP](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49794927871/artifacts/16998830051) · [Verification and signing](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49794927871)
