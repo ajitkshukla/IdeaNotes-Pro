@@ -21,6 +21,15 @@ class PrecisionShapeTest {
         }
     }
 
+    @Test fun newPolygonsHaveDistinctCornersAndOneClosingPoint() {
+        for ((kind, count) in listOf(ShapeKind.PENTAGON to 5, ShapeKind.OCTAGON to 8, ShapeKind.TRAPEZOID to 4)) {
+            val points = draw(kind, 120f, 100f).points.map { it.x to it.y }
+            assertEquals(count, points.distinct().size)
+            assertEquals(count + 1, points.size)
+            assertEquals(points.first(), points.last())
+        }
+    }
+
     @Test fun roundAndSquareFitTheShorterSide() {
         for (kind in listOf(ShapeKind.SQUARE, ShapeKind.ROUND)) {
             val points = draw(kind, 60f, -20f).points

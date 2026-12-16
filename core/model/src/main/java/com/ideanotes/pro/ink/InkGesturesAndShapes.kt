@@ -19,7 +19,10 @@ enum class ShapeKind(val label: String) {
     PARALLELOGRAM("Parallelogram"),
     STAR("Star"),
     SQUARE("Square"),
-    ROUND("Circle")
+    ROUND("Circle"),
+    PENTAGON("Pentagon"),
+    OCTAGON("Octagon"),
+    TRAPEZOID("Trapezoid")
 }
 
 object ShapeStrokeGenerator {
@@ -48,6 +51,12 @@ object ShapeStrokeGenerator {
             )
             ShapeKind.RIGHT_TRIANGLE -> polygon(0f to 0f, 0f to 1f, 1f to 1f)
             ShapeKind.DIAMOND -> polygon(.5f to 0f, 1f to .5f, .5f to 1f, 0f to .5f)
+            ShapeKind.TRAPEZOID -> polygon(.2f to 0f, .8f to 0f, 1f to 1f, 0f to 1f)
+            ShapeKind.PENTAGON -> polygon(.5f to 0f, 1f to .382f, .809f to 1f, .191f to 1f, 0f to .382f)
+            ShapeKind.OCTAGON -> polygon(
+                .293f to 0f, .707f to 0f, 1f to .293f, 1f to .707f,
+                .707f to 1f, .293f to 1f, 0f to .707f, 0f to .293f
+            )
             ShapeKind.HEXAGON -> polygon(.25f to 0f, .75f to 0f, 1f to .5f, .75f to 1f, .25f to 1f, 0f to .5f)
             ShapeKind.PARALLELOGRAM -> polygon(.25f to 0f, 1f to 0f, .75f to 1f, 0f to 1f)
             ShapeKind.STAR -> polygon(
