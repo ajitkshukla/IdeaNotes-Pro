@@ -264,6 +264,7 @@ fun UnifiedNoteCanvas(
     onAutoConvertHandwriting: (insertAtOffset: Int?) -> Unit = { offset -> onDoubleTapConvert(offset, false, null) },
     onFindOcrClusterAt: (Float, Float) -> Set<Int> = { _, _ -> emptySet() },
     onKeepHandwritingAsInk: () -> Unit = {},
+    onAppendReviewedCopy: (Long?, String?, List<InkStroke>, String) -> Boolean = { _, _, _, _ -> false },
     onShowStatus: (String) -> Unit,
     isPaged: Boolean = false,
     activeNoteId: Long? = null,
@@ -400,6 +401,14 @@ fun UnifiedNoteCanvas(
     val committedInkCache = remember { CommittedInkBitmapCache() }
     var flingJob by remember { mutableStateOf<Job?>(null) }
     var autoConvertJob by remember { mutableStateOf<Job?>(null) }
+    var review by remember(activeNoteId) { mutableStateOf<ReviewSource?>(null) }
+    review?.let { source ->
+        InkReviewDialog(
+            initial = source.preview.orEmpty(), math = source.math, fromInk = source.preview != null,
+            dismiss = { review = null },
+            append = { onAppendReviewedCopy(activeNoteId, source.preview, source.ink, it) }
+        )
+    }
     LaunchedEffect(toolMode) {
         if (toolMode != InkToolMode.PEN) canvasInput.value = CanvasInputMode.WRITING
     }
@@ -2154,6 +2163,11 @@ fun UnifiedNoteCanvas(
                             colors = chipColors
                         )
 
+                        AssistChip(
+                            onClick = { review = ReviewSource(math = true) },
+                            label = { Text("Calculator") }
+                        )
+
                         FilterChip(
                             selected = toolMode == InkToolMode.MOVE,
                             onClick = {
@@ -2409,6 +2423,11 @@ fun UnifiedNoteCanvas(
                         label = { Text("Math") },
                         leadingIcon = { Icon(Icons.Default.Calculate, null, modifier = Modifier.size(16.dp)) },
                         colors = chipColors
+                    )
+
+                    AssistChip(
+                        onClick = { review = ReviewSource(math = true) },
+                        label = { Text("Calculator") }
                     )
 
                     FilterChip(
@@ -4331,6 +4350,16 @@ fun UnifiedNoteCanvas(
                                 }
                                 Spacer(Modifier.width(6.dp))
                             }
+                            if (detectedTableLabel == null && livePreview.isNotBlank() &&
+                                !isPreviewLoading && !isConverting && !isPolishingHandwriting
+                            ) {
+                                IconButton(onClick = {
+                                    autoConvertJob?.cancel()
+                                    review = ReviewSource(isMathMode, livePreview, strokes.toList())
+                                }) {
+                                    Icon(Icons.Default.Edit, if (isMathMode) "Review calculation" else "Review handwriting", tint = contentColor)
+                                }
+                            }
                             if (canPolishWithAi) {
                                 OutlinedButton(
                                     onClick = { onPolishHandwritingWithAi(density.density) },
@@ -4861,3 +4890,6 @@ internal fun isPointInTableExteriorResizeHandle(
     return docX in tableRightPx..(tableRightPx + handleSizePx) &&
         docY in tableBottomPx..(tableBottomPx + handleSizePx)
 }
+
+
+private data class ReviewSource(val math: Boolean, val preview: String? = null, val ink: List<InkStroke> = emptyList())

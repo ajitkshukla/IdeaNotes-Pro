@@ -397,6 +397,22 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
         scheduleDebouncedAutosave()
     }
 
+    internal fun appendReviewedCopy(
+        noteId: Long?, preview: String?, ink: List<com.ideanotes.pro.ink.InkStroke>, text: String
+    ): Boolean {
+        val current = uiState.value
+        if (noteId == null || current.activeNoteId != noteId || text.isBlank() ||
+            current.isConvertingHandwriting || current.isPolishingHandwriting
+        ) return false
+        if (preview != null && (current.isPreviewLoading || current.liveHandwritingPreview != preview ||
+                current.strokes != ink || current.detectedTable != null)
+        ) return false
+        val separator = if (current.body.isEmpty() || current.body.endsWith("\n")) "" else "\n"
+        updateBody(current.body + separator + text)
+        if (preview != null) keepPendingHandwritingAsInk()
+        return true
+    }
+
     fun updateBody(body: String) {
         var finalBody = body
         if (CoreExtensionId.TEMPLATES.id in _enabledCoreExtensions.value &&
@@ -779,7 +795,8 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 runInterruptible(Dispatchers.IO) {
                     val resolver = getApplication<Application>().contentResolver
-                    val output = resolver.openOutputStream(uri, "wt") ?: error("No destination")
+                    val output = runCatching { resolver.openOutputStream(uri, "wt") }.getOrNull()
+                        ?: resolver.openOutputStream(uri, "w") ?: error("No destination")
                     document.writeCopy(output, markdown)
                 }
                 showStatus(if (markdown) "Saved a Markdown copy." else "Saved a plain text copy.")

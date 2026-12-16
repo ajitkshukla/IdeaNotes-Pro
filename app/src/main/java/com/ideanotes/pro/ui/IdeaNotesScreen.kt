@@ -1530,6 +1530,7 @@ fun IdeaNotesScreen(
                                     canvasInput = canvasInput,
                                 bodyText = state.body,
                                 onBodyChange = { viewModel.updateBody(it) },
+                                onAppendReviewedCopy = viewModel::appendReviewedCopy,
                                 paperTemplate = state.paperTemplate,
                                 attachments = attachments,
                                 playingAudioUri = state.playingAudioUri,
