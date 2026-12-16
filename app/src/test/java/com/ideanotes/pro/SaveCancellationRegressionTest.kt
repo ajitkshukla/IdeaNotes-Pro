@@ -590,6 +590,21 @@ class SaveCancellationRegressionTest {
     )
 
     @Test
+    fun reviewedInkRequiresTheSameStrokeInstances() = runTest {
+        val editor = editor()
+        val original = sampleStroke(1f, 10L)
+        editor.addStroke(original)
+        val reviewed = editor.uiState.value.strokes.toList()
+        assertTrue(editor.matchesReviewedInk(reviewed))
+        editor.clearStrokes()
+        assertFalse(editor.matchesReviewedInk(reviewed))
+        editor.addStroke(original.copy())
+        assertEquals(reviewed, editor.uiState.value.strokes)
+        assertFalse(editor.matchesReviewedInk(reviewed))
+        assertTrue(editor.matchesReviewedInk(editor.uiState.value.strokes))
+    }
+
+    @Test
     fun failedKeepInkWriteRetainsReviewedCopyAndLockedStrokeForRetry() = runTest {
         val editor = editor()
         val stroke = sampleStroke(1f, 10L)

@@ -748,6 +748,12 @@ class NotesCoordinator(
         return inkEngine.findOcrStrokeClusterAt(x, y)
     }
 
+    // An equal-looking replacement is still new ink that the user hasn't reviewed.
+    internal fun matchesReviewedInk(reviewed: List<InkStroke>): Boolean {
+        val current = inkEngine.strokes
+        return current.size == reviewed.size && current.indices.all { current[it] === reviewed[it] }
+    }
+
     suspend fun keepPendingHandwritingAsInk() {
         val locked = inkEngine.lockPendingOcrStrokesAsInk()
         if (locked > 0) {

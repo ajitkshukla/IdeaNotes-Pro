@@ -405,7 +405,7 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
             current.isConvertingHandwriting || current.isPolishingHandwriting
         ) return false
         if (preview != null && (current.isPreviewLoading || current.liveHandwritingPreview != preview ||
-                current.strokes != ink || current.detectedTable != null)
+                !coordinator.matchesReviewedInk(ink) || current.detectedTable != null)
         ) return false
         val separator = if (current.body.isEmpty() || current.body.endsWith("\n")) "" else "\n"
         updateBody(current.body + separator + text)
