@@ -781,6 +781,62 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private var pendingArchive: MarkdownArchive? = null
+
+    internal suspend fun prepareMarkdownArchive(): Boolean {
+        if (pendingArchive != null || !coordinator.tryBeginBackupTransfer()) {
+            if (pendingArchive != null) showStatus("Finish the previous ZIP export first.")
+            return false
+        }
+        try {
+            val notes = coordinator.markdownSnapshot()
+            if (notes.isEmpty()) {
+                showStatus("No notes to export.")
+                return false
+            }
+            pendingArchive = MarkdownArchive(notes)
+            return true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            showStatus("Could not save and capture all notes. Keep this note open and retry.")
+            return false
+        } finally {
+            coordinator.setSyncingDrive(false)
+        }
+    }
+
+    internal fun finishMarkdownArchive(uri: Uri?) {
+        val archive = pendingArchive
+        pendingArchive = null
+        if (uri == null) return
+        if (archive == null) {
+            showStatus("ZIP export expired. Start a new export.")
+            return
+        }
+        viewModelScope.launch {
+            if (!coordinator.tryBeginBackupTransfer()) {
+                showStatus("ZIP export interrupted. Retry after the current operation finishes.")
+                return@launch
+            }
+            try {
+                runInterruptible(Dispatchers.IO) {
+                    val resolver = getApplication<Application>().contentResolver
+                    // SAF CreateDocument creates a fresh file. Never reopen a previous destination.
+                    val output = resolver.openOutputStream(uri, "w") ?: error("No destination")
+                    archive.writeTo(output)
+                }
+                showStatus("Saved Markdown text for ${archive.size} notes.")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                showStatus("ZIP export failed. Discard the incomplete file and retry.")
+            } finally {
+                coordinator.setSyncingDrive(false)
+            }
+        }
+    }
+
     internal val pendingTextCopy = PendingTextCopy()
     private var textTarget: NotesCoordinator.TextImportTarget? = null
 
