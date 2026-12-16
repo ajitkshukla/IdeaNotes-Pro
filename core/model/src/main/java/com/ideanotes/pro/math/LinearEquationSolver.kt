@@ -8,6 +8,9 @@ object CalculationPreview {
     fun render(input: String): String? {
         if (input.length > 2048) return null
         val source = input.trim().replace('＝', '=')
+        if (source.count { it == '=' } == 2) {
+            return LinearEquationSolver.solveSystem(source)?.let { "$source  →  $it" }
+        }
         if (source.contains('x', ignoreCase = true) && '=' in source &&
             source.substringAfter('=').trim().any { it != '?' }
         ) {
@@ -49,26 +52,71 @@ object LinearEquationSolver {
         }
     }
 
-    // (a*x + b)/d. Track occurrences separately so x*(x-x) and x/(x-x+1)
-    // are rejected even when a coefficient simplifies to zero.
-    private data class Form(val a: BigInteger, val b: BigInteger, val d: BigInteger, val hasX: Boolean) {
-        operator fun unaryMinus() = copy(a = -a, b = -b)
-        operator fun plus(rhs: Form) = Form(
-            a * rhs.d + rhs.a * d, b * rhs.d + rhs.b * d, d * rhs.d, hasX || rhs.hasX
-        )
-
-        operator fun times(rhs: Form): Form {
-            require(!hasX || !rhs.hasX)
-            return Form(a * rhs.b + b * rhs.a, b * rhs.b, d * rhs.d, hasX || rhs.hasX)
-        }
-
-        operator fun div(rhs: Form): Form {
-            require(!rhs.hasX && rhs.b != zero)
-            return Form(a * rhs.d, b * rhs.d, d * rhs.b, hasX)
+    fun solveSystem(raw: String): String? {
+        if (raw.length > 2048) return null
+        val rows = raw.trim().replace("\r\n", "\n").replace('\r', '\n')
+            .replace('X', 'x').replace('Y', 'y').replace('＝', '=')
+            .replace('×', '*').replace('·', '*').replace('÷', '/')
+            .replace('−', '-').replace('–', '-').replace('—', '-')
+            .replace('；', ';').split(';', '\n').map { it.trim() }
+        if (rows.size != 2 || rows.any { it.length > 512 || it.count { c -> c == '=' } != 1 }) return null
+        if (rows.none { 'x' in it || 'y' in it }) return null
+        return try {
+            val (p, q) = rows.map {
+                Parser(it.substringBefore('='), true).parse() +
+                    -Parser(it.substringAfter('='), true).parse()
+            }
+            // Clear each nonzero denominator to obtain a*x + yCoeff*y = -b.
+            val det = p.a * q.yCoeff - q.a * p.yCoeff
+            val dx = p.yCoeff * q.b - q.yCoeff * p.b
+            val dy = q.a * p.b - p.a * q.b
+            when {
+                det != zero -> "x = " + ratio(dx, det) + ", y = " + ratio(dy, det)
+                dx != zero || dy != zero || p.contradiction() || q.contradiction() ->
+                    "No solution"
+                else -> "Infinitely many solutions"
+            }
+        } catch (_: IllegalArgumentException) {
+            null
         }
     }
 
-    private class Parser(val source: String) {
+    private fun ratio(n: BigInteger, d: BigInteger): String {
+        val gcd = n.gcd(d)
+        val numerator = (if (d.signum() < 0) -n else n) / gcd
+        val denominator = d.abs() / gcd
+        return if (denominator == one) "$numerator" else "$numerator/$denominator"
+    }
+
+    // Track variable occurrences even after cancellation to reject x*(y-y).
+    private data class Form(
+        val a: BigInteger, val b: BigInteger, val d: BigInteger,
+        val hasVariable: Boolean, val yCoeff: BigInteger = BigInteger.ZERO
+    ) {
+        fun contradiction() = a == zero && yCoeff == zero && b != zero
+
+        operator fun unaryMinus() = copy(a = -a, b = -b, yCoeff = -yCoeff)
+
+        operator fun plus(rhs: Form) = Form(
+            a * rhs.d + rhs.a * d, b * rhs.d + rhs.b * d, d * rhs.d,
+            hasVariable || rhs.hasVariable, yCoeff * rhs.d + rhs.yCoeff * d
+        )
+
+        operator fun times(rhs: Form): Form {
+            require(!hasVariable || !rhs.hasVariable)
+            return Form(
+                a * rhs.b + b * rhs.a, b * rhs.b, d * rhs.d,
+                hasVariable || rhs.hasVariable, yCoeff * rhs.b + b * rhs.yCoeff
+            )
+        }
+
+        operator fun div(rhs: Form): Form {
+            require(!rhs.hasVariable && rhs.b != zero)
+            return Form(a * rhs.d, b * rhs.d, d * rhs.b, hasVariable, yCoeff * rhs.d)
+        }
+    }
+
+    private class Parser(val source: String, private val allowY: Boolean = false) {
         var pos = 0
 
         private fun peek(): Char? {
@@ -96,7 +144,7 @@ object LinearEquationSolver {
                 val op = peek()
                 when (op) {
                     '*', '/' -> pos++
-                    'x', '(' -> Unit // implicit multiplication
+                    'x', 'y', '(' -> Unit // implicit multiplication
                     else -> return result
                 }
                 val right = factor(depth)
@@ -111,6 +159,11 @@ object LinearEquationSolver {
                 'x' -> {
                     pos++
                     Form(one, zero, one, true)
+                }
+                'y' -> {
+                    require(allowY)
+                    pos++
+                    Form(zero, zero, one, true, one)
                 }
                 '(' -> {
                     pos++
