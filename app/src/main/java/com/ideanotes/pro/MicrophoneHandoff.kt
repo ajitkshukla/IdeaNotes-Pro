@@ -21,6 +21,17 @@ internal class MicrophoneHandoff {
         return Request(target, noteId).also { pending = it }
     }
 
+    fun launchPermission(request: Request, launch: () -> Unit): Boolean {
+        if (pending !== request) return false
+        return try {
+            launch()
+            true
+        } catch (_: RuntimeException) {
+            if (pending === request) pending = null
+            false
+        }
+    }
+
     fun consume(request: Request, noteId: Long?): Boolean {
         if (pending !== request) return false
         pending = null

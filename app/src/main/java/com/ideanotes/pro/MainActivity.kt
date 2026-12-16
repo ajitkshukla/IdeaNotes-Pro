@@ -1344,7 +1344,12 @@ class MainActivity : ComponentActivity() {
             continueMicRequest(request)
         } else {
             permissionRequest = request
-            recordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            if (!microphone.launchPermission(request) {
+                    recordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                }) {
+                permissionRequest = null
+                viewModel.showStatus("Could not request microphone access. Check app permissions and retry.")
+            }
         }
     }
 
