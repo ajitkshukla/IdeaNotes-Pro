@@ -2909,6 +2909,7 @@ fun UnifiedNoteCanvas(
                                         keyboard?.show()
                                     } else if (!editing) {
                                         focus.clearFocus(force = true)
+                                        keyboard?.hide()
                                     }
                                 }
                                 val isDarkPaper = AdaptiveInkColorPolicy.resolveIsDarkPaper(
@@ -3624,6 +3625,12 @@ fun UnifiedNoteCanvas(
                             (container.getChildAt(0) as? ComposeView)?.let { childCompose ->
                                 childCompose.isAutoHandwritingEnabled = autoHandwriting
                             }
+                        }
+                        container.onPenContact = {
+                            canvasInput.value = CanvasInputMode.WRITING
+                        }
+                        container.reserveTouchForNavigation = {
+                            latestPalmRejection && canvasInput.value == CanvasInputMode.WRITING
                         }
                         container.shouldInterceptMotionEvent = ::shouldInterceptMotion
                         container.onInterceptedMotionEvent = ::handleMotionEvent
@@ -4784,6 +4791,7 @@ private fun PenShortcutsHelpDialog(onDismiss: () -> Unit) {
         title = { Text("Stylus Gestures & Shortcuts") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("• Pen only: use two fingers to pan or zoom. Choose Type to tap text and cards. The next pen contact locks touch again.")
                 Text("• Double-tap ink or preview bar: Convert handwriting to text (or solve equation in Math mode).")
                 Text("• Draw mode: Freehand sketches preserved separately from handwriting-to-text OCR.")
                 Text("• With Pen Shortcuts on, scribble to erase ink first, or words if no ink overlaps. In a table, this clears both ink and cell text.")

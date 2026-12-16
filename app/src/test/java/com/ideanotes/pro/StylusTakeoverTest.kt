@@ -2,6 +2,8 @@ package com.ideanotes.pro
 
 import android.view.InputDevice
 import android.view.MotionEvent
+import android.view.View
+import com.ideanotes.pro.ui.CanvasInputMode
 import com.ideanotes.pro.ui.StylusInterceptFrameLayout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -18,6 +20,9 @@ class StylusTakeoverTest {
     private val pinch = mutableListOf<Boolean>()
     private val pen = mutableListOf<Pair<Int, Int>>()
     private var flings = 0
+    private var dispatchThroughParent = false
+    private var mode = CanvasInputMode.WRITING
+    private val delivered = mutableListOf<Int>()
     private var time = 10L
 
     init {
@@ -48,7 +53,11 @@ class StylusTakeoverTest {
             ids.size, props, coords, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0
         )
         try {
-            assertTrue(if (intercept) view.onInterceptTouchEvent(event) else view.onTouchEvent(event))
+            assertTrue(when {
+                dispatchThroughParent -> view.dispatchTouchEvent(event)
+                intercept -> view.onInterceptTouchEvent(event)
+                else -> view.onTouchEvent(event)
+            })
         } finally {
             event.recycle()
         }
@@ -79,5 +88,74 @@ class StylusTakeoverTest {
         send(MotionEvent.ACTION_POINTER_UP, 1, 1, 7, 2)
         assertTrue(pinch.isEmpty())
         assertStroke()
+    }
+
+    private fun attachChild() {
+        dispatchThroughParent = true
+        view.reserveTouchForNavigation = { mode == CanvasInputMode.WRITING }
+        view.onPenContact = { mode = CanvasInputMode.WRITING }
+        view.addView(object : View(view.context) {
+            override fun onTouchEvent(event: MotionEvent): Boolean {
+                delivered.add(event.actionMasked)
+                if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                    parent.requestDisallowInterceptTouchEvent(true)
+                }
+                return true
+            }
+        }, 1000, 300)
+        view.measure(
+            View.MeasureSpec.makeMeasureSpec(1000, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(300, View.MeasureSpec.EXACTLY)
+        )
+        view.layout(0, 0, 1000, 300)
+    }
+
+    @Test fun penAfterTypingBlocksImmediateAndDelayedPalmTapsUntilTypeIsChosenAgain() {
+        attachChild()
+        mode = CanvasInputMode.TYPING
+        send(MotionEvent.ACTION_DOWN, 0, 7)
+        send(MotionEvent.ACTION_MOVE, 0, 7)
+        send(MotionEvent.ACTION_UP, 0, 7)
+        send(MotionEvent.ACTION_DOWN, 0, 1)
+        send(MotionEvent.ACTION_UP, 0, 1)
+        time += 500L
+        send(MotionEvent.ACTION_DOWN, 0, 1)
+        send(MotionEvent.ACTION_UP, 0, 1)
+        assertStroke()
+        assertTrue(delivered.isEmpty())
+        mode = CanvasInputMode.TYPING
+        send(MotionEvent.ACTION_DOWN, 0, 1)
+        send(MotionEvent.ACTION_UP, 0, 1)
+        assertEquals(listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP), delivered)
+    }
+
+    @Test fun penTakesOverFromChildWithInterceptionDisabled() {
+        attachChild()
+        mode = CanvasInputMode.TYPING
+        send(MotionEvent.ACTION_DOWN, 0, 1)
+        send(MotionEvent.ACTION_POINTER_DOWN, 1, 1, 7)
+        send(MotionEvent.ACTION_POINTER_UP, 0, 1, 7)
+        send(MotionEvent.ACTION_MOVE, 0, 7)
+        send(MotionEvent.ACTION_UP, 0, 7)
+        assertStroke()
+        assertEquals(CanvasInputMode.WRITING, mode)
+        assertEquals(listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_CANCEL), delivered)
+    }
+
+    @Test fun reservedTouchCanNavigateOrYieldToPenWithoutActivatingChild() {
+        attachChild()
+        send(MotionEvent.ACTION_DOWN, 0, 1)
+        send(MotionEvent.ACTION_POINTER_DOWN, 1, 1, 2)
+        send(MotionEvent.ACTION_MOVE, 0, 1, 2)
+        send(MotionEvent.ACTION_POINTER_UP, 1, 1, 2)
+        send(MotionEvent.ACTION_UP, 0, 1)
+        assertEquals(listOf(true, false), pinch)
+        send(MotionEvent.ACTION_DOWN, 0, 1)
+        send(MotionEvent.ACTION_POINTER_DOWN, 1, 1, 7)
+        send(MotionEvent.ACTION_MOVE, 0, 1, 7)
+        send(MotionEvent.ACTION_POINTER_UP, 1, 1, 7)
+        send(MotionEvent.ACTION_UP, 0, 1)
+        assertTrue(delivered.isEmpty())
+        assertEquals(listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP), pen.map { it.first })
     }
 }
