@@ -92,6 +92,10 @@ class NotesCoordinator(
     // request invalidates any recognition result still in flight.
     private val previewVersion = AtomicLong(0L)
     private val persistenceMutex = Mutex()
+    // Creating a note must not block navigation during a slow insert. Only a
+    // restore needs to exclude ID allocation while checking its revision.
+    // Never acquire persistenceMutex while holding this lock.
+    private val insertRestoreMutex = Mutex()
     private val dictationMutex = Mutex()
     // Identity distinguishes a new session even after returning to the same note.
     class DictationSession internal constructor(
@@ -256,18 +260,24 @@ class NotesCoordinator(
         val resolvedFolder = folder?.trim()?.ifEmpty { null }
             ?: _uiState.value.selectedFolder.takeUnless { it == "All" }
             ?: "General"
-        val id = repository.insertNote(
-            NoteEntity(
-                title = initialTitle,
-                body = initialBody,
-                inkStrokesJson = StrokeJsonCodec.encode(emptyList()),
-                updatedAt = System.currentTimeMillis(),
-                folder = resolvedFolder,
-                isPinned = false,
-                paperTemplate = PaperTemplate.RULED.name,
-                isPaged = false
-            )
+        val draft = NoteEntity(
+            title = initialTitle,
+            body = initialBody,
+            inkStrokesJson = StrokeJsonCodec.encode(emptyList()),
+            updatedAt = System.currentTimeMillis(),
+            folder = resolvedFolder,
+            isPinned = false,
+            paperTemplate = PaperTemplate.RULED.name,
+            isPaged = false
         )
+        val id = insertRestoreMutex.withLock {
+            try {
+                repository.insertNote(draft)
+            } finally {
+                // A cancelled insert may have already committed.
+                savedRevision.incrementAndGet()
+            }
+        }
         return repository.getNoteById(id) ?: NoteEntity(
             id = id,
             title = initialTitle,
@@ -279,6 +289,7 @@ class NotesCoordinator(
 
     suspend fun deleteNote(note: NoteEntity) {
         persistenceMutex.withLock {
+            savedRevision.incrementAndGet()
             repository.deleteNote(note)
             if (_uiState.value.splitReferenceNoteId == note.id) {
                 _uiState.value = _uiState.value.copy(splitReferenceNoteId = null)
@@ -555,8 +566,19 @@ class NotesCoordinator(
             togglePinActiveNote()
             return
         }
-        val target = repository.getNoteById(noteId) ?: return
-        repository.updateNote(target.copy(isPinned = !target.isPinned))
+        // The repository writes the entire row. Keep the read and write
+        // together so a restore or an editor save cannot land between them.
+        persistenceMutex.withLock {
+            if (noteId == _uiState.value.activeNoteId) {
+                _uiState.update { it.copy(isPinned = !it.isPinned) }
+                pendingEdit.set(Any())
+                savePendingLocked()
+            } else {
+                val target = repository.getNoteById(noteId) ?: return
+                savedRevision.incrementAndGet()
+                repository.updateNote(target.copy(isPinned = !target.isPinned))
+            }
+        }
     }
 
     suspend fun updateNoteFolder(folder: String) {
@@ -2048,6 +2070,16 @@ class NotesCoordinator(
         }
     }
 
+    private inline fun <T> requireRestoreIds(rows: List<T>, idOf: (T) -> Long) {
+        val seen = HashSet<Long>()
+        for (row in rows) {
+            val id = idOf(row)
+            require(id in 1L until Long.MAX_VALUE && seen.add(id)) {
+                "Backup contains an invalid or duplicate record ID."
+            }
+        }
+    }
+
     suspend fun restoreBackupPayload(
         notes: List<NoteEntity>,
         attachments: List<AttachmentEntity>,
@@ -2057,12 +2089,18 @@ class NotesCoordinator(
         val recovered = persistenceMutex.withLock {
             // Decode before committing so no stale editor state can be saved
             // between a successful import and displaying the restored note.
-            val decoded = if (firstNote == null) emptyList() else withContext(computeDispatcher) {
-                StrokeJsonCodec.decode(firstNote.inkStrokesJson)
+            val decoded = withContext(computeDispatcher) {
+                // Zero invokes Room auto-allocation, which would leave the editor
+                // pointing at ID 0. Duplicate IDs silently replace earlier rows.
+                requireRestoreIds(notes) { it.id }
+                requireRestoreIds(attachments) { it.id }
+                firstNote?.let { StrokeJsonCodec.decode(it.inkStrokesJson) }.orEmpty()
             }
-            if (autosaveRevision != expectedRevision) throw BackupEditConflict()
-            savedRevision.incrementAndGet()
-            repository.restoreSnapshot(notes, attachments)
+            insertRestoreMutex.withLock {
+                if (autosaveRevision != expectedRevision) throw BackupEditConflict()
+                savedRevision.incrementAndGet()
+                repository.restoreSnapshot(notes, attachments)
+            }
             initialTextBoxContent.clear()
             supersededTextBoxContent.clear()
             _uiState.update { it.copy(splitReferenceNoteId = null) }

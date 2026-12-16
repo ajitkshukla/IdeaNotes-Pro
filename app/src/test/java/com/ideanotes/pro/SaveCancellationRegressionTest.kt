@@ -300,6 +300,89 @@ class SaveCancellationRegressionTest {
     }
 
     @Test
+    fun delayedImportCannotOverwriteAnAiNoteBeingInserted() = runTest {
+        val insert = Gate()
+        val editor = editor(object : NoteRepository by stored {
+            override suspend fun insertNote(note: NoteEntity): Long {
+                insert.pause()
+                return stored.insertNote(note)
+            }
+        })
+        val beforeDownload = editor.autosaveRevision
+        val saving = launch { editor.createNoteFromAiReply("New reply") }
+        insert.entered.await()
+        val restore = async {
+            runCatching {
+                editor.restoreBackupPayload(
+                    listOf(NoteEntity(id = 3, body = "Old backup")), emptyList(), beforeDownload
+                )
+            }
+        }
+        testScheduler.runCurrent()
+        insert.release.complete(Unit)
+        saving.join()
+        assertTrue(restore.await().exceptionOrNull() is IllegalStateException)
+        assertEquals("New reply", stored.getNoteById(3)?.body)
+        assertEquals(3, stored.getAllNotesSnapshot().size)
+    }
+
+    @Test
+    fun sidebarPinCannotWriteAnOlderBodyAfterSelectionAndAutosave() = runTest {
+        val editor = editor()
+        val read = Gate()
+        repository.nextRead = read
+        val pin = launch { editor.togglePinNote(b.id) }
+        read.entered.await()
+        val edit = launch {
+            editor.selectNoteByIdAsync(b.id)
+            editor.updateBodyInMemory("New body")
+            editor.flushPendingAutosave()
+        }
+        testScheduler.runCurrent()
+        read.release.complete(Unit)
+        pin.join()
+        edit.join()
+        val saved = requireNotNull(stored.getNoteById(b.id))
+        assertEquals("New body", saved.body)
+        assertTrue(saved.isPinned)
+        assertTrue(editor.uiState.value.isPinned)
+    }
+
+    @Test
+    fun delayedImportCannotResurrectDeletedNote() = runTest {
+        val editor = editor()
+        val beforeDownload = editor.autosaveRevision
+        editor.deleteNote(b)
+        val result = runCatching {
+            editor.restoreBackupPayload(listOf(b), emptyList(), beforeDownload)
+        }
+        assertTrue(result.exceptionOrNull() is IllegalStateException)
+        assertNull(stored.getNoteById(b.id))
+    }
+
+    @Test
+    fun ambiguousBackupIdsLeaveEditorAndDatabaseUnchanged() = runTest {
+        val editor = editor()
+        val before = stored.getAllNotesSnapshot()
+        val memo = AttachmentEntity(4, a.id, "AUDIO", "content://memo", "Memo")
+        val changed = a.copy(body = "Imported")
+        for ((notes, attachments) in listOf(
+            listOf(changed.copy(id = 0)) to emptyList<AttachmentEntity>(),
+            listOf(changed.copy(id = Long.MAX_VALUE)) to emptyList(),
+            listOf(changed, a) to emptyList(),
+            listOf(changed) to listOf(memo, memo.copy(label = "Another")),
+            listOf(changed) to listOf(memo.copy(id = 0))
+        )) {
+            val result = runCatching { editor.restoreBackupPayload(notes, attachments) }
+            assertTrue(result.exceptionOrNull() is IllegalArgumentException)
+            assertEquals(before, stored.getAllNotesSnapshot())
+            assertTrue(stored.getAllAttachmentsSnapshot().isEmpty())
+            assertEquals(a.id, editor.uiState.value.activeNoteId)
+            assertEquals(a.body, editor.uiState.value.body)
+        }
+    }
+
+    @Test
     fun delayedImport_cannotOverwriteAlreadyFlushedDraft() = runTest {
         val editor = editor()
         val read = Gate()
