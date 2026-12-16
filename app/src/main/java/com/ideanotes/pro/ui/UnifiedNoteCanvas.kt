@@ -347,6 +347,9 @@ fun UnifiedNoteCanvas(
     val typing = canvasInput.value == CanvasInputMode.TYPING
     var tidyDrawings by remember { mutableStateOf(false) }
     var tidyThisStroke by remember { mutableStateOf(false) }
+    var showRuler by remember { mutableStateOf(false) }
+    var showProtractor by remember { mutableStateOf(false) }
+    var snapLength by remember { mutableStateOf(false) }
     var snapAngles by remember { mutableStateOf(false) }
     var selectedShape by remember { mutableStateOf(ShapeKind.RECTANGLE) }
     var selectedColor by remember { mutableLongStateOf(inkPalette.first()) }
@@ -1179,7 +1182,8 @@ fun UnifiedNoteCanvas(
                 if (latestToolMode == InkToolMode.SHAPE) {
                     shapeDrag = ShapeDrag(
                         activeNoteId, latestSelectedShape, docX, docY,
-                        latestSelectedColor, latestActiveWidth, snapAngles
+                        latestSelectedColor, latestActiveWidth, snapAngles,
+                        showRuler, showProtractor, snapLength, density.density
                     )
                     shapeCurrent = Offset(docX, docY)
                     return
@@ -1820,6 +1824,29 @@ fun UnifiedNoteCanvas(
     @Composable
     fun AngleSnapChip() {
         if (!ShapeDrag.supportsSnap(selectedShape)) return
+        FilterChip(
+            selected = showRuler,
+            onClick = { showRuler = !showRuler },
+            label = { Text("Ruler") },
+            modifier = Modifier.sizeIn(minHeight = 48.dp),
+            colors = chipColors
+        )
+        if (showRuler) {
+            FilterChip(
+                selected = snapLength,
+                onClick = { snapLength = !snapLength },
+                label = { Text("Snap 10 dp") },
+                modifier = Modifier.sizeIn(minHeight = 48.dp),
+                colors = chipColors
+            )
+        }
+        FilterChip(
+            selected = showProtractor,
+            onClick = { showProtractor = !showProtractor },
+            label = { Text("Protractor") },
+            modifier = Modifier.sizeIn(minHeight = 48.dp),
+            colors = chipColors
+        )
         FilterChip(
             selected = snapAngles,
             onClick = {
@@ -4788,7 +4815,7 @@ private fun PenShortcutsHelpDialog(onDismiss: () -> Unit) {
                 Text("• Draw mode: Freehand sketches preserved separately from handwriting-to-text OCR.")
                 Text("• With Pen Shortcuts on, scribble to erase ink first, or words if no ink overlaps. In a table, this clears both ink and cell text.")
                 Text("• Draw → Auto shapes: sketch a line or close a rectangle, oval or diamond in one stroke. Undo removes the result.")
-                Text("• Shapes: Choose Line or Arrow, then Snap 15° to draw at fixed angles.")
+                Text("• Shapes: Line and Arrow support a ruler in page dp and a protractor measured counterclockwise from the right. Snap length every 10 dp or angle every 15°.")
                 Text("• Move tool: Drag any handwritten word, phrase, or shape anywhere on the page.")
                 Text("• Vertical line (|) over text: Insert a space between characters/words.")
                 Text("• Return gesture (↓ then ←) over text: Insert a new line.")
@@ -4806,25 +4833,33 @@ private fun DrawScope.drawAngleGuide(preview: ShapeDrag.Result, paint: android.g
     val start = preview.stroke.points.first()
     val tip = preview.stroke.points[1]
     val unit = 1.dp.toPx() / zoom.coerceAtLeast(0.01f)
+    val origin = Offset(start.x, start.y)
+    val end = Offset(tip.x, tip.y)
+    if (preview.showProtractor) drawPageProtractor(origin, end, unit, paint)
+    val length = preview.lengthDp
+    if (length != null) drawPageRuler(origin, end, unit, length)
+    val label = if (length == null) "${preview.angleDegrees}°" else
+        "${kotlin.math.round(length * 10f) / 10f} dp  ·  ${preview.angleDegrees}°"
+    paint.textSize = 13f * unit
+    val half = maxOf(23f * unit, paint.measureText(label) * .5f + 9f * unit)
     // Keep the badge beside steep lines and above shallow lines, clear of the stroke.
     val midX = (start.x + tip.x) / 2f
     val midY = (start.y + tip.y) / 2f
     val steep = abs(tip.y - start.y) > abs(tip.x - start.x)
-    val labelX = if (!steep) midX else if (midX < 70f * unit) midX + 42f * unit else midX - 42f * unit
+    val labelX = if (!steep) midX else if (midX < 2 * half + 18f * unit) midX + half + 18f * unit else midX - half - 18f * unit
     val labelY = if (steep) midY else if (midY < 44f * unit) midY + 30f * unit else midY - 30f * unit
-    val centerX = labelX.coerceIn(24f * unit, maxOf(24f * unit, size.width - 24f * unit))
+    val centerX = labelX.coerceIn(half, maxOf(half, size.width - half))
     val centerY = labelY.coerceIn(13f * unit, maxOf(13f * unit, size.height - 13f * unit))
     val ink = Color(0xFF18334A)
     drawCircle(Color.White, 7f * unit, Offset(tip.x, tip.y), style = Stroke(4f * unit))
     drawCircle(ink, 7f * unit, Offset(tip.x, tip.y), style = Stroke(2f * unit))
     drawRoundRect(
         color = ink,
-        topLeft = Offset(centerX - 23f * unit, centerY - 12f * unit),
-        size = Size(46f * unit, 24f * unit),
+        topLeft = Offset(centerX - half, centerY - 12f * unit),
+        size = Size(2 * half, 24f * unit),
         cornerRadius = androidx.compose.ui.geometry.CornerRadius(8f * unit)
     )
-    paint.textSize = 13f * unit
-    drawContext.canvas.nativeCanvas.drawText("${preview.angleDegrees}°", centerX, centerY + 4.5f * unit, paint)
+    drawContext.canvas.nativeCanvas.drawText(label, centerX, centerY + 4.5f * unit, paint)
 }
 
 private fun normalizePressure(raw: Float): Float {

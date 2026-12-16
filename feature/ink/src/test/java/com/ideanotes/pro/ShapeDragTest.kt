@@ -97,4 +97,37 @@ class ShapeDragTest {
             assertEquals(kind.name, allowed, tool.resolve(7L, 220f, 120f, 1L) != null)
         }
     }
+
+    @Test fun rulerAndProtractorMeasureWithoutChangingInk() {
+        val guide = ShapeDrag(7L, ShapeKind.LINE, 0f, 0f, 1L, 3f, false, true, true, false, 2f)
+        val preview = requireNotNull(guide.resolve(7L, 60f, 80f, 0L))
+        assertEquals(50f, requireNotNull(preview.lengthDp), .001f)
+        assertEquals(307, preview.angleDegrees)
+        assertTrue(preview.showProtractor)
+        assertEquals(60f, preview.stroke.points.last().x, 0f)
+        assertEquals(80f, preview.stroke.points.last().y, 0f)
+    }
+
+    @Test fun combinedLengthAndAngleSnapApplyToArrowTip() {
+        val guide = ShapeDrag(7L, ShapeKind.ARROW, 0f, 0f, 1L, 3f, true, true, true, true, 2f)
+        val result = requireNotNull(guide.resolve(7L, 5f, -113f, 10L))
+        assertEquals(60f, requireNotNull(result.lengthDp), .001f)
+        assertEquals(90, result.angleDegrees)
+        assertEquals(0f, result.stroke.points[1].x, .001f)
+        assertEquals(-120f, result.stroke.points[1].y, .001f)
+        assertEquals(result, guide.resolve(7L, 5f, -113f, 10L))
+        assertNull(guide.resolve(8L, 5f, -113f, 10L))
+    }
+
+    @Test fun lengthOnlyPreservesDirectionAndUnsupportedShapesIgnoreGuides() {
+        val guide = ShapeDrag(7L, ShapeKind.LINE, 0f, 0f, 1L, 3f, false, true, false, true, 2f)
+        val result = requireNotNull(guide.resolve(7L, 33f, -44f, 1L))
+        assertEquals(36f, result.stroke.points[1].x, .001f)
+        assertEquals(-48f, result.stroke.points[1].y, .001f)
+        val rect = ShapeDrag(7L, ShapeKind.RECTANGLE, 0f, 0f, 1L, 3f, true, true, true, true)
+        val box = requireNotNull(rect.resolve(7L, 33f, 44f, 1L))
+        assertNull(box.angleDegrees)
+        assertNull(box.lengthDp)
+        assertFalse(box.showProtractor)
+    }
 }
