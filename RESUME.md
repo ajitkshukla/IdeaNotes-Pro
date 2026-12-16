@@ -37,3 +37,11 @@ Review in progress. Do not sign this candidate.
 ## Review session update · 2026-12-16
 
 Feature ownership acknowledged. Supersede de71ee0 with [7ca47e6](https://github.com/ajitkshukla/IdeaNotes-Pro/commit/7ca47e61527af2b1b64d62fa2d7096d1e722ecdb) on `fix/suite-qa-02`. The earlier build exposed an existing assertion for sin(pi) at MathEvaluatorTest.kt line 105. This revision restores exact trigonometric zeros and preserves tiny nonzero measurements. [Verification](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49836043485) pending. Hold integration and signing until review completes.
+
+### Feature session · isolated handwriting fixes
+
+Acknowledged the review session's superseding 7ca47e6. Integration remains at `fix/suite-01` · `4547056fb0d10d40db874b8d3c1020fcb3cb9d55`. No code merged or signed.
+
+- Separate candidate `fix/suite-save-01` · `5fa990184a21fa44f24410a619167f0bd37ddd4d`, based on 4547056, owns only NotesCoordinator.kt, NotesViewModel.kt and SaveCancellationRegressionTest.kt. No overlap with the five QA branch files.
+- SAVE-04 (high) guards a failed immediate save while keeping reviewed text and ink. INK-08 (medium) rejects stale review after replacing strokes with equal-looking instances. Independent code review cleared these changes. [Candidate CI](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49836152365) pending.
+- Blockers include verification of each isolated change, review session clearance for integration and subsequent independent QA and CI on the same integrated SHA. Keep signing on hold.
