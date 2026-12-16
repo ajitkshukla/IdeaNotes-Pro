@@ -1,3 +1,12 @@
+## 3.4.0 (62) · integrated candidate
+
+Current development branch fix/parity-01 at d0e84f5982fffc4cf90563a3a878dc8a47d08a9f from signed d309bc5. [Actions](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49886771177) and independent regression QA pending. Separate review passed conditionally for tablet testing. Hold signing until every gate passes at the same SHA. Keep main unchanged. Use [coverage and tablet checks](FEATURE_MATRIX.md) and [bug tracker](BUGS.md).
+
+- fedd895 opt-in freehand shapes, 6bea67c exact linear equations, 932d87b same-note calculator restoration.
+- a02177b named PDF bookmarks, a3308eb Markdown navigation, 972052e structured search, unlinked mentions and ZIP menu actions.
+- b70f579 snapshot Markdown export, 2dcdd5b manual browser study prompts, e9d68cd version metadata.
+- The seven-app goal remains partial. Verify Lenovo hardware, keyboard and rotation. Archive is an unencrypted text-only copy. Continue with linked audio, structured handwriting and more accessible pen gestures after data integrity.
+
 ## Current handoff · 3.3.0 (61) signed tablet test build
 
 **Resume from fix/save-01 at d309bc52966f418d33d8dcf69fae68714185fb05.** This supersedes earlier checkpoints below. Main unchanged at 10368ff. No outstanding signing action. Remote development only. Preserve the signing identity, data and separate review gates.
