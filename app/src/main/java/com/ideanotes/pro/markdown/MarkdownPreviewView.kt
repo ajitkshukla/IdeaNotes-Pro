@@ -1,6 +1,17 @@
 package com.ideanotes.pro.markdown
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.material3.FilterChip
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -113,7 +124,7 @@ fun parseMarkdownBlocks(markdown: String): List<MarkdownBlock> {
     val blocks = mutableListOf<MarkdownBlock>()
     val paragraphLines = mutableListOf<String>()
     val codeLines = mutableListOf<String>()
-    var inCodeBlock = false
+    var fence: String? = null
 
     fun flushParagraph() {
         if (paragraphLines.isNotEmpty()) {
@@ -126,21 +137,25 @@ fun parseMarkdownBlocks(markdown: String): List<MarkdownBlock> {
     for (rawLine in lines) {
         val trimmed = rawLine.trim()
 
-        if (trimmed.startsWith("```")) {
-            if (inCodeBlock) {
+        // A longer fence can quote examples containing shorter ones.
+        val opening = fence
+        if (opening != null) {
+            if (trimmed.length >= opening.length && trimmed.all { it == opening.first() }) {
                 blocks.add(MarkdownBlock.CodeBlock(codeLines.joinToString("\n")))
                 codeLines.clear()
-                inCodeBlock = false
+                fence = null
             } else {
-                flushParagraph()
-                inCodeBlock = true
+                codeLines.add(rawLine)
             }
             continue
         }
-
-        if (inCodeBlock) {
-            codeLines.add(rawLine)
-            continue
+        if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
+            val marker = trimmed.takeWhile { it == trimmed.first() }
+            if (marker.first() != '`' || trimmed.indexOf('`', marker.length) == -1) {
+                flushParagraph()
+                fence = marker
+                continue
+            }
         }
 
         if (trimmed.isEmpty()) {
@@ -194,13 +209,33 @@ fun parseMarkdownBlocks(markdown: String): List<MarkdownBlock> {
         paragraphLines.add(rawLine.trimEnd())
     }
 
-    if (inCodeBlock) {
+    if (fence != null) {
         blocks.add(MarkdownBlock.CodeBlock(codeLines.joinToString("\n")))
     } else {
         flushParagraph()
     }
 
     return blocks
+}
+
+internal data class PreviewDestination(
+    val index: Int,
+    val title: String,
+    val level: Int = 0,
+    val checked: Boolean? = null
+)
+
+internal fun previewDestinations(blocks: List<MarkdownBlock>) = blocks.mapIndexedNotNull { index, block ->
+    when (block) {
+        is MarkdownBlock.Heading -> PreviewDestination(index, block.text, block.level)
+        is MarkdownBlock.Checklist -> PreviewDestination(index, block.text.ifBlank { "Untitled task" }, checked = block.checked)
+        else -> null
+    }
+}
+
+internal fun filterDestinations(entries: List<PreviewDestination>, query: String, openOnly: Boolean): List<PreviewDestination> {
+    val term = query.trim()
+    return entries.filter { (!openOnly || it.checked == false) && it.title.contains(term, ignoreCase = true) }
 }
 
 internal fun buildInlineMarkdownAnnotatedString(
@@ -304,7 +339,71 @@ internal fun buildInlineMarkdownAnnotatedString(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PreviewNavigation(entries: List<PreviewDestination>, onJump: (Int) -> Unit) {
+    val headings = remember(entries) { entries.filter { it.checked == null } }
+    val tasks = remember(entries) { entries.filter { it.checked != null } }
+    val completed = remember(tasks) { tasks.count { it.checked == true } }
+    var taskMode by remember(entries) { mutableStateOf<Boolean?>(null) }
+
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (headings.isNotEmpty()) {
+            AssistChip(onClick = { taskMode = false }, label = { Text("Outline (${headings.size})") })
+        }
+        if (tasks.isNotEmpty()) {
+            AssistChip(onClick = { taskMode = true }, label = { Text("Tasks  $completed/${tasks.size} done") })
+        }
+    }
+
+    val showTasks = taskMode ?: return
+    val source = if (showTasks) tasks else headings
+    var query by remember { mutableStateOf("") }
+    var openOnly by remember { mutableStateOf(false) }
+    val matches = remember(source, query, openOnly) { filterDestinations(source, query, openOnly) }
+    Dialog(onDismissRequest = { taskMode = null }) {
+        Surface(shape = RoundedCornerShape(20.dp), tonalElevation = 6.dp) {
+            Column(Modifier.fillMaxWidth().fillMaxHeight(.8f).padding(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (showTasks) "Jump to task" else "Outline", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                    IconButton(onClick = { taskMode = null }) { Icon(Icons.Default.Close, "Close navigation") }
+                }
+                OutlinedTextField(
+                    value = query, onValueChange = { query = it }, singleLine = true,
+                    label = { Text(if (showTasks) "Find a task" else "Find a heading") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (showTasks) {
+                    FilterChip(selected = openOnly, onClick = { openOnly = !openOnly }, label = { Text("Incomplete only") })
+                }
+                if (matches.isEmpty()) {
+                    Text("No matches", Modifier.padding(vertical = 16.dp))
+                }
+                LazyColumn(Modifier.weight(1f)) {
+                    items(matches, key = { it.index }) { entry ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                taskMode = null
+                                onJump(entry.index)
+                            }.padding(start = (entry.level.coerceAtLeast(1) * 8).dp, top = 14.dp, bottom = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (entry.checked == null) {
+                                Text("H${entry.level}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                            } else {
+                                Icon(if (entry.checked) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank,
+                                    if (entry.checked) "Completed" else "Incomplete", Modifier.size(20.dp))
+                            }
+                            Text(entry.title, Modifier.padding(start = 10.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                        HorizontalDivider()
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun MarkdownPreviewView(
     markdown: String,
@@ -336,7 +435,15 @@ fun MarkdownPreviewView(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        blocks.forEach { block ->
+        val entries = remember(blocks) { previewDestinations(blocks) }
+        val targets = remember(entries) { entries.associate { it.index to BringIntoViewRequester() } }
+        val scope = rememberCoroutineScope()
+        if (entries.isNotEmpty()) {
+            PreviewNavigation(entries) { index ->
+                scope.launch { targets[index]?.bringIntoView() }
+            }
+        }
+        blocks.forEachIndexed { index, block ->
             val rawTextForChips: String? = when (block) {
                 is MarkdownBlock.Heading -> block.text
                 is MarkdownBlock.Bullet -> block.text
@@ -364,6 +471,7 @@ fun MarkdownPreviewView(
                             tagColor = colorScheme.tertiary,
                             onWikiLinkClick = onWikiLinkClick
                         ),
+                        modifier = Modifier.bringIntoViewRequester(targets.getValue(index)).semantics { heading() },
                         style = headingStyle.copy(fontWeight = FontWeight.Bold),
                         color = colorScheme.onSurface
                     )
@@ -425,7 +533,7 @@ fun MarkdownPreviewView(
 
                 is MarkdownBlock.Checklist -> {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().bringIntoViewRequester(targets.getValue(index)),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
