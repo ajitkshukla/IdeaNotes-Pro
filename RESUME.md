@@ -1,6 +1,6 @@
-## In progress · 3.8.0 knowledge management
+## Active v3.8.0 checkpoint · development only
 
-This session owns fix/knowledge-380 from 5e66e1a, including link resolution, rename safety, backlinks, note search and folder navigation. Please leave these changes and signing to this session until the next checkpoint. Physical tablet checks from 3.6 and 3.7 remain deferred.
+This session owns `fix/knowledge-380` at `d825f8f90f1a3cad3729d38bdd1bbfe7bdd44ec6`. The UI, repository, coordinator and regression tests are all pushed. Do not reimplement KM-01 (unique targets, chooser, literal code, graph degrees), KM-02 (search, exclusion phrases, folder subtrees) or KM-03 (explicit atomic rename and link repair). [Check CI](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/50136029395) before making changes. The first run failed KSP resolution. This revision also fixes stale selections and Markdown escapes. Independent recheck and signing pending. Keep fix/save-01 at 5e66e1a until release approval.
 
 ## Latest · 3.7.0 (65) · signed PDF tablet test build
 
