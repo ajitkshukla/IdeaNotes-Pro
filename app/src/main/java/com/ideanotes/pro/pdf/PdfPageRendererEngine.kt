@@ -341,8 +341,8 @@ class PdfPageRendererEngine(val pdfFile: File) : Closeable {
     }
 
     internal suspend fun findWindow(query: String, start: PdfCursor, limit: Int = 200): PdfWindow {
-        val term = query.trim()
-        if (isClosed || term.isEmpty() || !isNativeSearchSupported() ||
+        val trimmedQuery = query.trim()
+        if (isClosed || trimmedQuery.isEmpty() || !isNativeSearchSupported() ||
             Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM
         ) return PdfWindow(emptyList(), null, 0)
         return withContext(Dispatchers.IO) {
@@ -353,7 +353,7 @@ class PdfPageRendererEngine(val pdfFile: File) : Closeable {
                         val width = page.width.toFloat()
                         val height = page.height.toFloat()
                         require(width > 0f && height > 0f)
-                        val matches = page.searchText(term)
+                        val matches = page.searchText(trimmedQuery)
                         val end = offset + minOf(count, (matches.size - offset).coerceAtLeast(0))
                         (offset until end).map { index ->
                             val boxes = matches[index].bounds.take(32).mapNotNull { rect ->
