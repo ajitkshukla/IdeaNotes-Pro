@@ -167,19 +167,15 @@ class NotesCoordinator(
     }
 
     suspend fun selectNoteAsync(note: NoteEntity) {
-        selectAsync(note.id, note)
+        selectNoteByIdAsync(note.id)
     }
 
-    suspend fun selectNoteByIdAsync(noteId: Long): NoteEntity? = selectAsync(noteId, null)
-
-    private suspend fun selectAsync(noteId: Long, supplied: NoteEntity?): NoteEntity? {
+    suspend fun selectNoteByIdAsync(noteId: Long): NoteEntity? {
         val targetVersion = selectionVersion.incrementAndGet()
         return persistenceMutex.withLock {
             if (selectionVersion.get() != targetVersion) return@withLock null
-            // A caller's snapshot of the current note may predate a completed flush.
-            val note = if (supplied == null || noteId == _uiState.value.activeNoteId) {
-                repository.getNoteById(noteId) ?: supplied ?: return@withLock null
-            } else supplied
+            // Even an inactive snapshot can predate a committed wiki-link repair.
+            val note = repository.getNoteById(noteId) ?: return@withLock null
             val decoded = withContext(computeDispatcher) {
                 StrokeJsonCodec.decode(note.inkStrokesJson)
             }
@@ -499,9 +495,9 @@ class NotesCoordinator(
             it.title.trim().equals(cleanDate, ignoreCase = true)
         }
         return if (existing != null) {
-            selectNoteAsync(existing)
+            val selected = selectNoteByIdAsync(existing.id) ?: return existing
             showStatus("Opened daily note: $cleanDate")
-            existing
+            selected
         } else {
             val created = createNewNote(
                 initialTitle = cleanDate,
@@ -565,9 +561,8 @@ class NotesCoordinator(
         val currentActiveId = _uiState.value.activeNoteId
         val currentRefId = _uiState.value.splitReferenceNoteId ?: return
         if (currentActiveId == currentRefId) return
-        val refNote = repository.getNoteById(currentRefId) ?: return
-        persistActiveNote()
-        selectNoteAsync(refNote)
+        // Selection drains pending edits before switching panes.
+        selectNoteByIdAsync(currentRefId) ?: return
         _uiState.value = _uiState.value.copy(splitReferenceNoteId = currentActiveId)
         showStatus("Swapped split view panes.")
     }

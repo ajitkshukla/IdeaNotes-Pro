@@ -89,7 +89,7 @@ import com.ideanotes.pro.knowledge.GraphNodePosition
 import com.ideanotes.pro.knowledge.KnowledgeGraph
 import com.ideanotes.pro.knowledge.KnowledgeGraphEngine
 import com.ideanotes.pro.knowledge.extractTags
-import com.ideanotes.pro.knowledge.WIKI_LINK_REGEX
+import com.ideanotes.pro.knowledge.wikiMatches
 import com.ideanotes.pro.knowledge.parseWikiLinkContent
 import com.ideanotes.pro.knowledge.wikiLinksIn
 import androidx.compose.ui.text.LinkAnnotation
@@ -271,6 +271,8 @@ internal fun buildInlineMarkdownAnnotatedString(
             )
         }
 
+        // Match against the original text so escapes and code spans retain their context.
+        val liveLinks = if ("[[" in text) wikiMatches(text).map { it.range }.toSet() else emptySet()
         var cursor = 0
         for (match in INLINE_TOKEN_REGEX.findAll(text)) {
             if (match.range.first > cursor) {
@@ -292,7 +294,9 @@ internal fun buildInlineMarkdownAnnotatedString(
                         length
                     )
                 }
-                match.groups[4] != null -> appendWikiLink(match, 4)
+                match.groups[4] != null -> {
+                    if (match.range in liveLinks) appendWikiLink(match, 4) else append(match.value)
+                }
                 match.groups[5] != null -> {
                     val tagToken = "#${match.groupValues[5]}"
                     val start = length
@@ -317,7 +321,9 @@ internal fun buildInlineMarkdownAnnotatedString(
                     val start = length
                     if ("[[" in inner) {
                         var offset = 0
-                        for (nested in WIKI_LINK_REGEX.findAll(inner)) {
+                        val base = match.range.first + if (match.groups[3] != null) 1 else 2
+                        for (nested in wikiMatches(inner)) {
+                            if ((base + nested.range.first..base + nested.range.last) !in liveLinks) continue
                             append(inner.substring(offset, nested.range.first))
                             appendWikiLink(nested, 1)
                             offset = nested.range.last + 1

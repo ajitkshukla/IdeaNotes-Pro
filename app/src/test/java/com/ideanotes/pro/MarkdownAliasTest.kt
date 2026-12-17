@@ -41,6 +41,28 @@ class MarkdownAliasTest {
         assertEquals(listOf("Alpha", "Beta"), clicks)
     }
 
+    @Test fun escapedAliasesStayLiteralInPlainAndEmphasizedText() {
+        for (marker in listOf("", "**", "*", "~~", "==")) {
+            val source = marker + """\[[River|example]]""" + marker
+            val result = preview(source)
+            assertTrue(source, result.text.contains("[[River|example]]"))
+            assertTrue(source, result.getLinkAnnotations(0, result.length).isEmpty())
+        }
+    }
+
+    @Test fun escapedExamplesDoNotDisableNeighboringRealLinks() {
+        val clicks = mutableListOf<String>()
+        val source = """\[[Old|sample]] [[New|Open]] **\[[Old|sample]] and [[Lake|Map]]**"""
+        val result = preview(source) { clicks.add(it) }
+        val links = result.getLinkAnnotations(0, result.length)
+        assertEquals(listOf("Open", "Map"), links.map { result.text.substring(it.start, it.end) })
+        for (range in links) {
+            val link = range.item as LinkAnnotation.Clickable
+            link.linkInteractionListener!!.onClick(link)
+        }
+        assertEquals(listOf("New", "Lake"), clicks)
+    }
+
     @Test fun inlineCodeAndMalformedTargetsAreLiteral() {
         val result = preview("`[[A|B]]` [[ |broken]] ~~old~~ ==new==")
         assertEquals("[[A|B]] [[ |broken]] old new", result.text)

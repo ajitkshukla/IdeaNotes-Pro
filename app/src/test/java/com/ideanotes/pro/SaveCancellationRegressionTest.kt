@@ -881,6 +881,20 @@ class SaveCancellationRegressionTest {
         assertEquals(listOf(stroke), StrokeJsonCodec.decode(saved.inkStrokesJson))
     }
 
+    @Test fun staleSelectionAfterRenameCannotUndoRepairedLinksOnAutosave() = runTest {
+        val editor = editor()
+        stored.updateNote(b.copy(body = "See [[A]]"))
+        val staleB = requireNotNull(stored.getNoteById(b.id))
+        assertEquals(1, editor.renameWithLinks(a.id, "A", "River"))
+        assertEquals("See [[River]]", stored.getNoteById(b.id)?.body)
+
+        editor.selectNoteAsync(staleB)
+        assertEquals(b.id, editor.uiState.value.activeNoteId)
+        editor.updateBodyInMemory(editor.uiState.value.body + " today")
+        editor.flushPendingAutosave()
+        assertEquals("See [[River]] today", stored.getNoteById(b.id)?.body)
+    }
+
     @Test fun staleRenameDoesNotChangeTitleOrLinks() = runTest {
         val editor = editor()
         stored.updateNote(b.copy(body = "[[A]]"))
