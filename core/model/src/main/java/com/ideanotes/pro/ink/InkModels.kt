@@ -37,13 +37,24 @@ data class InkBounds(
     }
 }
 
+/** An opaque key for matching the current note's voice memo, never a path to open. */
+data class MemoCue(val fileName: String, val offsetMs: Int) {
+    val isValid: Boolean
+        get() = offsetMs >= 0 && namePattern.matches(fileName)
+
+    private companion object {
+        val namePattern = Regex("""voice_[A-Za-z0-9_-]{1,64}\.m4a""")
+    }
+}
+
 data class InkStroke(
     val colorArgb: Long,
     val strokeWidth: Float,
     val isHighlighter: Boolean = false,
     val points: List<InkPoint>,
     val isShape: Boolean = false,
-    val isDrawing: Boolean = false
+    val isDrawing: Boolean = false,
+    val memoCue: MemoCue? = null
 ) {
     fun boundingBox(): InkBounds? {
         if (points.isEmpty()) return null
@@ -111,6 +122,10 @@ object StrokeJsonCodec {
                     put("h", stroke.isHighlighter)
                     if (stroke.isShape) put("sh", true)
                     if (stroke.isDrawing) put("d", true)
+                    stroke.memoCue?.takeIf { it.isValid }?.let { cue ->
+                        put("memo", cue.fileName)
+                        put("ms", cue.offsetMs)
+                    }
                     put("pts", ptsArray)
                 }
             )
@@ -157,12 +172,25 @@ object StrokeJsonCodec {
                             isHighlighter = sObj.optBoolean("h", false),
                             points = points,
                             isShape = sObj.optBoolean("sh", false),
-                            isDrawing = sObj.optBoolean("d", false)
+                            isDrawing = sObj.optBoolean("d", false),
+                            memoCue = decodeCue(sObj)
                         )
                     )
                 }
             }
         }.getOrDefault(emptyList())
+    }
+
+    // Absent or malformed replay metadata must never invalidate otherwise readable ink.
+    private fun decodeCue(stroke: JSONObject): MemoCue? {
+        val name = stroke.opt("memo") as? String ?: return null
+        // optInt coerces strings, truncates fractions and wraps overflowing values.
+        val ms = when (val raw = stroke.opt("ms")) {
+            is Int -> raw
+            is Long -> if (raw in 0L..Int.MAX_VALUE.toLong()) raw.toInt() else return null
+            else -> return null
+        }
+        return MemoCue(name, ms).takeIf { it.isValid }
     }
 
     private fun decodePoints(ptsArr: JSONArray): List<InkPoint> {
