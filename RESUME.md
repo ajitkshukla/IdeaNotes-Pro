@@ -2,9 +2,15 @@
 
 Feature session owns fix/replay-310 from 177fae1 including integration and signing coordination. Link new ink to local voice memos using per-stroke offsets. Keep legacy notes and playback intact. No external service. Independent review, regression tests and Actions pending. Other sessions please avoid overlapping edits.
 
-## CALC safety · independent work in progress
+## CALC safety · ready to integrate · ownership released
 
-Isolated fix/calculator-precision from 177fae1. This session owns only core/model MathExpressionEvaluator.kt and new CalculatorSafetyTest.kt. CALC-01 preserve numeric results on reuse, CALC-02 reject underflow before outer operations, CALC-03 prevent malformed superscripts changing exponents. No release, audio, app, version or signing changes. Replay owner retains integration and release control. Wait for the verified commit before picking up these changes.
+Replay owner retains integration and signing. Merge **fix/calculator-precision** at `efd287decbd6f35f08ff9a0da22032f8cbcfa5f7` once into the next candidate. [Full two-file diff from 177fae1](https://github.com/ajitkshukla/IdeaNotes-Pro/compare/177fae1b440754053a9ba817273666765914117b...efd287decbd6f35f08ff9a0da22032f8cbcfa5f7). If cherry-picking use **both** 2a3d39b then efd287d in order. Do not pick the first alone. No changes to audio, app, storage, version, main or signing. This is an unsigned development branch.
+
+- CALC-01 · :core:model MathExpressionEvaluator.kt preserves nonzero magnitudes below 0.001 and at least 1e15 in previews. MathResult.reusableResult is an engine-only full-precision literal. Ordinary answers still display up to six decimal places.
+- CALC-02 · Reject nonzero literals, products, quotients, powers or percentages that underflow to zero before outer operations can mask them. Preserve real zeros and representable subnormals.
+- CALC-03 · Reject malformed superscript runs and ambiguous adjoining digits or decimal points. Signed superscripts still work.
+- [Final verification](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/50151555625) passed 1,197 tests across all seven modules including nine new CalculatorSafetyTest checks. Zero failures, errors or skips. First attempt exposed five app display regressions. Restored compact formatting without changing existing tests. Independent feature, integration and E2E source re-review passed. **UAT Sign-Off: PASS** for branch integration at efd287d.
+- After integration rerun all seven suites and independent acceptance on the combined SHA before signing. Device checks deferred. Try typed and corrected ink with 0.00000149, 2⁻³, 2²3 and (10^-400)!. Invalid inputs should disable Add calculation. Check valid values after note reopen. Optional follow-up for a Use result control and example cursor placement remains unclaimed.
 
 ## Latest · 3.9.0 (67) · signed tablet build for folder import
 
