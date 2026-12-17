@@ -147,7 +147,12 @@ import com.ideanotes.pro.pdf.PdfBookmarkMatches
 import com.ideanotes.pro.pdf.PDF_BOOKMARK_NAME_LIMIT
 import com.ideanotes.pro.pdf.PdfPageRendererEngine
 import com.ideanotes.pro.pdf.PdfPageStroke
-import com.ideanotes.pro.pdf.PdfSearchHit
+import com.ideanotes.pro.pdf.PdfCursor
+import com.ideanotes.pro.pdf.PdfLocatedHit
+import com.ideanotes.pro.pdf.PdfHitBox
+import com.ideanotes.pro.pdf.PdfWindow
+import com.ideanotes.pro.pdf.AnnotationKind
+import kotlinx.coroutines.ensureActive
 import com.ideanotes.pro.pdf.PdfStickyNote
 import com.ideanotes.pro.pdf.PdfViewportCachePolicy
 import java.io.File
@@ -375,9 +380,21 @@ fun PdfDocumentAnnotatorPane(
     var sidebarTab by remember(fileKey) { mutableIntStateOf(0) } // 0 = All Pages, 1 = Bookmarks, 2 = Annotations
     var showSearchBar by remember(fileKey) { mutableStateOf(false) }
     var searchQuery by remember(fileKey) { mutableStateOf("") }
-    var submittedSearch by remember(fileKey) { mutableStateOf<String?>(null) }
+    class SearchRequest(val text: String, val cursors: List<PdfCursor>, val backwards: Boolean = false) {
+        val origin = listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
+    }
+    var submittedSearch by remember(fileKey) { mutableStateOf<SearchRequest?>(null) }
+    var cursors by remember(fileKey) { mutableStateOf(listOf(PdfCursor())) }
+    var window by remember(fileKey) { mutableStateOf(PdfWindow(emptyList(), null, 0)) }
+    var pendingHit by remember(fileKey) { mutableStateOf<PdfLocatedHit?>(null) }
+    LaunchedEffect(isFullScreen, showSearchBar) {
+        if (isFullScreen || !showSearchBar) {
+            submittedSearch = null
+            pendingHit = null
+        }
+    }
     val isSearching = submittedSearch != null
-    var searchHits by remember(fileKey) { mutableStateOf<List<PdfSearchHit>>(emptyList()) }
+    val searchHits = window.hits
     var activeHitIndex by remember(fileKey) { mutableIntStateOf(0) }
     var hasSearched by remember(fileKey) { mutableStateOf(false) }
 
@@ -509,6 +526,8 @@ fun PdfDocumentAnnotatorPane(
     }
 
     val jumpToPage: (Int) -> Unit = { target ->
+        submittedSearch = null
+        pendingHit = null
         val clamped = PdfViewportCachePolicy.clampPageIndex(target, pageCount)
         currentPage = clamped
         scrubPageFloat = clamped.toFloat()
@@ -969,28 +988,34 @@ fun PdfDocumentAnnotatorPane(
                         } else {
                             val runSearch: () -> Unit = {
                                 if (!isSearching && searchQuery.isNotBlank()) {
-                                    submittedSearch = searchQuery.trim()
-                                    searchHits = emptyList()
+                                    submittedSearch = SearchRequest(searchQuery.trim(), listOf(PdfCursor()))
+                                    window = PdfWindow(emptyList(), null, 0)
+                                    pendingHit = null
                                     hasSearched = false
                                 }
                             }
                             // Leaving search or editing the query cancels the pending jump.
                             LaunchedEffect(fileKey, submittedSearch) {
-                                val query = submittedSearch ?: return@LaunchedEffect
+                                val request = submittedSearch ?: return@LaunchedEffect
                                 try {
-                                    val hits = engine.searchDocumentText(query)
-                                    if (submittedSearch == query && showSearchBar) {
-                                        searchHits = hits
-                                        activeHitIndex = 0
+                                    val result = engine.findWindow(request.text, request.cursors.last())
+                                    if (submittedSearch === request && showSearchBar && !isFullScreen) {
+                                        window = result
+                                        cursors = request.cursors
+                                        activeHitIndex = if (request.backwards) result.hits.lastIndex.coerceAtLeast(0) else 0
                                         hasSearched = true
-                                        hits.firstOrNull()?.let { jumpToPage(it.pageIndex) }
+                                        if (!listState.isScrollInProgress && request.origin ==
+                                            (listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset)) {
+                                            pendingHit = result.hits.getOrNull(activeHitIndex)
+                                        }
                                     }
                                 } catch (cancelled: CancellationException) {
                                     throw cancelled
                                 } catch (_: Exception) {
-                                    onShowStatus("Could not search this PDF.")
+                                    if (submittedSearch === request) onShowStatus("Could not search this PDF.")
+                                } finally {
+                                    if (submittedSearch === request) submittedSearch = null
                                 }
-                                if (submittedSearch == query) submittedSearch = null
                             }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -1002,7 +1027,8 @@ fun PdfDocumentAnnotatorPane(
                                     onValueChange = {
                                         searchQuery = it
                                         submittedSearch = null
-                                        searchHits = emptyList()
+                                        window = PdfWindow(emptyList(), null, 0)
+                                    pendingHit = null
                                         hasSearched = false
                                     },
                                     placeholder = { Text("Search inside PDF...") },
@@ -1019,39 +1045,49 @@ fun PdfDocumentAnnotatorPane(
                                 }
                                 if (hasSearched && !isSearching) {
                                     Text(
-                                        text = if (searchHits.isEmpty()) "0 hits"
-                                        else "${activeHitIndex + 1} / ${searchHits.size}",
+                                        text = if (searchHits.isEmpty()) (if (window.failures > 0) "Incomplete" else "0 hits")
+                                        else "${(cursors.size - 1) * 200 + activeHitIndex + 1} / ${(cursors.size - 1) * 200 + searchHits.size}" +
+                                            if (window.next != null) "+" else "",
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                                 IconButton(
                                     onClick = {
-                                        if (searchHits.isNotEmpty()) {
-                                            val prev = if (activeHitIndex <= 0) searchHits.lastIndex else activeHitIndex - 1
-                                            activeHitIndex = prev
-                                            jumpToPage(searchHits[prev].pageIndex)
+                                        if (activeHitIndex == 0 && cursors.size > 1) {
+                                            submittedSearch = SearchRequest(searchQuery.trim(), cursors.dropLast(1), true)
+                                        } else if (searchHits.isNotEmpty()) {
+                                            activeHitIndex = if (activeHitIndex == 0) searchHits.lastIndex else activeHitIndex - 1
+                                            pendingHit = searchHits[activeHitIndex]
                                         }
                                     },
-                                    enabled = searchHits.isNotEmpty()
+                                    enabled = !isSearching && (cursors.size > 1 || activeHitIndex > 0 ||
+                                        (window.next == null && searchHits.isNotEmpty()))
                                 ) {
                                     Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Previous Hit")
                                 }
                                 IconButton(
                                     onClick = {
-                                        if (searchHits.isNotEmpty()) {
-                                            val next = (activeHitIndex + 1) % searchHits.size
-                                            activeHitIndex = next
-                                            jumpToPage(searchHits[next].pageIndex)
+                                        val more = window.next
+                                        if (activeHitIndex == searchHits.lastIndex && more != null) {
+                                            submittedSearch = SearchRequest(searchQuery.trim(), cursors + more)
+                                        } else if (searchHits.isNotEmpty()) {
+                                            activeHitIndex = (activeHitIndex + 1) % searchHits.size
+                                            pendingHit = searchHits[activeHitIndex]
                                         }
                                     },
-                                    enabled = searchHits.isNotEmpty()
+                                    enabled = !isSearching && searchHits.isNotEmpty() &&
+                                        (activeHitIndex < searchHits.lastIndex || window.next != null || cursors.size == 1)
                                 ) {
                                     Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Next Hit")
                                 }
                                 IconButton(onClick = { showSearchBar = false; submittedSearch = null }) {
                                     Icon(Icons.Default.Close, contentDescription = "Close Search")
                                 }
+                            }
+                            if (hasSearched && window.failures > 0) {
+                                Text("Incomplete search · ${window.failures} page(s) could not be read in this batch.",
+                                    style = MaterialTheme.typography.bodySmall)
                             }
                         }
                     }
@@ -1254,6 +1290,26 @@ fun PdfDocumentAnnotatorPane(
                             .coerceIn(320, PdfViewportCachePolicy.MAX_BITMAP_LONG_EDGE_PX)
                     }
                     val hScrollState = rememberScrollState()
+                    LaunchedEffect(engine, pendingHit, showSearchBar, isFullScreen) {
+                        val hit = pendingHit ?: return@LaunchedEffect
+                        if (!showSearchBar || isFullScreen) return@LaunchedEffect
+                        try {
+                            val box = hit.boxes.firstOrNull()
+                            val ratio = engine.getPageAspectRatio(hit.page).coerceIn(0.35f, 3f)
+                            if (pendingHit != hit || listState.isScrollInProgress) return@LaunchedEffect
+                            val width = with(density) { (contentWidthDp - horizontalPaddingDp * 2).toPx() }
+                            val viewport = listState.layoutInfo.viewportSize
+                            val y = ((box?.top ?: 0f) * width / ratio - viewport.height * .32f)
+                                .roundToInt().coerceAtLeast(0)
+                            listState.scrollToItem(hit.page, y)
+                            if (box != null && hScrollState.maxValue > 0) {
+                                val x = (box.left * width - viewport.width * .2f).roundToInt()
+                                hScrollState.scrollTo(x.coerceIn(0, hScrollState.maxValue))
+                            }
+                        } finally {
+                            if (pendingHit == hit) pendingHit = null
+                        }
+                    }
 
                     // Prefetch nearby pages using PdfViewportCachePolicy
                     LaunchedEffect(engine, currentPage, pageRenderWidthPx, listState.isScrollInProgress) {
@@ -1304,6 +1360,9 @@ fun PdfDocumentAnnotatorPane(
                                     engine = engine,
                                     pageIndex = pageIndex,
                                     pageCount = pageCount,
+                                    activeMatch = if (showSearchBar && !isFullScreen)
+                                        searchHits.getOrNull(activeHitIndex)?.takeIf { it.page == pageIndex }?.boxes.orEmpty()
+                                        else emptyList(),
                                     currentCenterPage = currentPage,
                                     requestedWidthPx = pageRenderWidthPx,
                                     strokes = pageStrokes,
@@ -1657,6 +1716,7 @@ private fun PdfNavigationSidebar(
         )
 
         var query by remember(engine) { mutableStateOf("") }
+        var kind by remember(engine) { mutableStateOf(AnnotationKind.ALL) }
         Spacer(Modifier.height(8.dp))
 
         if (selectedTab == 0) {
@@ -1764,11 +1824,21 @@ private fun PdfNavigationSidebar(
             }
         } else if (selectedTab == 2) {
             val snapshot = remember(engine, annotationRevision) { annotationEngine.snapshot() }
-            var matches by remember(engine) { mutableStateOf<List<PdfAnnotationEntry>?>(null) }
-            LaunchedEffect(engine, annotationRevision, query) {
+            var matches by remember(engine, annotationRevision, query, kind) {
+                mutableStateOf<List<PdfAnnotationEntry>?>(null)
+            }
+            LaunchedEffect(engine, annotationRevision, query, kind) {
                 val searchText = query
+                val filter = kind
+                if (searchText.isNotBlank()) delay(160L)
                 matches = withContext(Dispatchers.Default) {
-                    snapshot.annotationIndex(pageCount, searchText)
+                    snapshot.annotationIndex(pageCount, searchText, filter) { ensureActive() }
+                }
+            }
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                for ((value, label) in listOf(AnnotationKind.ALL to "All", AnnotationKind.INK to "Ink",
+                    AnnotationKind.HIGHLIGHTS to "Highlights", AnnotationKind.NOTES to "Notes")) {
+                    FilterChip(selected = kind == value, onClick = { kind = value }, label = { Text(label) })
                 }
             }
             val focus = LocalFocusManager.current
@@ -1780,7 +1850,7 @@ private fun PdfNavigationSidebar(
                         matches = null
                     }
                 },
-                label = { Text("Note text or page") },
+                label = { Text("Note text or #page") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
@@ -1798,7 +1868,7 @@ private fun PdfNavigationSidebar(
             when {
                 entries == null -> CircularProgressIndicator(modifier = Modifier.size(20.dp))
                 entries.isEmpty() -> Text(
-                    if (query.isBlank()) "Draw, highlight or add a note to see pages here."
+                    if (query.isBlank() && kind == AnnotationKind.ALL) "Draw, highlight or add a note to see pages here."
                     else "No matching annotations. Try a page number or words from a note.",
                     style = MaterialTheme.typography.bodySmall
                 )
@@ -1809,6 +1879,7 @@ private fun PdfNavigationSidebar(
                     )
                     Spacer(Modifier.height(6.dp))
                     LazyColumn(
+                        state = remember(query, kind) { androidx.compose.foundation.lazy.LazyListState() },
                         modifier = Modifier.fillMaxSize(),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
@@ -1836,6 +1907,7 @@ private fun PdfNavigationSidebar(
                                     val counts = buildList {
                                         if (entry.inkCount > 0) add("Ink ${entry.inkCount}")
                                         if (entry.highlightCount > 0) add("Highlights ${entry.highlightCount}")
+                                        if (entry.matchedNotes > 0) add("Matched notes ${entry.matchedNotes}")
                                         if (entry.noteCount > 0) add("Notes ${entry.noteCount}")
                                     }
                                     Text(counts.joinToString(" · "), style = MaterialTheme.typography.labelSmall)
@@ -1958,6 +2030,7 @@ private fun PdfAnnotatablePageItem(
     engine: PdfPageRendererEngine,
     pageIndex: Int,
     pageCount: Int,
+    activeMatch: List<PdfHitBox>,
     currentCenterPage: Int,
     requestedWidthPx: Int,
     strokes: List<PdfPageStroke>,
@@ -2273,6 +2346,12 @@ private fun PdfAnnotatablePageItem(
             // Vector Markup & Live Snip Marquee Overlay
             Canvas(modifier = Modifier.fillMaxSize()) {
                 if (!ready) return@Canvas
+                for (box in activeMatch) {
+                    val origin = Offset(box.left * size.width, box.top * size.height)
+                    val extent = Size((box.right - box.left) * size.width, (box.bottom - box.top) * size.height)
+                    drawRect(Color(0x66FFC107), origin, extent)
+                    drawRect(Color(0xFFAD4700), origin, extent, style = Stroke(1.5.dp.toPx()))
+                }
                 for (stroke in orderedStrokes) {
                     drawNormalizedPdfPageStroke(stroke)
                 }

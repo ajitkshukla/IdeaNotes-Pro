@@ -333,40 +333,41 @@ class PdfPageRendererEngine(val pdfFile: File) : Closeable {
         query: String,
         maxHits: Int = 200
     ): List<PdfSearchHit> {
-        val trimmedQuery = query.trim()
-        if (isClosed || trimmedQuery.isEmpty() || maxHits <= 0 || !isNativeSearchSupported()) {
-            return emptyList()
+        if (maxHits <= 0) return emptyList()
+        return findWindow(query, PdfCursor(), maxHits).hits.map {
+            PdfSearchHit(pageIndex = it.page, matchIndex = it.match,
+                snippet = "Page ${it.page + 1} (match ${it.match + 1})")
         }
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
-            return emptyList()
-        }
+    }
 
+    internal suspend fun findWindow(query: String, start: PdfCursor, limit: Int = 200): PdfWindow {
+        val term = query.trim()
+        if (isClosed || term.isEmpty() || !isNativeSearchSupported() ||
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM
+        ) return PdfWindow(emptyList(), null, 0)
         return withContext(Dispatchers.IO) {
-            val hits = ArrayList<PdfSearchHit>()
-            for (idx in 0 until pageCount) {
-                yield()
-                if (isClosed || hits.size >= maxHits) break
-
+            searchWindow(pageCount, start, limit) { idx, offset, count ->
                 mutex.withLock {
-                    if (isClosed || hits.size >= maxHits) return@withLock
-                    runCatching {
-                        pdfRenderer.openPage(idx).use { page ->
-                            val matches = page.searchText(trimmedQuery)
-                            for (mIdx in matches.indices) {
-                                if (hits.size >= maxHits) break
-                                hits.add(
-                                    PdfSearchHit(
-                                        pageIndex = idx,
-                                        matchIndex = mIdx,
-                                        snippet = "Page ${idx + 1} (match ${mIdx + 1})"
-                                    )
-                                )
+                    if (isClosed) throw kotlinx.coroutines.CancellationException("PDF closed")
+                    pdfRenderer.openPage(idx).use { page ->
+                        val width = page.width.toFloat()
+                        val height = page.height.toFloat()
+                        require(width > 0f && height > 0f)
+                        val matches = page.searchText(term)
+                        val end = offset + minOf(count, (matches.size - offset).coerceAtLeast(0))
+                        (offset until end).map { index ->
+                            val boxes = matches[index].bounds.take(32).mapNotNull { rect ->
+                                val left = (rect.left / width).coerceIn(0f, 1f)
+                                val top = (rect.top / height).coerceIn(0f, 1f)
+                                val right = (rect.right / width).coerceIn(0f, 1f)
+                                val bottom = (rect.bottom / height).coerceIn(0f, 1f)
+                                if (right > left && bottom > top) PdfHitBox(left, top, right, bottom) else null
                             }
+                            PdfLocatedHit(idx, index, boxes)
                         }
                     }
                 }
             }
-            hits
         }
     }
 
