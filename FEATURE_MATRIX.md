@@ -1,3 +1,18 @@
+## Latest · 3.6.0 (64) · signed tablet test build
+
+Resume from `fix/save-01` and `fix/math-360` at `77fffddfd33c7c0d59d89383bfd886c9a378a345`. This supersedes earlier checkpoints. Main unchanged. No physical Lenovo test or production rollout.
+
+[APK ZIP](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49956018218/artifacts/17072467073) · [Source ZIP](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49956018218/artifacts/17071029506) · [Verification and signing](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49956018218) · [Independent candidate run](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49954842676)
+
+**UAT Sign-Off: PASS** for tablet testing. Both runs passed the same 1,149 tests across seven modules, zero failures, errors and skips. Matching unsigned SHA-256 f8c30c6fa7669897b26e345d176b9c72ab2fe516658f65563d0a84561304546a. Signed APK SHA-256 bb8c821c9bbc6a7ec19917b906f25724a598e54ff109af2cb87aae5d5847023c. One original v3 signer cfc6282d5801e9356a2911cf14413efa95af4f0a1431e1f86eb2467d4c1323ce. Alignment, com.ideanotes.pro, SDK 29/35/35 verified. Use Update, preserve data and signing credentials.
+
+### Offline math acceptance and remaining checks
+
+- MATH-03/04. Test exact tangent boundaries and x+y=3 with x-y=1 on separate rows. Expect x=2 and y=1.
+- MATH-05. In Math review, try Read fraction with a single horizontal bar and separate groups above and below. Correct the text before appending. Check original strokes, delayed OCR, cancel, note switch, undo, save and reopen. Direct conversion is separate.
+- MATH-06/07. Test det([1,2;3,4]) = −2 and integrate(3x^2 + 2x - 1). Maximum matrix size 4 × 4. Indefinite integrals cover expanded polynomials up to degree 32.
+- MATH-08/09. Graph preview spans −10 to 10 in radians. Insertion stores only the formula. Inspect plot(1/x) and plot(sin(x)). Worked steps cover linear equations, two-equation systems, 2 × 2 determinants and polynomial integrals. Recheck palm handling, rotation and split view on Lenovo.
+
 ## Latest · 3.5.0 (63) · signed tablet test build
 
 **Resume from fix/save-01 at a2c5a00c26cd83c37f07dcc8a5bb7495cf02ccc7.** Supersedes all pending entries below. Main unchanged at 10368ff. Remote only. Use isolated branches, independent QA and review, and successful Actions on the exact SHA before advancing fix/save-01. Never replace the signing key or uninstall the app.

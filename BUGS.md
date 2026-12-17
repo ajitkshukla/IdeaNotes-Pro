@@ -1,3 +1,13 @@
+## Latest · 3.6.0 (64) · signed tablet test build
+
+Resume from `fix/save-01` and `fix/math-360` at `77fffddfd33c7c0d59d89383bfd886c9a378a345`. This supersedes earlier checkpoints. Main unchanged. No physical Lenovo test or production rollout.
+
+[APK ZIP](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49956018218/artifacts/17072467073) · [Source ZIP](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49956018218/artifacts/17071029506) · [Verification and signing](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49956018218) · [Independent candidate run](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49954842676)
+
+**UAT Sign-Off: PASS** for tablet testing. Both runs passed the same 1,149 tests across seven modules, zero failures, errors and skips. Matching unsigned SHA-256 f8c30c6fa7669897b26e345d176b9c72ab2fe516658f65563d0a84561304546a. Signed APK SHA-256 bb8c821c9bbc6a7ec19917b906f25724a598e54ff109af2cb87aae5d5847023c. One original v3 signer cfc6282d5801e9356a2911cf14413efa95af4f0a1431e1f86eb2467d4c1323ce. Alignment, com.ideanotes.pro, SDK 29/35/35 verified. Use Update, preserve data and signing credentials.
+
+MATH-08 · medium · 01eca68 sampled sin(40*pi*x) on zeros. 77fffdd increases sampling and checks peaks. Very high frequencies or narrow poles can still be missed. UAT40 · fixture corrected to pin 64 and 3.6.0 exactly. Preserve package and Room v4 checks. Recognition accuracy and physical stylus checks remain open.
+
 ## 3.6.0 development · MATH-03 and MATH-04
 
 [090ed42](https://github.com/ajitkshukla/IdeaNotes-Pro/commit/090ed423280e6c42aa2cf2af081438819fa18d0c) on `fix/math-360` passed [Actions](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49906267382/job/153806796397) with 1,132 tests across seven modules, zero failures, errors or skips. Independent code review and static E2E passed. **UAT Sign-Off: PASS** for MATH-03 and MATH-04 only.
