@@ -12,6 +12,7 @@ import com.ideanotes.pro.ink.InkStroke
 import com.ideanotes.pro.ink.StrokeJsonCodec
 import com.ideanotes.pro.ui.NotesCoordinator
 import com.ideanotes.pro.ui.TextDocument
+import com.ideanotes.pro.ui.FolderFile
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
@@ -110,6 +111,58 @@ class SaveCancellationRegressionTest {
         },
         computeDispatcher = StandardTestDispatcher(testScheduler)
     ).apply { selectNote(a) }
+
+    @Test
+    fun importingCopiesPreservesSelectedNoteDraftAndSkipsConflictsByDefault() = runTest {
+        val editor = editor()
+        val files = listOf(FolderFile(a.folder, a.title, "external"), FolderFile(a.folder, "New", "notes"))
+        editor.updateBodyInMemory("last draft")
+        val plan = editor.previewFolder(files)
+        assertEquals(1, plan.copies.size)
+        assertEquals(1, plan.additions.size)
+        val revision = editor.autosaveRevision
+        assertEquals(1, editor.importFolder(files, plan, includeCopies = false))
+        assertTrue(editor.autosaveRevision > revision)
+        assertEquals(a.id, editor.uiState.value.activeNoteId)
+        assertEquals("last draft", stored.getNoteById(a.id)?.body)
+        assertEquals("last draft", editor.uiState.value.body)
+        assertEquals(3, stored.getAllNotesSnapshot().size)
+        val retry = editor.previewFolder(files)
+        assertEquals(1, editor.importFolder(files, retry, includeCopies = true))
+        assertEquals("external", stored.getAllNotesSnapshot().single { it.title == retry.copies.single().title }.body)
+        assertEquals("last draft", stored.getNoteById(a.id)?.body)
+    }
+
+    @Test
+    fun folderImportRejectsChangedPlanWithoutPartialAdditions() = runTest {
+        val editor = editor()
+        val files = listOf(FolderFile(a.folder, "Free", "safe"), FolderFile(a.folder, "Race", "external"))
+        val plan = editor.previewFolder(files)
+        val id = stored.insertNote(NoteEntity(title = "Race", body = "local"))
+        val error = runCatching { editor.importFolder(files, plan, true) }.exceptionOrNull()
+        assertTrue(error is IllegalStateException)
+        assertEquals("local", stored.getNoteById(id)?.body)
+        assertEquals(3, stored.getAllNotesSnapshot().size)
+    }
+
+    @Test
+    fun folderImportDoesNotClearEditsMadeDuringSave() = runTest {
+        val editor = editor()
+        val files = listOf(FolderFile(a.folder, "Fresh", "external"))
+        val plan = editor.previewFolder(files)
+        editor.updateBodyInMemory("before")
+        val write = Gate()
+        repository.nextWrite = write
+        val importing = async { runCatching { editor.importFolder(files, plan, false) } }
+        write.entered.await()
+        editor.updateBodyInMemory("during")
+        write.release.complete(Unit)
+        assertTrue(importing.await().exceptionOrNull() is IllegalStateException)
+        assertEquals(2, stored.getAllNotesSnapshot().size)
+        assertTrue(editor.hasPendingAutosave)
+        editor.flushPendingAutosave()
+        assertEquals("during", stored.getNoteById(a.id)?.body)
+    }
 
     @Test
     fun backupReservationSurvivesSuspendedAutosaveAndReleasesForRetry() = runTest {
