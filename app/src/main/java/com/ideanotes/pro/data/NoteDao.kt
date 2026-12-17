@@ -30,6 +30,19 @@ interface NoteDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertNote(note: NoteEntity): Long
 
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertFolderRow(note: NoteEntity)
+
+    @Transaction
+    suspend fun insertFolderCopies(plan: FolderInsertPlan): Int {
+        val rows = plan.newNotes(getAllNoteSummariesSnapshot())
+        for (row in rows) {
+            require(row.id == 0L) { "A folder copy cannot specify a note ID." }
+            insertFolderRow(row)
+        }
+        return rows.size
+    }
+
     @Update
     suspend fun updateNote(note: NoteEntity)
 

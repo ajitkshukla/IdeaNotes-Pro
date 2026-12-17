@@ -41,6 +41,21 @@ class RoomRestoreTest {
     }
 
     @Test
+    fun folderCopyRejectsExistingIdsAndRollsBackEarlierRows() = withDatabase { dao ->
+        val repo = RoomNoteRepository(dao)
+        val error = runCatching {
+            repo.insertFolderCopies { listOf(NoteEntity(title = "new"), note.copy(title = "overwrite")) }
+        }.exceptionOrNull()
+        assertTrue(error is IllegalArgumentException)
+        assertEquals(listOf(note), dao.getAllNotesSnapshot())
+        assertEquals(listOf(memo), dao.getAllAttachmentsSnapshot())
+        assertEquals(2, repo.insertFolderCopies { listOf(NoteEntity(title = "one"), NoteEntity(title = "two")) })
+        assertEquals(3, dao.getAllNotesSnapshot().size)
+        assertEquals(note, dao.getNoteById(note.id))
+        assertEquals(listOf(memo), dao.getAllAttachmentsSnapshot())
+    }
+
+    @Test
     fun roomRejectsRecognitionOnMovedOrAlreadyEditedTable() = withDatabase { dao ->
         val repo = RoomNoteRepository(dao)
         val original = CanvasTableData.create(2, 2)

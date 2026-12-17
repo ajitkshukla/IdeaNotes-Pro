@@ -17,7 +17,15 @@ data class BackupSnapshot(
     val attachments: List<AttachmentEntity>
 )
 
+/** Run the conflict check on the same committed rows used for the insert transaction. */
+fun interface FolderInsertPlan {
+    fun newNotes(current: List<NoteSummary>): List<NoteEntity>
+}
+
 interface NoteRepository {
+    suspend fun insertFolderCopies(plan: FolderInsertPlan): Int =
+        throw UnsupportedOperationException("Atomic folder import is unavailable.")
+
     /** Atomic rename and repair. Counts source notes whose body changed, including self-links. */
     suspend fun renameWithLinks(id: Long, expectedTitle: String, newTitle: String): Int =
         throw UnsupportedOperationException("This repository cannot rename linked notes atomically.")
@@ -110,6 +118,8 @@ class RoomNoteRepository(
     private val dao: NoteDao
 ) : NoteRepository {
 
+    override suspend fun insertFolderCopies(plan: FolderInsertPlan): Int = dao.insertFolderCopies(plan)
+
     override suspend fun renameWithLinks(id: Long, expectedTitle: String, newTitle: String): Int =
         dao.renameWithLinks(id, expectedTitle, newTitle)
 
@@ -196,6 +206,22 @@ class InMemoryNoteRepository(
             seedAttachments[id] = attachment.copy(id = id)
         }
         attachmentsFlow.value = seedAttachments
+    }
+
+    override suspend fun insertFolderCopies(plan: FolderInsertPlan): Int = mutex.withLock {
+        val before = notesFlow.value
+        val rows = plan.newNotes(sortNotes(before.values).map(NoteSummary::fromEntity))
+        val after = before.toMutableMap()
+        var next = nextNoteId
+        for (row in rows) {
+            require(row.id == 0L)
+            check(next in 1L until Long.MAX_VALUE && next !in after)
+            after[next] = row.copy(id = next)
+            next++
+        }
+        nextNoteId = next
+        notesFlow.value = after
+        rows.size
     }
 
     override suspend fun renameWithLinks(id: Long, expectedTitle: String, newTitle: String): Int = mutex.withLock {

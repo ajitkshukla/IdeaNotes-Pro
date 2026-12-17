@@ -2139,6 +2139,31 @@ class NotesCoordinator(
         repository.getAllNoteSummariesSnapshot().also { check(!hasPendingAutosave) }
     }
 
+    internal suspend fun previewFolder(files: List<FolderFile>): FolderPlan {
+        val current = markdownSnapshot()
+        return withContext(computeDispatcher) { planFolder(files, current) }
+    }
+
+    internal suspend fun importFolder(
+        files: List<FolderFile>,
+        preview: FolderPlan,
+        includeCopies: Boolean
+    ): Int = persistenceMutex.withLock {
+        savePendingLocked()
+        check(!hasPendingAutosave) { "Save pending edits and rescan the folder." }
+        insertRestoreMutex.withLock {
+            // A cancellation can arrive after SQLite commits. Invalidate an older restore
+            // request conservatively without touching the active note or its undo stack.
+            savedRevision.incrementAndGet()
+            repository.insertFolderCopies { current ->
+                val fresh = planFolder(files, current)
+                check(!hasPendingAutosave && fresh == preview) { "Notes changed. Rescan the folder." }
+                val rows = if (includeCopies) fresh.additions + fresh.copies else fresh.additions
+                rows.map { NoteEntity(folder = it.folder, title = it.title, body = it.body) }
+            }
+        }
+    }
+
     suspend fun createBackupJson(): String {
         flushPendingAutosave()
         val (notes, attachments) = repository.getBackupSnapshot()
