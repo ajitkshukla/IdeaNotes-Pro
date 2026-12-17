@@ -99,6 +99,12 @@ class AdvancedMathTest {
         for ((x, y) in line) assertEquals(x * x, y, 0.0001f)
     }
 
+    @Test fun highFrequencySineDoesNotAliasToTheXAxis() {
+        val samples = FunctionGraph.sample("plot(sin(40*pi*x))").flatten()
+        assertTrue(samples.any { it.second >= 0.9f })
+        assertTrue(samples.any { it.second <= -0.9f })
+    }
+
     @Test fun reciprocalNeverConnectsAcrossPoles() {
         for (pole in listOf(0f, 0.023f)) {
             val lines = FunctionGraph.sample(if (pole == 0f) "plot(1/x)" else "plot(1/(x-0.023))")

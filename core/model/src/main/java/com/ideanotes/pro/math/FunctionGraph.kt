@@ -4,7 +4,7 @@ import kotlin.math.abs
 
 /** Bounded sampling of an explicit plot command. Invoke on a worker dispatcher. */
 object FunctionGraph {
-    private const val INTERVALS = 400
+    private const val INTERVALS = 1600
 
     fun sample(input: String): List<List<Pair<Float, Float>>> {
         if (input.length > 512) return emptyList()
@@ -41,11 +41,27 @@ object FunctionGraph {
                     continue
                 }
                 if (left != null) {
-                    // A line across a pole (even between grid points) can look like a root.
-                    // Break when the midpoint is undefined or strongly departs from the chord.
-                    val middle = at(x - 10.0 / INTERVALS)
+                    // A smooth peak can depart from the chord just like a pole.
+                    // Retain it if the adjacent quarter samples bend back smoothly.
+                    val midX = x - 10.0 / INTERVALS
+                    val middle = at(midX)
                     val span = abs(y - left)
-                    if (middle == null || abs(middle - (y + left) / 2) > 0.45 * span + 0.01) split()
+                    if (middle == null) {
+                        split()
+                    } else {
+                        val deviation = abs(middle - (y + left) / 2)
+                        if (deviation > 0.45 * span + 0.01) {
+                            val a = at(midX - 5.0 / INTERVALS)
+                            val b = at(midX + 5.0 / INTERVALS)
+                            // Favor a gap for suspicious sign changes. An off-grid
+                            // pole near the midpoint can otherwise look like a peak.
+                            if (a == null || b == null ||
+                                (left * y < 0 && span > 0.01) ||
+                                abs(a - (left + middle) / 2) >= deviation * 0.75 ||
+                                abs(b - (middle + y) / 2) >= deviation * 0.75
+                            ) split() else line.add(midX.toFloat() to middle.toFloat())
+                        }
+                    }
                 }
                 line.add(x.toFloat() to y.toFloat())
             }
