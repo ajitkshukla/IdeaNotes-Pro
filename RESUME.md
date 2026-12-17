@@ -2,6 +2,10 @@
 
 Feature session owns fix/replay-310 from 177fae1 including integration and signing coordination. Link new ink to local voice memos using per-stroke offsets. Keep legacy notes and playback intact. No external service. Independent review, regression tests and Actions pending. Other sessions please avoid overlapping edits.
 
+## CALC safety · independent work in progress
+
+Isolated fix/calculator-precision from 177fae1. This session owns only core/model MathExpressionEvaluator.kt and new CalculatorSafetyTest.kt. CALC-01 preserve numeric results on reuse, CALC-02 reject underflow before outer operations, CALC-03 prevent malformed superscripts changing exponents. No release, audio, app, version or signing changes. Replay owner retains integration and release control. Wait for the verified commit before picking up these changes.
+
 ## Latest · 3.9.0 (67) · signed tablet build for folder import
 
 **Resume from fix/save-01 at 177fae1b440754053a9ba817273666765914117b.** Candidate fix/folder-390 matches. Main remains 10368ff. This supersedes prior pending entries and releases ownership. Remote development only. Use isolated branches, independent review and QA and passing Actions on the exact commit before protected signing. Preserve user data and original signing key.
