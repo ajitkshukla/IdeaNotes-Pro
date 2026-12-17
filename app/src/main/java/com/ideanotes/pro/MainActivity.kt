@@ -602,7 +602,10 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(isLockScreenMode) {
                     if (isLockScreenMode) folderImporter.dismiss()
                 }
-                if (!isLockScreenMode && !isDeviceKeyguardLocked()) {
+                // A scan may complete while locked. Re-evaluate the keyguard on resume
+                // even if no other editor or folder state has changed.
+                val folderLifecycle by lifecycleOwner.lifecycle.currentStateFlow.collectAsState()
+                if (folderLifecycle == Lifecycle.State.RESUMED && !isLockScreenMode && !isDeviceKeyguardLocked()) {
                     folderState?.let { step ->
                         com.ideanotes.pro.ui.FolderImportDialog(step, folderImporter) {
                             !isLockScreenMode && !isDeviceKeyguardLocked() &&
