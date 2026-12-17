@@ -1,6 +1,6 @@
 ## Active v3.8.0 checkpoint · development only
 
-This session owns `fix/knowledge-380` at `d825f8f90f1a3cad3729d38bdd1bbfe7bdd44ec6`. The UI, repository, coordinator and regression tests are all pushed. Do not reimplement KM-01 (unique targets, chooser, literal code, graph degrees), KM-02 (search, exclusion phrases, folder subtrees) or KM-03 (explicit atomic rename and link repair). [Check CI](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/50136029395) before making changes. The first run failed KSP resolution. This revision also fixes stale selections and Markdown escapes. Independent recheck and signing pending. Keep fix/save-01 at 5e66e1a until release approval.
+This session owns `fix/knowledge-380` at `daf26eb1d609b3a55657d5f2b55d1bdbfc6e1a0e`. The UI, repository, coordinator and regression tests are all pushed. Do not reimplement KM-01 (unique targets, chooser, literal code, graph degrees), KM-02 (search, exclusion phrases, folder subtrees) or KM-03 (explicit atomic rename and link repair). [Check CI](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/50137609610) before making changes. The first run failed KSP resolution. This revision also fixes stale selections and Markdown escapes. d825f8f failed Story02 detached selection. daf26eb retains detached fallback after a fresh database lookup. Independent recheck and signing pending. Keep fix/save-01 at 5e66e1a until release approval.
 
 ## Latest · 3.7.0 (65) · signed PDF tablet test build
 
