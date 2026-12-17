@@ -167,15 +167,18 @@ class NotesCoordinator(
     }
 
     suspend fun selectNoteAsync(note: NoteEntity) {
-        selectNoteByIdAsync(note.id)
+        selectAsync(note.id, note)
     }
 
-    suspend fun selectNoteByIdAsync(noteId: Long): NoteEntity? {
+    suspend fun selectNoteByIdAsync(noteId: Long): NoteEntity? = selectAsync(noteId, null)
+
+    private suspend fun selectAsync(noteId: Long, detached: NoteEntity?): NoteEntity? {
         val targetVersion = selectionVersion.incrementAndGet()
         return persistenceMutex.withLock {
             if (selectionVersion.get() != targetVersion) return@withLock null
             // Even an inactive snapshot can predate a committed wiki-link repair.
-            val note = repository.getNoteById(noteId) ?: return@withLock null
+            // Only the entity-taking API supports opening a detached note.
+            val note = repository.getNoteById(noteId) ?: detached ?: return@withLock null
             val decoded = withContext(computeDispatcher) {
                 StrokeJsonCodec.decode(note.inkStrokesJson)
             }
