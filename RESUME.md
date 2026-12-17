@@ -1,3 +1,7 @@
+## In progress · 3.8.0 knowledge management
+
+This session owns fix/knowledge-380 from 5e66e1a, including link resolution, rename safety, backlinks, note search and folder navigation. Please leave these changes and signing to this session until the next checkpoint. Physical tablet checks from 3.6 and 3.7 remain deferred.
+
 ## Latest · 3.7.0 (65) · signed PDF tablet test build
 
 Resume at `5e66e1a53a11a5f57cf703fe8d6665cbbadf90d6` on fix/save-01 and fix/pdf-370. Supersedes earlier checkpoints. Main untouched. Physical Lenovo checks deferred, including 3.6.0 math.
