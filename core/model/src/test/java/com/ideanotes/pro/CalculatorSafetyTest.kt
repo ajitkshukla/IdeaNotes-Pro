@@ -17,19 +17,40 @@ class CalculatorSafetyTest {
         }
     }
 
-    @Test fun displayedValuesRetainEveryBitWhenReentered() {
-        for (input in listOf("0.00000149", "1000001234567890", "-1/7", "5e-324", "42", "1/3", "1/20!")) {
+    @Test fun reusableValuesRetainEveryBitWhenReentered() {
+        for (input in listOf("0.00000149", "1000001234567890", "-1/7", "5e-324", "42", "1/3", "1/20!",
+            "pi", "sqrt(2)", "0.1+0.2", "5²+10^-13")) {
             val original = solve(input)
-            val reused = solve(original.formattedResult)
+            val reused = solve(original.reusableResult)
             assertEquals(input, original.numericValue.toBits(), reused.numericValue.toBits())
         }
     }
 
-    @Test fun displayedAnswersCanBeUsedInFurtherCalculations() {
-        val third = solve("1/3").formattedResult
-        val large = solve("1000001234567890").formattedResult
+    @Test fun reusableAnswersCanBeUsedInFurtherCalculations() {
+        val third = solve("1/3").reusableResult
+        val large = solve("1000001234567890").reusableResult
         assertEquals(1.0, solve("($third)*3").numericValue, 0.0)
         assertEquals(1234567890.0, solve("($large)-10^15").numericValue, 0.0)
+    }
+
+    @Test fun extremeDisplaysAndPreviewsRetainEveryBit() {
+        for (input in listOf("0.00000149", "-0.00099999999", "5e-324", "1/20!",
+            "1000000000000000", "1000001234567890", "-1000001234567890")) {
+            val result = solve(input)
+            val preview = requireNotNull(CalculationPreview.render(input))
+            assertEquals(input, "${result.normalizedExpression} = ${result.formattedResult}", preview)
+            assertEquals(input, result.numericValue.toBits(), solve(preview.substringAfterLast(" = ")).numericValue.toBits())
+        }
+    }
+
+    @Test fun ordinaryPreviewsKeepConciseDisplay() {
+        for ((input, expected) in mapOf("pi" to "3.141593", "sqrt(2)" to "1.414214",
+            "0.1+0.2" to "0.3", "5²+10^-13" to "25", "1/3" to "0.333333",
+            "0.00100049" to "0.001")) {
+            val result = solve(input)
+            assertEquals(input, expected, result.formattedResult)
+            assertEquals(input, "${result.normalizedExpression} = $expected", CalculationPreview.render(input))
+        }
     }
 
     @Test fun previewKeepsSmallMeasurementsAndSignedPowers() {

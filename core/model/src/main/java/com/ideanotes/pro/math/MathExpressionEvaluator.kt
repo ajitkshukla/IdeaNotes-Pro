@@ -2,6 +2,7 @@ package com.ideanotes.pro.math
 
 import java.math.BigDecimal
 import java.math.BigInteger
+import java.math.RoundingMode
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.cos
@@ -16,7 +17,11 @@ data class MathResult(
     val normalizedExpression: String,
     val formattedResult: String,
     val numericValue: Double
-)
+) {
+    /** An unrounded literal for use in a subsequent calculation. */
+    val reusableResult: String
+        get() = MathExpressionEvaluator.reusableLiteral(numericValue)
+}
 
 /**
  * Pure-Kotlin handwritten math normalizer and recursive-descent expression evaluator
@@ -197,10 +202,20 @@ object MathExpressionEvaluator {
     }
 
     internal fun formatNumber(value: Double): String {
+        val magnitude = abs(value)
+        if (!value.isFinite() || magnitude < 0.001 || magnitude >= 1e15) {
+            return reusableLiteral(value)
+        }
+        return BigDecimal.valueOf(value)
+            .setScale(6, RoundingMode.HALF_UP)
+            .stripTrailingZeros()
+            .toPlainString()
+    }
+
+    internal fun reusableLiteral(value: Double): String {
         if (!value.isFinite()) return value.toString()
         if (value == 0.0) return "0"
 
-        // Preserve the evaluated Double when a displayed answer is reused.
         val decimal = BigDecimal.valueOf(value).stripTrailingZeros()
         val magnitude = abs(value)
         return if (magnitude >= 1e-6 && magnitude < 1e15) decimal.toPlainString()
