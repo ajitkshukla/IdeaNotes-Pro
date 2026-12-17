@@ -36,4 +36,18 @@ class PdfSearchWindowTest {
         searchWindow(500, PdfCursor()) { _, _, _ -> throw CancellationException() }
         Unit
     }
+
+    @Test fun previousRequiresCurrentResults() {
+        val hits = List(2) { PdfLocatedHit(0, it, emptyList()) }
+        val window = PdfWindow(hits, PdfCursor(1), 0)
+        assertFalse(pdfCanGoPrevious(false, false, window, 3, 1))
+        assertFalse(pdfCanGoPrevious(true, true, window, 2, 1))
+        assertFalse(pdfCanGoPrevious(false, false, PdfWindow(emptyList(), null, 0), 2, 0))
+        assertFalse(pdfCanGoPrevious(true, false, window, 1, 0))
+        assertTrue(pdfCanGoPrevious(true, false, window, 1, 1))
+        val second = PdfWindow(listOf(PdfLocatedHit(0, 200, emptyList())), null, 0)
+        assertTrue(pdfCanGoPrevious(true, false, second, 2, 0))
+        assertTrue(pdfCanGoPrevious(true, false, window.copy(next = null), 1, 0))
+        assertTrue(pdfCanGoPrevious(true, false, PdfWindow(emptyList(), null, 1), 2, 0))
+    }
 }

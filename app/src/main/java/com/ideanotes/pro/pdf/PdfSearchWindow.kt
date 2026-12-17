@@ -40,3 +40,8 @@ internal suspend fun searchWindow(
     }
     return PdfWindow(hits, null, failures)
 }
+
+internal fun pdfCanGoPrevious(
+    hasSearched: Boolean, searching: Boolean, window: PdfWindow, cursorCount: Int, activeIndex: Int
+): Boolean = hasSearched && !searching && (cursorCount > 1 ||
+    (window.hits.isNotEmpty() && (activeIndex > 0 || window.next == null)))

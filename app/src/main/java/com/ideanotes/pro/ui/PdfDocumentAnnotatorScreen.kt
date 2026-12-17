@@ -148,6 +148,7 @@ import com.ideanotes.pro.pdf.PDF_BOOKMARK_NAME_LIMIT
 import com.ideanotes.pro.pdf.PdfPageRendererEngine
 import com.ideanotes.pro.pdf.PdfPageStroke
 import com.ideanotes.pro.pdf.PdfCursor
+import com.ideanotes.pro.pdf.pdfCanGoPrevious
 import com.ideanotes.pro.pdf.PdfLocatedHit
 import com.ideanotes.pro.pdf.PdfHitBox
 import com.ideanotes.pro.pdf.PdfWindow
@@ -986,12 +987,18 @@ fun PdfDocumentAnnotatorPane(
                                 }
                             }
                         } else {
+                            fun resetSearch() {
+                                submittedSearch = null
+                                pendingHit = null
+                                cursors = listOf(PdfCursor())
+                                activeHitIndex = 0
+                                window = PdfWindow(emptyList(), null, 0)
+                                hasSearched = false
+                            }
                             val runSearch: () -> Unit = {
                                 if (!isSearching && searchQuery.isNotBlank()) {
-                                    submittedSearch = SearchRequest(searchQuery.trim(), listOf(PdfCursor()))
-                                    window = PdfWindow(emptyList(), null, 0)
-                                    pendingHit = null
-                                    hasSearched = false
+                                    resetSearch()
+                                    submittedSearch = SearchRequest(searchQuery.trim(), cursors)
                                 }
                             }
                             // Leaving search or editing the query cancels the pending jump.
@@ -1026,10 +1033,7 @@ fun PdfDocumentAnnotatorPane(
                                     value = searchQuery,
                                     onValueChange = {
                                         searchQuery = it
-                                        submittedSearch = null
-                                        window = PdfWindow(emptyList(), null, 0)
-                                    pendingHit = null
-                                        hasSearched = false
+                                        resetSearch()
                                     },
                                     placeholder = { Text("Search inside PDF...") },
                                     singleLine = true,
@@ -1055,14 +1059,14 @@ fun PdfDocumentAnnotatorPane(
                                 IconButton(
                                     onClick = {
                                         if (activeHitIndex == 0 && cursors.size > 1) {
+                                            pendingHit = null
                                             submittedSearch = SearchRequest(searchQuery.trim(), cursors.dropLast(1), true)
                                         } else if (searchHits.isNotEmpty()) {
                                             activeHitIndex = if (activeHitIndex == 0) searchHits.lastIndex else activeHitIndex - 1
                                             pendingHit = searchHits[activeHitIndex]
                                         }
                                     },
-                                    enabled = !isSearching && (cursors.size > 1 || activeHitIndex > 0 ||
-                                        (window.next == null && searchHits.isNotEmpty()))
+                                    enabled = pdfCanGoPrevious(hasSearched, isSearching, window, cursors.size, activeHitIndex)
                                 ) {
                                     Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Previous Hit")
                                 }
@@ -1070,6 +1074,7 @@ fun PdfDocumentAnnotatorPane(
                                     onClick = {
                                         val more = window.next
                                         if (activeHitIndex == searchHits.lastIndex && more != null) {
+                                            pendingHit = null
                                             submittedSearch = SearchRequest(searchQuery.trim(), cursors + more)
                                         } else if (searchHits.isNotEmpty()) {
                                             activeHitIndex = (activeHitIndex + 1) % searchHits.size
@@ -1302,12 +1307,13 @@ fun PdfDocumentAnnotatorPane(
                             val y = ((box?.top ?: 0f) * width / ratio - viewport.height * .32f)
                                 .roundToInt().coerceAtLeast(0)
                             listState.scrollToItem(hit.page, y)
+                            if (pendingHit !== hit) return@LaunchedEffect
                             if (box != null && hScrollState.maxValue > 0) {
                                 val x = (box.left * width - viewport.width * .2f).roundToInt()
                                 hScrollState.scrollTo(x.coerceIn(0, hScrollState.maxValue))
                             }
                         } finally {
-                            if (pendingHit == hit) pendingHit = null
+                            if (pendingHit === hit) pendingHit = null
                         }
                     }
 
