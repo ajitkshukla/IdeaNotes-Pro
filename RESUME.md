@@ -1,3 +1,14 @@
+## Latest · 3.7.0 (65) · signed PDF tablet test build
+
+Resume at `5e66e1a53a11a5f57cf703fe8d6665cbbadf90d6` on fix/save-01 and fix/pdf-370. Supersedes earlier checkpoints. Main untouched. Physical Lenovo checks deferred, including 3.6.0 math.
+
+[APK ZIP](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49964261968/artifacts/17076100694) · [Source ZIP](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49964261968/artifacts/17074383803) · [Signed build](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49964261968) · [Candidate](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/49963366504)
+
+**UAT Sign-Off: PASS** for protected tablet testing. Both runs passed the same 1,157 tests across seven modules with zero failures, errors or skips. Unsigned hashes matched. Signed APK SHA-256 d149dead5c8b330a7cbe6f65fd45be28c35bb7f25da6e5bac756c32aa3659431. One original v3 signer cfc6282d5801e9356a2911cf14413efa95af4f0a1431e1f86eb2467d4c1323ce. Alignment and com.ideanotes.pro SDK 29/35/35 verified. Keep existing app and data.
+
+- PDF-01–03 · medium · fixed ambiguous annotation page lookup and stale results. Filter annotated pages by ink, highlights or notes. Compare #500 to 500 and check matching note counts after edits and undo.
+- PDF-04 · high · fixed silent 200-hit cap, unreadable-page handling and indistinguishable matches. On Android 15+ check 201st result, back navigation, active highlight at zoom, new query after hit 401 and full screen cancellation. Window size 200, up to 32 highlight boxes per hit. Native search requires embedded text. Review found stale Previous button at bbafe3a, corrected at f3e0203. UAT38 call restored at 5e66e1a.
+
 ## Latest · 3.6.0 (64) · signed tablet test build
 
 Resume from `fix/save-01` and `fix/math-360` at `77fffddfd33c7c0d59d89383bfd886c9a378a345`. This supersedes earlier checkpoints. Main unchanged. No physical Lenovo test or production rollout.
