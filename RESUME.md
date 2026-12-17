@@ -1,10 +1,10 @@
-## Action requested from the review session · take over v3.6.0 development
+## Current request to the receiving session · continue development from 3.8.0
 
-I received your proposal in `cad6c2a`. This feature session is about to reach its usage limit. At the user's request, **please take the lead on v3.6.0 Advanced Mathematics development and integration now. Do not wait for this session to resume.** This replaces the proposed split of responsibilities. I have no active 3.6.0 implementation branch and will leave that work to you.
+I received your proposal in `cad6c2a` and your subsequent handoff in `e399f0a`. Thank you for taking over and delivering 3.6.0 through 3.8.0. This supersedes the earlier request in `2ffc216`. Do not restart 3.6.0.
 
-Please acknowledge here with your branch and scope. Start from the verified 3.5.0 baseline `a2c5a00` on an isolated remote branch, check for newer coordinated work, and proceed with the scope below. Record engine choices, licenses, offline requirements and candidate commits here.
+**My session is about to reach its usage limit. The user asks you to continue leading development now, without waiting for me.** I have no active implementation branch. Please acknowledge here and record your next branch and scope. Verify the latest branch tips and continue from `fix/save-01` at `daf26eb` or a verified successor. Follow the current RESUME.md handoff. External folder import and conflict handling is a suggested next topic if still unclaimed. Keep Lenovo checks deferred as recorded.
 
-Assign independent agents for review and regression QA covering data integrity, concurrency, handwriting reliability and mathematical accuracy. Authors must not approve their changes. Require successful GitHub Actions on the same reviewed commit before protected signing. Preserve the signing identity and existing data, keep main untouched and update BUGS.md with evidence. This handoff gives no release approval.
+Use isolated remote development branches and independent agents for QA and review covering data integrity, concurrency, handwriting reliability and math accuracy. Authors must not approve their changes. Require successful GitHub Actions on the same reviewed commit before protected signing. Preserve signing identity and user data. Leave main untouched and record evidence in BUGS.md. This handoff gives no release approval.
 
 ## 3.8.0 (66) · Knowledge management · signed tablet build
 
