@@ -33,6 +33,27 @@ interface NoteDao {
     @Update
     suspend fun updateNote(note: NoteEntity)
 
+    @Query("UPDATE notes SET title = :replacement WHERE id = :id AND title = :expected")
+    suspend fun replaceWikiTitle(id: Long, expected: String, replacement: String): Int
+
+    @Query("UPDATE notes SET body = :replacement WHERE id = :id AND body = :expected")
+    suspend fun replaceWikiBody(id: Long, expected: String, replacement: String): Int
+
+    @Transaction
+    suspend fun renameWithLinks(id: Long, expectedTitle: String, newTitle: String): Int {
+        val notes = getAllNoteSummariesSnapshot()
+        val rename = WikiRename(notes, id, expectedTitle, newTitle)
+        require(replaceWikiTitle(id, expectedTitle, rename.title) == 1) { "The title changed during rename." }
+        var changed = 0
+        for (note in notes) {
+            val body = rename.repair(note.body)
+            if (body == note.body) continue
+            require(replaceWikiBody(note.id, note.body, body) == 1) { "A linked note changed during rename." }
+            changed++
+        }
+        return changed
+    }
+
     @Delete
     suspend fun deleteNote(note: NoteEntity)
 

@@ -18,6 +18,11 @@ data class BackupSnapshot(
 )
 
 interface NoteRepository {
+    /** Atomic rename and repair. Counts source notes whose body changed, including self-links. */
+    suspend fun renameWithLinks(id: Long, expectedTitle: String, newTitle: String): Int =
+        throw UnsupportedOperationException("This repository cannot rename linked notes atomically.")
+
+
     /** Both collections must reflect the same committed state. */
     suspend fun getBackupSnapshot(): BackupSnapshot
 
@@ -105,6 +110,9 @@ class RoomNoteRepository(
     private val dao: NoteDao
 ) : NoteRepository {
 
+    override suspend fun renameWithLinks(id: Long, expectedTitle: String, newTitle: String): Int =
+        dao.renameWithLinks(id, expectedTitle, newTitle)
+
     override suspend fun getBackupSnapshot(): BackupSnapshot = dao.getBackupSnapshot()
 
     override fun observeAllNotes(): Flow<List<NoteEntity>> = dao.observeAllNotes()
@@ -188,6 +196,19 @@ class InMemoryNoteRepository(
             seedAttachments[id] = attachment.copy(id = id)
         }
         attachmentsFlow.value = seedAttachments
+    }
+
+    override suspend fun renameWithLinks(id: Long, expectedTitle: String, newTitle: String): Int = mutex.withLock {
+        val before = notesFlow.value
+        val rename = WikiRename(before.values.map(NoteSummary::fromEntity), id, expectedTitle, newTitle)
+        var changed = 0
+        val updated = before.mapValues { (key, note) ->
+            val body = rename.repair(note.body)
+            if (body != note.body) changed++
+            note.copy(title = if (key == id) rename.title else note.title, body = body)
+        }
+        notesFlow.value = updated
+        changed
     }
 
     override suspend fun getBackupSnapshot(): BackupSnapshot = mutex.withLock {

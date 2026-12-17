@@ -45,8 +45,91 @@ internal fun parseWikiLinkContent(content: String): WikiLink? {
     return WikiLink(target, label)
 }
 
+private fun escapedAt(text: String, position: Int): Boolean {
+    var start = position
+    while (start > 0 && text[start - 1] == '\\') start--
+    return (position - start) % 2 != 0
+}
+
+// Keep indices valid for previews and repairs, including CRLF and surrogate pairs.
+internal fun proseOnly(text: String): String {
+    if ('`' !in text && "~~~" !in text) return text
+    val out = text.toCharArray()
+    var fence = ' '
+    var length = 0
+    var line = 0
+    while (line < text.length) {
+        var end = line
+        while (end < text.length && text[end] != '\n' && text[end] != '\r') end++
+        var first = line
+        while (first < end && text[first].isWhitespace()) first++
+        val marker = text.getOrNull(first)
+        var after = first
+        if (marker == '`' || marker == '~') {
+            while (after < end && text[after] == marker) after++
+        }
+        val run = after - first
+        if (length > 0) {
+            out.fill(' ', line, end)
+            if (marker == fence && run >= length && (after until end).all { text[it].isWhitespace() }) {
+                length = 0
+            }
+        } else if (run >= 3) {
+            fence = text[first]
+            length = run
+            out.fill(' ', line, end)
+        } else {
+            var i = line
+            var start = -1
+            var ticks = 0
+            while (i < end) {
+                if (text[i] != '`' || (start < 0 && escapedAt(text, i))) {
+                    i++
+                    continue
+                }
+                val at = i
+                while (i < end && text[i] == '`') i++
+                if (start < 0) {
+                    start = at
+                    ticks = i - at
+                } else if (ticks == i - at) {
+                    out.fill(' ', start, i)
+                    start = -1
+                }
+            }
+        }
+        line = end + 1
+    }
+    return out.concatToString()
+}
+
+internal fun wikiMatches(text: String): Sequence<MatchResult> {
+    val prose = proseOnly(text)
+    return WIKI_LINK_REGEX.findAll(text).filter { match ->
+        val at = match.range.first
+        !escapedAt(text, at) && prose.regionMatches(at, text, at, match.value.length)
+    }
+}
+
 internal fun wikiLinksIn(text: String): Sequence<WikiLink> =
-    WIKI_LINK_REGEX.findAll(text).mapNotNull { parseWikiLinkContent(it.groupValues[1]) }
+    wikiMatches(text).mapNotNull { parseWikiLinkContent(it.groupValues[1]) }
+
+internal fun repairWikiTargets(body: String, oldTitle: String, newTitle: String): String {
+    val from = oldTitle.trim().lowercase(Locale.ROOT)
+    val to = newTitle.trim()
+    if (from.isEmpty() || to.isEmpty() || to.any { it in "[]|\r\n" }) return body
+    val output = StringBuilder()
+    var cursor = 0
+    for (match in wikiMatches(body)) {
+        val raw = match.groupValues[1].substringBefore('|')
+        val target = raw.trim()
+        if (target.lowercase(Locale.ROOT) != from) continue
+        val start = match.range.first + 2 + raw.indexOf(target)
+        output.append(body, cursor, start).append(to)
+        cursor = start + target.length
+    }
+    return if (cursor == 0) body else output.append(body, cursor, body.length).toString()
+}
 
 /**
  * Extracts distinct trimmed targets from `[[Note Title]]` and aliased `[[Note Title|Display]]`
@@ -76,11 +159,11 @@ fun extractTags(text: String): List<String> {
  * backlinks, and tallying total node degree (incoming + outgoing edges).
  */
 fun buildGraph(notes: List<NoteEntity>): KnowledgeGraph {
-    val titleToNote = linkedMapOf<String, NoteEntity>()
+    val titleToNote = linkedMapOf<String, NoteEntity?>()
     for (note in notes) {
         val normalizedTitle = note.title.trim().lowercase(Locale.ROOT)
-        if (normalizedTitle.isNotEmpty() && normalizedTitle !in titleToNote) {
-            titleToNote[normalizedTitle] = note
+        if (normalizedTitle.isNotEmpty()) {
+            titleToNote[normalizedTitle] = if (normalizedTitle in titleToNote) null else note
         }
     }
 
@@ -136,12 +219,17 @@ fun filterGraph(graph: KnowledgeGraph, query: String): KnowledgeGraph {
     val matchedNodes = graph.nodes.filter { it.title.contains(trimmed, ignoreCase = true) }
     val matchedIds = matchedNodes.mapTo(HashSet(matchedNodes.size)) { it.noteId }
     val matchedEdges = graph.edges.filter { it.fromNoteId in matchedIds && it.toNoteId in matchedIds }
+    val degrees = mutableMapOf<Long, Int>()
+    for (edge in matchedEdges) {
+        degrees[edge.fromNoteId] = (degrees[edge.fromNoteId] ?: 0) + 1
+        degrees[edge.toNoteId] = (degrees[edge.toNoteId] ?: 0) + 1
+    }
     val matchedBacklinks = graph.backlinks
         .filterKeys { it in matchedIds }
         .mapValues { (_, sources) -> sources.filter { it.id in matchedIds } }
 
     return KnowledgeGraph(
-        nodes = matchedNodes,
+        nodes = matchedNodes.map { it.copy(linkCount = degrees[it.noteId] ?: 0) },
         edges = matchedEdges,
         backlinks = matchedBacklinks
     )

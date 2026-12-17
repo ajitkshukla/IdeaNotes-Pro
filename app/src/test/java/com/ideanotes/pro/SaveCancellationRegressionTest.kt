@@ -858,4 +858,50 @@ class SaveCancellationRegressionTest {
         assertEquals(a.body, state.body)
         assertEquals(a.body, stored.getNoteById(a.id)?.body)
     }
+
+    @Test fun renameFlushesDraftAndKeepsSelfLinksAfterNextSave() = runTest {
+        val editor = editor()
+        val stroke = sampleStroke(1f, 10L)
+        editor.addStroke(stroke)
+        stored.updateNote(b.copy(body = "Visit [[Draft|here]]"))
+        editor.updateTitleInMemory("Draft")
+        editor.updateBodyInMemory("Edited [[Draft]]")
+        assertTrue(editor.hasPendingAutosave)
+
+        assertEquals(2, editor.renameWithLinks(a.id, "Draft", "River"))
+        assertEquals("River", editor.uiState.value.title)
+        assertEquals("Edited [[River]]", editor.uiState.value.body)
+        assertEquals(listOf(stroke), editor.uiState.value.strokes)
+        assertEquals("Visit [[River|here]]", stored.getNoteById(b.id)?.body)
+        editor.updateBodyInMemory(editor.uiState.value.body + " again")
+        editor.flushPendingAutosave()
+        val saved = requireNotNull(stored.getNoteById(a.id))
+        assertEquals("River", saved.title)
+        assertEquals("Edited [[River]] again", saved.body)
+        assertEquals(listOf(stroke), StrokeJsonCodec.decode(saved.inkStrokesJson))
+    }
+
+    @Test fun staleRenameDoesNotChangeTitleOrLinks() = runTest {
+        val editor = editor()
+        stored.updateNote(b.copy(body = "[[A]]"))
+        val before = stored.getBackupSnapshot()
+        try {
+            editor.renameWithLinks(a.id, "Prior title", "New title")
+            throw AssertionError("Expected stale rename rejection")
+        } catch (_: IllegalArgumentException) {
+            assertEquals(before, stored.getBackupSnapshot())
+            assertEquals(a.title, editor.uiState.value.title)
+        }
+    }
+
+    @Test fun duplicateLinkRequestsChoiceWithoutOpeningOrCreating() = runTest {
+        val editor = editor()
+        stored.insertNote(NoteEntity(id = 3L, title = " b ", folder = "Other"))
+        val before = stored.getBackupSnapshot()
+        var requested: String? = null
+        assertNull(editor.openOrCreateWikiLink("B") { requested = it })
+        assertEquals("B", requested)
+        assertEquals(a.id, editor.uiState.value.activeNoteId)
+        assertEquals(before, stored.getBackupSnapshot())
+    }
 }

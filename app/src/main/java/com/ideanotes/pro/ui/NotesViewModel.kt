@@ -778,13 +778,35 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private val wikiChoice = MutableStateFlow<String?>(null)
+    val ambiguousWikiTitle: StateFlow<String?> = wikiChoice.asStateFlow()
+    fun clearWikiChoice() { wikiChoice.value = null }
+
+    fun renameWithLinks(id: Long, expectedTitle: String, newTitle: String) {
+        viewModelScope.launch {
+            if (!flushAutosaveInternal()) return@launch
+            coordinator.tryEditorOperation("Could not rename this note. Check the title and retry.") {
+                try {
+                    val count = coordinator.renameWithLinks(id, expectedTitle, newTitle)
+                    showStatus(when (count) {
+                        0 -> "Note renamed."
+                        1 -> "Renamed and updated links in one note."
+                        else -> "Renamed and updated links in $count notes."
+                    })
+                } catch (invalid: IllegalArgumentException) {
+                    showStatus(invalid.message ?: "Choose another title.")
+                }
+            }
+        }
+    }
+
     fun openOrCreateWikiLink(title: String) {
         cancelNoteScopedJobs()
         stopActiveRecordingIfNeeded()
         viewModelScope.launch {
             if (!flushAutosaveInternal()) return@launch
             coordinator.tryEditorOperation {
-                coordinator.openOrCreateWikiLink(title)
+                coordinator.openOrCreateWikiLink(title) { wikiChoice.value = it }
                 scheduleLivePreview(immediate = true)
             }
         }

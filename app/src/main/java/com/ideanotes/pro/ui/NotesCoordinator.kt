@@ -622,17 +622,47 @@ class NotesCoordinator(
         _uiState.value = _uiState.value.copy(showKnowledgeGraph = show)
     }
 
-    suspend fun openOrCreateWikiLink(title: String): NoteEntity? {
+    internal suspend fun renameWithLinks(id: Long, expectedTitle: String, newTitle: String): Int =
+        persistenceMutex.withLock {
+            fun valid() = _uiState.value.let {
+                it.activeNoteId == id && it.title == expectedTitle && !it.isSyncingDrive
+            } && recoverySourceId == null
+            require(valid()) { "The note changed or a transfer is active. Reopen the note." }
+            while (hasPendingAutosave && valid()) savePendingLocked() ?: break
+            require(valid() && !hasPendingAutosave) { "Finish saving before renaming." }
+            val title = newTitle.trim()
+            // Finish the in-memory transition even if the caller leaves during the Room commit.
+            withContext(kotlinx.coroutines.NonCancellable) {
+                val count = repository.renameWithLinks(id, expectedTitle, title)
+                savedRevision.incrementAndGet()
+                _uiState.update { latest ->
+                    if (latest.activeNoteId != id) latest else latest.copy(
+                        title = if (latest.title == expectedTitle) title else latest.title,
+                        body = com.ideanotes.pro.knowledge.repairWikiTargets(latest.body, expectedTitle, title)
+                    )
+                }
+                count
+            }
+        }
+
+    suspend fun openOrCreateWikiLink(title: String, onAmbiguous: (String) -> Unit = {}): NoteEntity? {
         val cleanTitle = title.trim()
         if (cleanTitle.isEmpty()) return null
-        val allNotes = repository.getAllNotesSnapshot()
-        val existing = allNotes.firstOrNull {
-            it.title.trim().equals(cleanTitle, ignoreCase = true)
+        val key = cleanTitle.lowercase(Locale.ROOT)
+        val origin = selectionVersion.get()
+        val matches = repository.getAllNoteSummariesSnapshot().filter {
+            it.title.trim().lowercase(Locale.ROOT) == key
         }
+        if (selectionVersion.get() != origin) return null
+        if (matches.size > 1) {
+            onAmbiguous(cleanTitle)
+            return null
+        }
+        val existing = matches.singleOrNull()
         return if (existing != null) {
-            selectNoteAsync(existing)
-            showStatus("Opened [[${existing.title}]]")
-            existing
+            val selected = selectNoteByIdAsync(existing.id) ?: return null
+            showStatus("Opened [[${selected.title}]]")
+            selected
         } else {
             val created = createNewNote(initialTitle = cleanTitle, initialBody = "")
             showStatus("Created [[$cleanTitle]]")

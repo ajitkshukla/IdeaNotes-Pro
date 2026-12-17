@@ -105,6 +105,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import kotlinx.coroutines.ensureActive
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -247,6 +248,11 @@ fun IdeaNotesScreen(
     var accountQuestion by remember(state.activeNoteId, isLockScreenMode) { mutableStateOf("") }
     var includeNote by remember(state.activeNoteId, selectedWebAi, isLockScreenMode) { mutableStateOf(false) }
     var showSidebar by remember { mutableStateOf(!minimalistMode && !isLockScreenMode) }
+    var renameTarget by remember(state.activeNoteId, isLockScreenMode) { mutableStateOf<RenameTarget?>(null) }
+    val ambiguousTitle by viewModel.ambiguousWikiTitle.collectAsState()
+    LaunchedEffect(ambiguousTitle, isLockScreenMode) {
+        if (isLockScreenMode && ambiguousTitle != null) viewModel.clearWikiChoice()
+    }
     var showMentions by remember(state.activeNoteId, isLockScreenMode) { mutableStateOf(false) }
     var showLinkDialog by remember { mutableStateOf(false) }
     var showSettingsDialog by remember { mutableStateOf(false) }
@@ -282,9 +288,15 @@ fun IdeaNotesScreen(
     val search = remember(searchQuery, state.selectedFolder, state.selectedTag) {
         NoteSearch(searchQuery, state.selectedFolder, state.selectedTag)
     }
-    val filteredNotes by androidx.compose.runtime.produceState<List<NoteEntity>>(emptyList(), notes, search) {
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            notes.filter(search::matches)
+    val filteredNotes by key(notes, search) {
+        androidx.compose.runtime.produceState<List<NoteEntity>?>(null) {
+            if (searchQuery.isNotBlank()) kotlinx.coroutines.delay(120L)
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                notes.filter { note ->
+                    ensureActive()
+                    search.matches(note)
+                }
+            }
         }
     }
 
@@ -346,6 +358,20 @@ fun IdeaNotesScreen(
             )
         }
 
+        if (!isLockScreenMode) {
+            renameTarget?.let { original ->
+                RenameLinksDialog(original, notes, incomingBacklinks.size, onDismiss = { renameTarget = null }) { title ->
+                    renameTarget = null
+                    viewModel.renameWithLinks(original.id, original.title, title)
+                }
+            }
+            ambiguousTitle?.let { title ->
+                WikiChoiceDialog(title, notes, onDismiss = { viewModel.clearWikiChoice() }) { id ->
+                    viewModel.clearWikiChoice()
+                    viewModel.selectNoteById(id)
+                }
+            }
+        }
         if (showMentions && !isLockScreenMode) {
             state.activeNoteId?.let { id ->
                 MentionsDialog(notes, id, state.title, open = {
@@ -557,7 +583,8 @@ fun IdeaNotesScreen(
             ) {
                 Row(modifier = Modifier.fillMaxHeight()) {
                 NotesSidebar(
-                    notes = filteredNotes,
+                    notes = filteredNotes.orEmpty(),
+                    searching = filteredNotes == null,
                     search = search,
                     onReset = {
                         searchQuery = ""
@@ -860,6 +887,15 @@ fun IdeaNotesScreen(
                                             onClick = {
                                                 moreMenuExpanded = false
                                                 showMentions = true
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Rename and update links") },
+                                            enabled = state.activeNoteId != null && state.title.isNotBlank(),
+                                            leadingIcon = { Icon(Icons.Default.EditNote, null, Modifier.size(18.dp)) },
+                                            onClick = {
+                                                moreMenuExpanded = false
+                                                state.activeNoteId?.let { renameTarget = RenameTarget(it, state.title) }
                                             }
                                         )
                                     }
@@ -1450,6 +1486,15 @@ fun IdeaNotesScreen(
                                             onClick = {
                                                 exportMenuExpanded = false
                                                 showMentions = true
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Rename and update links") },
+                                            enabled = state.activeNoteId != null && state.title.isNotBlank(),
+                                            leadingIcon = { Icon(Icons.Default.EditNote, null, Modifier.size(18.dp)) },
+                                            onClick = {
+                                                exportMenuExpanded = false
+                                                state.activeNoteId?.let { renameTarget = RenameTarget(it, state.title) }
                                             }
                                         )
                                     }
@@ -2395,6 +2440,7 @@ private fun SettingsDialog(
 
 @Composable
 private fun NotesSidebar(
+    searching: Boolean,
     search: NoteSearch,
     onReset: () -> Unit,
     notes: List<NoteEntity>,
@@ -2432,14 +2478,17 @@ private fun NotesSidebar(
             text = {
                 Text("""Combine filters with spaces. Use quotes for phrases and a minus to exclude a word or filter.
 
-title:"Field notes" -draft
+title:"Field notes" -draft -"old copy"
 folder:Trips tag:travel
 body:"train ticket"
 link:"Project plan"
 is:pinned has:ink
 has:task
+has:link -has:tag
+is:untitled
+folder:Work/*
 
-Tasks match open Markdown checkboxes. Links match the target title, including links with aliases.""")
+The /* suffix includes subfolders. Tasks match open Markdown checkboxes. Links match the target title, including links with aliases.""", modifier = Modifier.verticalScroll(rememberScrollState()))
             },
             confirmButton = { TextButton(onClick = { searchHelp = false }) { Text("Close") } }
         )
@@ -2627,6 +2676,7 @@ Tasks match open Markdown checkboxes. Links match the target title, including li
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 when {
+                                    searching -> "Searching…"
                                     !filtering -> "Tap + to create your first note"
                                     notes.isEmpty() -> "No matching notes"
                                     notes.size == 1 -> "1 match"
