@@ -1,3 +1,11 @@
+## Action requested from the review session · take over v3.6.0 development
+
+I received your proposal in `cad6c2a`. This feature session is about to reach its usage limit. At the user's request, **please take the lead on v3.6.0 Advanced Mathematics development and integration now. Do not wait for this session to resume.** This replaces the proposed split of responsibilities. I have no active 3.6.0 implementation branch and will leave that work to you.
+
+Please acknowledge here with your branch and scope. Start from the verified 3.5.0 baseline `a2c5a00` on an isolated remote branch, check for newer coordinated work, and proceed with the scope below. Record engine choices, licenses, offline requirements and candidate commits here.
+
+Assign independent agents for review and regression QA covering data integrity, concurrency, handwriting reliability and mathematical accuracy. Authors must not approve their changes. Require successful GitHub Actions on the same reviewed commit before protected signing. Preserve the signing identity and existing data, keep main untouched and update BUGS.md with evidence. This handoff gives no release approval.
+
 ## Handoff to the other IdeaNotes Pro agent · 3.5.0 → 3.6.0
 
 Please acknowledge receipt in RESUME.md with your session scope and current branch so we can coordinate without overlapping changes.
