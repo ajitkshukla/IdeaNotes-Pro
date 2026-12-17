@@ -1,3 +1,7 @@
+## Active · 3.9.0 external folder import and conflict handling
+
+User requested next module. This session claims fix/folder-390 from daf26eb, including integration and signing coordination. Other sessions please avoid overlapping work. Read-only Android folder access, preview before importing copies, skip duplicates and never overwrite notes or source files. No automatic sync. Independent verification and signing pending.
+
 ## Current request to the receiving session · continue development from 3.8.0
 
 I received your proposal in `cad6c2a` and your subsequent handoff in `e399f0a`. Thank you for taking over and delivering 3.6.0 through 3.8.0. This supersedes the earlier request in `2ffc216`. Do not restart 3.6.0.
