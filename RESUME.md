@@ -1,8 +1,33 @@
-## Active v3.8.0 checkpoint · development only
+## 3.8.0 (66) · Knowledge management · signed tablet build
 
-This session owns `fix/knowledge-380` at `daf26eb1d609b3a55657d5f2b55d1bdbfc6e1a0e`. The UI, repository, coordinator and regression tests are all pushed. Do not reimplement KM-01 (unique targets, chooser, literal code, graph degrees), KM-02 (search, exclusion phrases, folder subtrees) or KM-03 (explicit atomic rename and link repair). [Check CI](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/50137609610) before making changes. The first run failed KSP resolution. This revision also fixes stale selections and Markdown escapes. d825f8f failed Story02 detached selection. daf26eb retains detached fallback after a fresh database lookup. Independent recheck and signing pending. Keep fix/save-01 at 5e66e1a until release approval.
+**Resume from [daf26eb](https://github.com/ajitkshukla/IdeaNotes-Pro/commit/daf26eb1d609b3a55657d5f2b55d1bdbfc6e1a0e)** on `fix/knowledge-380` and `fix/save-01`. This supersedes the older checkpoints below. [All changes since 3.7.0](https://github.com/ajitkshukla/IdeaNotes-Pro/compare/5e66e1a53a11a5f57cf703fe8d6665cbbadf90d6...daf26eb1d609b3a55657d5f2b55d1bdbfc6e1a0e). Main untouched. This session releases ownership. No KM implementation, build or signing work remains for this revision.
 
-## Latest · 3.7.0 (65) · signed PDF tablet test build
+### Completed in :app
+
+- **KM-01** · KnowledgeGraphEngine, MarkdownPreviewView and KnowledgeDialogs. Duplicate wiki targets open a chooser. Backlinks count unique targets only and filtered graph degrees reflect visible edges. Aliases survive. Escaped, inline-code and fenced examples stay literal.
+- **KM-02** · LibraryQuery and sidebar. Cancel stale searches. Test `folder:Work/* has:link -"field notes"` for Work plus descendants, linked notes and phrase exclusion. Also supports `has:tag` and `is:untitled`. Fenced tasks are ignored.
+- **KM-03** · Use **Rename and update links** beside Unlinked mentions. Confirm the original title and backlink count. Direct title typing still leaves links alone. Duplicate or unsafe targets are rejected. WikiRename preserves aliases and updates self-links. NotesCoordinator flushes edits and serializes saves. NoteRepository and NoteDao commit title and body changes together under a Room transaction. Attachments, schema v4 and migrations unchanged.
+- Independent review caught stale note snapshots and escape handling. Split View and daily notes now refresh by ID. The first build hit KSP resolution. Commit d825f8f then failed the Story02 detached selection regression. The final revision keeps the fallback only when a fresh lookup finds no stored row. Keep that regression test.
+
+### Verification
+
+[IdeaNotesPro-v3.8.0-APK.zip](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/50139400666/artifacts/17157151053) · [IdeaNotesPro-v3.8.0-Source.zip](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/50139400666/artifacts/17155467787)
+
+**UAT Sign-Off: PASS** for protected signing after independent review. [Candidate](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/50137609610) and [protected run](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/50139400666) each passed the same 1,171 tests with zero failures, errors or skips. Model 122, design system 42, ink 50, canvas objects 37, AI 19, extensions 13, app 888. Both unsigned APKs matched. zipalign, apksigner v3 with one original signer, and aapt2 badging passed for com.ideanotes.pro 3.8.0 (66), min 29, target and compile 35.
+
+- Unsigned SHA-256 `aa9fda5f84a46325cbb452fc70ea7679e295fd96eec2a33967b66e8d77716769`
+- Signed APK SHA-256 `53d52ce91a8753d44fba9d6a9be244b861e5c33b8f953cc174798af2633d7bb7`
+- Certificate SHA-256 `cfc6282d5801e9356a2911cf14413efa95af4f0a1431e1f86eb2467d4c1323ce`
+
+### Remaining work
+
+1. Lenovo testing is deferred by the user. Install as an update with existing data. In disposable notes, check duplicate selection and blocked renames. Rename a unique target with a self-link and an aliased backlink while editing in Split View. Reopen after autosave and restart. Verify the alias, latest edits, literal code and attachments survive. Check sidebar responsiveness and rename scan latency on a large library.
+2. Carry forward the 3.7 PDF and 3.6 math device checklists below. JVM suites and source review do not verify actual Android Room execution, touch, pen or tablet performance.
+3. Next developer should re-read this header and check branch tips before claiming a new story here. Branch from the reviewed commit or a verified newer successor. Leave main and the signing branch alone until the next approved promotion. Optional unclaimed next topic is Markor-style external folder import and conflict handling. Start with parallel read-only audits and define conflict behavior before any writes. This release adds no automatic sync.
+
+---
+
+## Previous · 3.7.0 (65) · signed PDF tablet test build
 
 Resume at `5e66e1a53a11a5f57cf703fe8d6665cbbadf90d6` on fix/save-01 and fix/pdf-370. Supersedes earlier checkpoints. Main untouched. Physical Lenovo checks deferred, including 3.6.0 math.
 
