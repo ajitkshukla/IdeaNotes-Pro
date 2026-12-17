@@ -1,3 +1,7 @@
+## Active · 3.10.0 (68) · audio-synchronized handwriting
+
+Feature session owns fix/replay-310 from 177fae1 including integration and signing coordination. Link new ink to local voice memos using per-stroke offsets. Keep legacy notes and playback intact. No external service. Independent review, regression tests and Actions pending. Other sessions please avoid overlapping edits.
+
 ## Latest · 3.9.0 (67) · signed tablet build for folder import
 
 **Resume from fix/save-01 at 177fae1b440754053a9ba817273666765914117b.** Candidate fix/folder-390 matches. Main remains 10368ff. This supersedes prior pending entries and releases ownership. Remote development only. Use isolated branches, independent review and QA and passing Actions on the exact commit before protected signing. Preserve user data and original signing key.
