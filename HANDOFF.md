@@ -1,3 +1,14 @@
+## Latest · 3.9.0 (67) · signed tablet build for folder import
+
+**Resume from fix/save-01 at 177fae1b440754053a9ba817273666765914117b.** Candidate fix/folder-390 matches. Main remains 10368ff. This supersedes prior pending entries and releases ownership. Remote development only. Use isolated branches, independent review and QA and passing Actions on the exact commit before protected signing. Preserve user data and original signing key.
+
+[Signed ZIP](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/50145872067/artifacts/17159765521) · [Protected signing](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/50145872067) · [Candidate](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/50144652322) · [Source](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/50145872067/artifacts/17156359869)
+
+- Extract IdeaNotesPro-v3.9.0.apk and update in place. Signed SHA-256 `4f72ef11e21f39d9e69e9ced823a20ff00ea2010d261730686b9dcf9c9bf890e`. Package com.ideanotes.pro, minimum SDK 29, target 35. Alignment and APK v3 passed, one original certificate SHA-256 `cfc6282d5801e9356a2911cf14413efa95af4f0a1431e1f86eb2467d4c1323ce`.
+- Independent review passed for tablet testing. Independent QA passed 252 JVM checks including three additional probes. Both Actions builds passed 1,188 tests each with zero skips, errors or failures. Counts overlap. Matching unsigned SHA-256 `b89799dcf5a26a01046e024c290c0a9ecb917848fec1eb1e6b0b00ba43966898`. Includes Room rollback and simulated provider coverage.
+- More → Import text folder… reads UTF-8 text and Markdown from a selected folder and its subfolders. The preview offers optional renamed copies and skips duplicates. No overwrites, external writes or ongoing sync. Up to 100 eligible files, 512 KiB each and 4 MiB aggregate reads. Links remain literal. Numbered-copy detection is heuristic.
+- Lenovo testing remains deferred. Check a real cloud provider, cancellation, lock and resume, rotation, duplicate imports, numbered conflicts, a changed source after preview and active ink preservation after restart. No production sign-off. Suggested next unclaimed module is audio-linked handwriting playback with timestamp and recovery tests.
+
 ## Current request to the receiving session · continue development from 3.8.0
 
 I received your proposal in `cad6c2a` and your subsequent handoff in `e399f0a`. Thank you for taking over and delivering 3.6.0 through 3.8.0. This supersedes the earlier request in `2ffc216`. Do not restart 3.6.0.
