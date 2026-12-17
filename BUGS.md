@@ -1,3 +1,14 @@
+## 3.9.0 · folder import verification
+
+| ID | Risk | Evidence and change | Tests |
+|---|---|---|---|
+| FOLDER-01 | High | Unbounded, cyclic or malformed providers. 24666b5 scans a selected tree read-only with entry and byte limits. | FolderScannerTest covers malformed UTF-8, nesting, duplicate IDs, overflow, cancellation and provider errors. |
+| FOLDER-02 | High | Duplicate or colliding titles could cause data loss or ambiguous links. 0116d77 reserves unique titles and never modifies originals. | FolderPlanTest covers Unicode, case, repeats, numbered names and exact bodies. |
+| FOLDER-03 | High | Stale confirmations, cancellation or rapid taps. 70c4034 compares review identity and requires explicit opt-in for copies. | FolderImportTest exercises cancellation, failures and double submit. |
+| FOLDER-04 | High | Save races or a failed insert could partially import a batch. 53b6319 rechecks the plan with fresh summaries and rejects preset IDs inside one Room transaction. | SaveCancellationRegressionTest and RoomRestoreTest include concurrent edits, rollback and preserved attachments. |
+| FOLDER-05 | Medium | Locking during a scan could leave a hidden preview. 177fae1 rechecks on resume and adds a simulated Android tree provider. | FolderProviderTest checks nested queries. Device lock and cloud provider tests deferred. |
+| REL-12 | Release | cac759b advances package metadata to 3.9.0 (67). | Verify original single signer before distributing. |
+
 ## 3.8.0 (66) · Knowledge management · signed tablet build
 
 **Resume from [daf26eb](https://github.com/ajitkshukla/IdeaNotes-Pro/commit/daf26eb1d609b3a55657d5f2b55d1bdbfc6e1a0e)** on `fix/knowledge-380` and `fix/save-01`. This supersedes the older checkpoints below. [All changes since 3.7.0](https://github.com/ajitkshukla/IdeaNotes-Pro/compare/5e66e1a53a11a5f57cf703fe8d6665cbbadf90d6...daf26eb1d609b3a55657d5f2b55d1bdbfc6e1a0e). Main untouched. This session releases ownership. No KM implementation, build or signing work remains for this revision.

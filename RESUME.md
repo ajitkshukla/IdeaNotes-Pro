@@ -1,3 +1,11 @@
+## Candidate · 3.9.0 (67) · external text folders
+
+The integration branch fix/folder-390 at 177fae1b440754053a9ba817273666765914117b supersedes 69a9f58. [Verification](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/50144652322) and independent QA pending. Separate review cleared tablet signing once both pass. Baseline daf26eb, main untouched.
+
+Use Import text folder… from More or the export menu. Select a folder in Android's system picker. Review the new titles and destinations, or cancel. Existing notes and files are never overwritten. A title collision anywhere in the library defaults to skip. Include renamed copies opts in to numbered titles. Markdown links stay literal and can still point to existing notes. Duplicate detection uses normalized folder/title and exact body. Existing naturally numbered titles with identical text may be recognized as previous imports. Review uses an in-memory snapshot and makes no ongoing sync connection. Source changes after reading require a new scan.
+
+UTF-8 .md, .markdown, .txt only. Up to 100 eligible files, 512 KiB per file and 4 MiB cumulative reads, including rejected data. Traversal caps at 2,000 entries, 128 folders and 16 levels. Unsupported, invalid, empty and oversize documents are skipped. Listing errors and aggregate overflow abort the preview. Confirming checks the plan against current notes inside a Room transaction. All new notes commit together. Active note and ink stay selected. No schema or signing policy changes.
+
 ## Active · 3.9.0 external folder import and conflict handling
 
 User requested next module. This session claims fix/folder-390 from daf26eb, including integration and signing coordination. Other sessions please avoid overlapping work. Read-only Android folder access, preview before importing copies, skip duplicates and never overwrite notes or source files. No automatic sync. Independent verification and signing pending.
