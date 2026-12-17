@@ -590,6 +590,27 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                val folderImporter = viewModel.folderImport
+                val folderState by folderImporter.state.collectAsState()
+                val folderLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.OpenDocumentTree()
+                ) { tree ->
+                    if (tree != null && !isLockScreenMode && !isDeviceKeyguardLocked()) {
+                        viewModel.readTextFolder(tree)
+                    }
+                }
+                LaunchedEffect(isLockScreenMode) {
+                    if (isLockScreenMode) folderImporter.dismiss()
+                }
+                if (!isLockScreenMode && !isDeviceKeyguardLocked()) {
+                    folderState?.let { step ->
+                        com.ideanotes.pro.ui.FolderImportDialog(step, folderImporter) {
+                            !isLockScreenMode && !isDeviceKeyguardLocked() &&
+                                lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+                        }
+                    }
+                }
+
                 val importTextLauncher = rememberLauncherForActivityResult(
                     ActivityResultContracts.OpenDocument()
                 ) { uri -> viewModel.finishTextImport(uri?.takeUnless { isLockScreenMode }) }
@@ -759,6 +780,15 @@ class MainActivity : ComponentActivity() {
                     },
                     onExportPdf = {
                         exportPdfLauncher.launch("${suggestedExportBaseName(viewModel.uiState.value.title)}.pdf")
+                    },
+                    onImportFolder = {
+                        if (!isLockScreenMode && !isDeviceKeyguardLocked() && folderState == null) {
+                            try {
+                                folderLauncher.launch(null)
+                            } catch (_: Exception) {
+                                viewModel.showStatus("Could not open the Android folder picker.")
+                            }
+                        }
                     },
                     onImportText = {
                         if (!isLockScreenMode && viewModel.beginTextImport()) {

@@ -164,6 +164,7 @@ fun IdeaNotesScreen(
     onExportMarkdown: () -> Unit,
     onExportMarkdownArchive: () -> Unit = {},
     onImportText: () -> Unit = {},
+    onImportFolder: () -> Unit = {},
     onExportText: () -> Unit = {},
     onImportExtensionJson: () -> Unit = {},
     onExportSampleExtensionJson: () -> Unit = {},
@@ -839,6 +840,17 @@ fun IdeaNotesScreen(
                                             onImportText()
                                         }
                                     )
+                                    if (!isLockScreenMode) {
+                                        DropdownMenuItem(
+                                            text = { Text("Import text folder…") },
+                                            leadingIcon = { Icon(Icons.Default.Folder, null, Modifier.size(18.dp)) },
+                                            enabled = !state.isSyncingDrive && !state.isRecordingAudio,
+                                            onClick = {
+                                                moreMenuExpanded = false
+                                                onImportFolder()
+                                            }
+                                        )
+                                    }
                                     DropdownMenuItem(
                                         text = { Text("Export plain text (.txt)") },
                                         leadingIcon = { Icon(Icons.Default.Description, null, Modifier.size(18.dp)) },
@@ -1438,6 +1450,17 @@ fun IdeaNotesScreen(
                                             onImportText()
                                         }
                                     )
+                                    if (!isLockScreenMode) {
+                                        DropdownMenuItem(
+                                            text = { Text("Import text folder…") },
+                                            leadingIcon = { Icon(Icons.Default.Folder, null, Modifier.size(18.dp)) },
+                                            enabled = !state.isSyncingDrive && !state.isRecordingAudio,
+                                            onClick = {
+                                                exportMenuExpanded = false
+                                                onImportFolder()
+                                            }
+                                        )
+                                    }
                                     DropdownMenuItem(
                                         text = { Text("Export plain text (.txt)") },
                                         leadingIcon = { Icon(Icons.Default.Description, null, Modifier.size(18.dp)) },

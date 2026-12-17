@@ -812,6 +812,25 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    internal val folderImport = FolderImport(
+        viewModelScope,
+        preview = { files -> coordinator.previewFolder(files) },
+        insert = { files, plan, copies ->
+            check(coordinator.tryBeginBackupTransfer())
+            try {
+                coordinator.importFolder(files, plan, copies)
+            } finally {
+                coordinator.setSyncingDrive(false)
+            }
+        }
+    )
+
+    internal fun readTextFolder(uri: Uri) {
+        folderImport.start {
+            scanTextFolder(getApplication<Application>().contentResolver, uri)
+        }
+    }
+
     private var pendingArchive: MarkdownArchive? = null
 
     internal suspend fun prepareMarkdownArchive(): Boolean {
