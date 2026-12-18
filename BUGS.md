@@ -40,6 +40,10 @@ User sees no obvious response when tapping Pen Shortcuts. The adjacent question 
 
 In Pen mode the table still showed Move, row and column controls and ×. User reports table disappeared after tapping ×. At b758073 AttachmentComponents.kt maps × to a removal confirmation and NotesCoordinator.removeAttachment deletes the attachment. Whether confirmation appeared on the tablet is unknown. Distinguish dismissing controls from deleting content. Test deselection on tool or focus changes, explicit delete confirmation, cancel, persistence and recovery with disposable data. Prioritize any unconfirmed removal. This is separate from closed Bug 5. Fix and tests pending.
 
+### Bug 8 · LASSO-08 · medium · premature closure and difficult deselection
+
+Lenovo report. The loop closes while tracing around a word. At b758073 UnifiedNoteCanvas.kt draws a closed, filled preview during input and commits movement from a one-pixel delta. Show only the open dashed trace while drawing. Close the selection boundary on pen lift. A stationary pen tap elsewhere must clear the selection and toolbar without moving, editing or deleting content. Distinguish tap jitter from deliberate drags. Test small and large loops around handwriting and typed words, zoom, tap-away, cancellation and deliberate moves. Fix and test results pending for the combined release.
+
 ## Latest · 3.9.1 (68) · signed Lenovo test build
 
 Resume from **fix/save-01 at b758073f4589c48d4001fec0834f1c8658a0da70**. Main remains 10368ff. Remote development only. Preserve the signing key and user data. Keep audio replay paused until the pen changes have tablet feedback.
