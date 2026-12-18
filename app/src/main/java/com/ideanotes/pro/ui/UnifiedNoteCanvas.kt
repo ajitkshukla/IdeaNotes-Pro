@@ -1128,11 +1128,9 @@ fun UnifiedNoteCanvas(
         ) {
             return true
         }
-        // Text boxes render above other cards. Route the same overlapping area to the box.
-        if (isOverTextBox(docX, docY, margin = 0f)) return false
-        // Never hijack touches inside a floating audio card so Play/Stop, Rename, Delete, and dragging
-        // work smoothly with both finger and stylus!
+        // Embedded audio and text controls handle their own gestures.
         if (isOverAudioCard(docX, docY)) return false
+        if (isOverTextBox(docX, docY, margin = 0f)) return false
         // In OS-native handwriting mode with the Pen tool, delegate stylus (not hardware eraser)
         // directly to Android 16 / Gboard / Lenovo Easy Jot across main body, table cells, and text boxes.
         if (ev.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS &&
