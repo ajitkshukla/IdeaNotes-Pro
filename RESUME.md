@@ -52,6 +52,10 @@ Lenovo user reports missed first taps on multiple icons and options. Highlight n
 
 Lenovo user found the Shapes dropdown and confirmed moving shapes works. Wants to draw a circle directly in Pen and have it recognized without choosing a preset. At b758073 the optional FreehandShape.tidy recognizer runs only in Draw and supports lines, rectangles, circles/ovals and diamonds. Extend to Pen with an optional automatic recognition setting, preserving the original stroke when uncertain and offering undo. Test freehand shapes, O/0, handwriting, equations, scratch gestures, circle selection, Write-to-Text, move and reopen. Planned for the combined pass. No implementation yet.
 
+### SHAPE-11 · medium · single-shape deletion is hard to find
+
+Lenovo user found image deletion and confirmed Draw touch options work. No obvious delete action when moving a shape. At b758073 the Lasso selection bar offers Delete selected strokes. Plan an explicit Delete shape action for a selected shape in Move with Undo. Test that adjacent or enclosed handwriting remains intact and that changes survive reopening. Pending combined pass.
+
 ## Latest · 3.9.1 (68) · signed Lenovo test build
 
 Resume from **fix/save-01 at b758073f4589c48d4001fec0834f1c8658a0da70**. Main remains 10368ff. Remote development only. Preserve the signing key and user data. Keep audio replay paused until the pen changes have tablet feedback.
