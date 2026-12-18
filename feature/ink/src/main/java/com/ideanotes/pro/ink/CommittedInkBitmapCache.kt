@@ -2,10 +2,8 @@ package com.ideanotes.pro.ink
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.PorterDuff
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import kotlin.math.roundToInt
@@ -91,8 +89,6 @@ class CommittedInkBitmapCache {
         val bitmap = obtainBackingBitmap(spec.bitmapWidth, spec.bitmapHeight) ?: return null
         val canvas = backingCanvas ?: Canvas(bitmap).also { backingCanvas = it }
 
-        canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
-
         val saveCount = canvas.save()
         if (spec.scale != 1f) {
             canvas.scale(spec.scale, spec.scale)
@@ -121,7 +117,7 @@ class CommittedInkBitmapCache {
     }
 
     /**
-     * Marks the cached image stale while retaining the backing [Bitmap] for reuse on the next render.
+     * Marks the cached image stale. The next render publishes a fresh backing bitmap.
      */
     fun invalidate() {
         hasValidCache = false
@@ -185,10 +181,8 @@ class CommittedInkBitmapCache {
     }
 
     private fun obtainBackingBitmap(width: Int, height: Int): Bitmap? {
-        val existing = backingBitmap
-        if (existing != null && !existing.isRecycled && existing.width == width && existing.height == height) {
-            return existing
-        }
+        // Even at unchanged dimensions the previous pixels may still be on screen.
+        // Publish a fresh transparent bitmap on misses. Never clear a submitted image.
         // Never call existing.recycle() synchronously during Compose draw; RenderThread may still
         // reference the prior bitmap on Android 15/16. Drop references so NativeAllocationRegistry
         // reclaims it safely once the in-flight frame completes.
