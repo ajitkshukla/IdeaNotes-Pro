@@ -48,6 +48,10 @@ Lenovo report. The loop closes while tracing around a word. At b758073 UnifiedNo
 
 Lenovo user reports missed first taps on multiple icons and options. Highlight needed two taps in one example. Test toolbar icons and menu options across both layouts for shared input handling. Cause and reproducibility unknown. Repeat switches from Lasso with and without an active selection and from Pen, using stylus and finger. Check whether the first tap dismisses controls, whether the active indicator changes immediately and whether the next stroke actually highlights. Record frequency and results before deciding on a fix. Combined release investigation pending.
 
+### Feature · SHAPE-10 · direct Pen shape recognition
+
+Lenovo user found the Shapes dropdown and confirmed moving shapes works. Wants to draw a circle directly in Pen and have it recognized without choosing a preset. At b758073 the optional FreehandShape.tidy recognizer runs only in Draw and supports lines, rectangles, circles/ovals and diamonds. Extend to Pen with an optional automatic recognition setting, preserving the original stroke when uncertain and offering undo. Test freehand shapes, O/0, handwriting, equations, scratch gestures, circle selection, Write-to-Text, move and reopen. Planned for the combined pass. No implementation yet.
+
 ## Latest · 3.9.1 (68) · signed Lenovo test build
 
 Resume from **fix/save-01 at b758073f4589c48d4001fec0834f1c8658a0da70**. Main remains 10368ff. Remote development only. Preserve the signing key and user data. Keep audio replay paused until the pen changes have tablet feedback.
