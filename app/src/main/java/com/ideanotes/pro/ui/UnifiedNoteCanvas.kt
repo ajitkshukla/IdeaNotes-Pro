@@ -1962,12 +1962,16 @@ fun UnifiedNoteCanvas(
             containerColor = MaterialTheme.colorScheme.surface,
             labelColor = MaterialTheme.colorScheme.onSurface,
             iconColor = MaterialTheme.colorScheme.onSurface,
-            selectedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-            selectedLabelColor = MaterialTheme.colorScheme.onSurface,
-            selectedLeadingIconColor = MaterialTheme.colorScheme.onSurface
+            selectedContainerColor = MaterialTheme.colorScheme.onSurface,
+            selectedLabelColor = MaterialTheme.colorScheme.surface,
+            selectedLeadingIconColor = MaterialTheme.colorScheme.surface
         )
     } else {
-        FilterChipDefaults.filterChipColors()
+        FilterChipDefaults.filterChipColors(
+            selectedContainerColor = MaterialTheme.colorScheme.primary,
+            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+            selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary
+        )
     }
     val displayedPalette = if (toolMode == InkToolMode.HIGHLIGHTER) {
         CanvasZoomHelper.HIGHLIGHTER_PALETTE
@@ -2027,6 +2031,43 @@ fun UnifiedNoteCanvas(
         )
     }
 
+    val minTouchTarget = WorkspaceErgonomicsPolicy.MIN_TOUCH_TARGET_DP.dp
+
+    @Composable
+    fun PenShortcutControls() {
+        FilterChip(
+            selected = penShortcutsEnabled,
+            onClick = {
+                penShortcutsEnabled = !penShortcutsEnabled
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                latestOnShowStatus(
+                    if (penShortcutsEnabled) "Pen shortcuts on. Scratch to erase."
+                    else "Pen shortcuts off. Scratch to erase is disabled."
+                )
+            },
+            label = { Text(ToolbarInteraction.shortcutsLabel(penShortcutsEnabled)) },
+            colors = chipColors
+        )
+        IconButton(
+            onClick = { showShortcutsDialog = true },
+            modifier = Modifier.size(minTouchTarget)
+        ) {
+            Icon(Icons.AutoMirrored.Filled.HelpOutline, contentDescription = "Pen shortcuts guide", modifier = Modifier.size(20.dp))
+        }
+        if (toolMode == InkToolMode.PEN) {
+            FilterChip(
+                selected = penShortcutsEnabled && inkGestures,
+                enabled = penShortcutsEnabled,
+                onClick = {
+                    inkGestures = !inkGestures
+                    if (inkGestures) latestOnShowStatus("Circle ink to select or scratch across ink to erase. Review before applying.")
+                },
+                label = { Text("Ink gestures") },
+                colors = chipColors
+            )
+        }
+    }
+
     @Composable
     fun TypingChip() {
         FilterChip(
@@ -2077,7 +2118,6 @@ fun UnifiedNoteCanvas(
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             if (minimalistMode) {
-                val minTouchTarget = WorkspaceErgonomicsPolicy.MIN_TOUCH_TARGET_DP.dp
                 // Minimalist Zen Floating Icon Dock (Goodnotes / Samsung Notes style)
                 Box(
                     modifier = Modifier
@@ -2106,7 +2146,7 @@ fun UnifiedNoteCanvas(
                     ) {
                         Row(
                             modifier = Modifier
-                                .horizontalScroll(rememberScrollState())
+                                .horizontalScroll(rememberScrollState(), flingBehavior = ToolbarInteraction)
                                 .padding(horizontal = 6.dp, vertical = 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -2351,7 +2391,7 @@ fun UnifiedNoteCanvas(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(toolbarSecondaryBg)
-                            .horizontalScroll(rememberScrollState())
+                            .horizontalScroll(rememberScrollState(), flingBehavior = ToolbarInteraction)
                             .padding(horizontal = 10.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -2423,7 +2463,7 @@ fun UnifiedNoteCanvas(
                             colors = chipColors
                         )
 
-                        IconButton(onClick = { confirmClear = true }, enabled = strokes.isNotEmpty(), modifier = Modifier.size(34.dp)) {
+                        IconButton(onClick = { confirmClear = true }, enabled = strokes.isNotEmpty(), modifier = Modifier.size(minTouchTarget)) {
                             Icon(Icons.Default.DeleteSweep, contentDescription = "Clear all ink in this note")
                         }
                     }
@@ -2434,7 +2474,7 @@ fun UnifiedNoteCanvas(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(toolbarSecondaryBg)
-                            .horizontalScroll(rememberScrollState())
+                            .horizontalScroll(rememberScrollState(), flingBehavior = ToolbarInteraction)
                             .padding(horizontal = 10.dp, vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -2449,7 +2489,7 @@ fun UnifiedNoteCanvas(
                                     )
                                 )
                             },
-                            modifier = Modifier.size(34.dp)
+                            modifier = Modifier.size(minTouchTarget)
                         ) {
                             Icon(Icons.AutoMirrored.Filled.FormatIndentDecrease, contentDescription = "Outdent", modifier = Modifier.size(18.dp))
                         }
@@ -2463,7 +2503,7 @@ fun UnifiedNoteCanvas(
                                     )
                                 )
                             },
-                            modifier = Modifier.size(34.dp)
+                            modifier = Modifier.size(minTouchTarget)
                         ) {
                             Icon(Icons.AutoMirrored.Filled.FormatIndentIncrease, contentDescription = "Indent", modifier = Modifier.size(18.dp))
                         }
@@ -2477,7 +2517,7 @@ fun UnifiedNoteCanvas(
                                     )
                                 )
                             },
-                            modifier = Modifier.size(34.dp)
+                            modifier = Modifier.size(minTouchTarget)
                         ) {
                             Icon(Icons.AutoMirrored.Filled.FormatListBulleted, contentDescription = "Bullet list", modifier = Modifier.size(18.dp))
                         }
@@ -2491,7 +2531,7 @@ fun UnifiedNoteCanvas(
                                     )
                                 )
                             },
-                            modifier = Modifier.size(34.dp)
+                            modifier = Modifier.size(minTouchTarget)
                         ) {
                             Icon(Icons.Default.FormatListNumbered, contentDescription = "Numbered list", modifier = Modifier.size(18.dp))
                         }
@@ -2505,7 +2545,7 @@ fun UnifiedNoteCanvas(
                                     )
                                 )
                             },
-                            modifier = Modifier.size(34.dp)
+                            modifier = Modifier.size(minTouchTarget)
                         ) {
                             Icon(Icons.Default.CheckBox, contentDescription = "Checklist", modifier = Modifier.size(18.dp))
                         }
@@ -2538,30 +2578,7 @@ fun UnifiedNoteCanvas(
 
                         Spacer(Modifier.width(8.dp))
 
-                        if (toolMode == InkToolMode.PEN && penShortcutsEnabled) {
-                            FilterChip(
-                                selected = inkGestures,
-                                onClick = {
-                                    inkGestures = !inkGestures
-                                    if (inkGestures) latestOnShowStatus("Circle ink to select or scratch across ink to erase. Review before applying.")
-                                },
-                                label = { Text("Ink gestures") },
-                                colors = chipColors
-                            )
-                        }
-                        FilterChip(
-                            selected = penShortcutsEnabled,
-                            onClick = { penShortcutsEnabled = !penShortcutsEnabled },
-                            label = { Text("Pen Shortcuts", style = MaterialTheme.typography.labelMedium) },
-                            colors = chipColors
-                        )
-
-                        IconButton(
-                            onClick = { showShortcutsDialog = true },
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            Icon(Icons.AutoMirrored.Filled.HelpOutline, contentDescription = "Pen shortcuts guide", modifier = Modifier.size(18.dp))
-                        }
+                        PenShortcutControls()
                     }
 
                     HorizontalDivider(thickness = toolbarDividerThickness)
@@ -2573,7 +2590,7 @@ fun UnifiedNoteCanvas(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(toolbarPrimaryBg)
-                        .horizontalScroll(rememberScrollState())
+                        .horizontalScroll(rememberScrollState(), flingBehavior = ToolbarInteraction)
                         .padding(horizontal = 10.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -2583,7 +2600,9 @@ fun UnifiedNoteCanvas(
                         val selected = toolMode != InkToolMode.ERASER && toolMode != InkToolMode.MOVE && toolMode != InkToolMode.LASSO && selectedColor == argb
                         Box(
                             modifier = Modifier
-                                .size(22.dp)
+                                .size(minTouchTarget)
+                                .clickable { selectPaletteColor(argb) }
+                                .padding(11.dp)
                                 .clip(CircleShape)
                                 .background(Color(argb))
                                 .border(
@@ -2591,7 +2610,6 @@ fun UnifiedNoteCanvas(
                                     color = if (selected) MaterialTheme.colorScheme.primary else Color.Gray,
                                     shape = CircleShape
                                 )
-                                .clickable { selectPaletteColor(argb) }
                         )
                     }
 
@@ -2737,7 +2755,7 @@ fun UnifiedNoteCanvas(
                                         penWidth = (penWidth - 2f).coerceAtLeast(PEN_MIN_WIDTH)
                                     }
                                 },
-                                modifier = Modifier.size(30.dp)
+                                modifier = Modifier.size(minTouchTarget)
                             ) {
                                 Icon(Icons.Default.Remove, contentDescription = "Decrease ink size", modifier = Modifier.size(16.dp))
                             }
@@ -2761,7 +2779,7 @@ fun UnifiedNoteCanvas(
                                         penWidth = (penWidth + 2f).coerceAtMost(PEN_MAX_WIDTH)
                                     }
                                 },
-                                modifier = Modifier.size(30.dp)
+                                modifier = Modifier.size(minTouchTarget)
                             ) {
                                 Icon(Icons.Default.Add, contentDescription = "Increase ink size", modifier = Modifier.size(16.dp))
                             }
@@ -2795,7 +2813,7 @@ fun UnifiedNoteCanvas(
                     ) {
                         Icon(Icons.AutoMirrored.Filled.Redo, contentDescription = "Redo ink")
                     }
-                    IconButton(onClick = { confirmClear = true }, enabled = strokes.isNotEmpty(), modifier = Modifier.size(34.dp)) {
+                    IconButton(onClick = { confirmClear = true }, enabled = strokes.isNotEmpty(), modifier = Modifier.size(minTouchTarget)) {
                         Icon(Icons.Default.DeleteSweep, contentDescription = "Clear all ink in this note")
                     }
                 }
@@ -2807,7 +2825,7 @@ fun UnifiedNoteCanvas(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(toolbarSecondaryBg)
-                        .horizontalScroll(rememberScrollState())
+                        .horizontalScroll(rememberScrollState(), flingBehavior = ToolbarInteraction)
                         .padding(horizontal = 10.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -2822,7 +2840,7 @@ fun UnifiedNoteCanvas(
                                 )
                             )
                         },
-                        modifier = Modifier.size(34.dp)
+                        modifier = Modifier.size(minTouchTarget)
                     ) {
                         Icon(Icons.AutoMirrored.Filled.FormatIndentDecrease, contentDescription = "Outdent", modifier = Modifier.size(18.dp))
                     }
@@ -2836,7 +2854,7 @@ fun UnifiedNoteCanvas(
                                 )
                             )
                         },
-                        modifier = Modifier.size(34.dp)
+                        modifier = Modifier.size(minTouchTarget)
                     ) {
                         Icon(Icons.AutoMirrored.Filled.FormatIndentIncrease, contentDescription = "Indent", modifier = Modifier.size(18.dp))
                     }
@@ -2850,7 +2868,7 @@ fun UnifiedNoteCanvas(
                                 )
                             )
                         },
-                        modifier = Modifier.size(34.dp)
+                        modifier = Modifier.size(minTouchTarget)
                     ) {
                         Icon(Icons.AutoMirrored.Filled.FormatListBulleted, contentDescription = "Bullet list", modifier = Modifier.size(18.dp))
                     }
@@ -2864,7 +2882,7 @@ fun UnifiedNoteCanvas(
                                 )
                             )
                         },
-                        modifier = Modifier.size(34.dp)
+                        modifier = Modifier.size(minTouchTarget)
                     ) {
                         Icon(Icons.Default.FormatListNumbered, contentDescription = "Numbered list", modifier = Modifier.size(18.dp))
                     }
@@ -2878,7 +2896,7 @@ fun UnifiedNoteCanvas(
                                 )
                             )
                         },
-                        modifier = Modifier.size(34.dp)
+                        modifier = Modifier.size(minTouchTarget)
                     ) {
                         Icon(Icons.Default.CheckBox, contentDescription = "Checklist", modifier = Modifier.size(18.dp))
                     }
@@ -2911,30 +2929,7 @@ fun UnifiedNoteCanvas(
 
                     Spacer(Modifier.width(8.dp))
 
-                    if (toolMode == InkToolMode.PEN && penShortcutsEnabled) {
-                        FilterChip(
-                            selected = inkGestures,
-                            onClick = {
-                                inkGestures = !inkGestures
-                                if (inkGestures) latestOnShowStatus("Circle ink to select or scratch across ink to erase. Review before applying.")
-                            },
-                            label = { Text("Ink gestures") },
-                            colors = chipColors
-                        )
-                    }
-                    FilterChip(
-                        selected = penShortcutsEnabled,
-                        onClick = { penShortcutsEnabled = !penShortcutsEnabled },
-                        label = { Text("Pen Shortcuts", style = MaterialTheme.typography.labelMedium) },
-                        colors = chipColors
-                    )
-
-                    IconButton(
-                        onClick = { showShortcutsDialog = true },
-                        modifier = Modifier.size(32.dp)
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.HelpOutline, contentDescription = "Pen shortcuts guide", modifier = Modifier.size(18.dp))
-                    }
+                    PenShortcutControls()
                 }
 
                 if (eInkMode) {
@@ -4360,7 +4355,7 @@ fun UnifiedNoteCanvas(
                     ) {
                         Row(
                             modifier = Modifier
-                                .horizontalScroll(rememberScrollState())
+                                .horizontalScroll(rememberScrollState(), flingBehavior = ToolbarInteraction)
                                 .padding(horizontal = 12.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
