@@ -1,3 +1,15 @@
+## 3.9.1 (68) pen hotfix · candidate under verification
+
+Supersedes replay scheduling below. Remote candidate fix/pen-391 at b758073f4589c48d4001fec0834f1c8658a0da70 from 177fae1. [Actions](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/50230899880). Independent review found no remaining signing blocker for tablet testing. Independent regression and CI results pending. Keep main untouched.
+
+- PEN-391 (high) · User reports scratch no longer deletes a word. Pen saved scratch as fresh ink. 7c04ff7 restores Pen Shortcuts deletion with one Undo for handwriting, preserves optional Ink gestures confirmation and scores typed targets by glyph overlap. 755be38 guards against stale drafts. Eight focused tests passed before integration.
+- TEXT-391 (high, potential data loss) · QA reproduced deletion and movement of two Chinese sentences when only part of one was touched on 755be38. b758073 declines automatic edits for wrapped tokens and seven scripts without reliable whitespace boundaries. Use explicit selection instead.
+- FRAME-391 (high) · User sees a flash after every stroke. 6f92038 protects submitted bitmaps, batches committed ink and bridges pen-up. f33d56d keeps sidebar and recognition controls stable across autosaves. Three focused policy tests passed. Physical display behavior remains unverified.
+- MOVE-391 (medium) · User reports image and text movement difficult. aa7dd39 replaces small card handles with full-body dragging in Move. e9bfc93 adds inline pen word and selection dragging with draft guards. Check zoom, palm rejection and cancellation on tablet.
+- REL-391 · 5cbcc72 updates version and artifact names. No database or signing identity changes.
+
+Replay 3.10.0 is paused. Unintegrated GitHub checkpoints v310/dialog 88f6308, v310/audio 9f4697c, v310/canvas b6d90cf, v310/codec 0d31856, v310/test a3f8e9f and v310/rel f700345 are unfinished. Start from updated fix/save-01 after tablet feedback. Reserve code 69, replace stale release metadata. Wire both menus, bind each stroke to its original note, prevent conversion during recording, handle failed saves and verify backup/reopen. Include queued calculator work efd287d as described below. Re-run independent gates.
+
 ## Latest · 3.9.0 (67) · signed tablet build for folder import
 
 **Resume from fix/save-01 at 177fae1b440754053a9ba817273666765914117b.** Candidate fix/folder-390 matches. Main remains 10368ff. This supersedes prior pending entries and releases ownership. Remote development only. Use isolated branches, independent review and QA and passing Actions on the exact commit before protected signing. Preserve user data and original signing key.
