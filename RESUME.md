@@ -10,6 +10,24 @@ Collect remaining reports before cutting a single candidate from fix/save-01 at 
 - Guard the note, draft and target during recognition. If stale, retain ink for retry. Test delayed recognition, changing notes, typing concurrently, undo, reopen, selection changes, zoom, scrolling, wrapped text, blank pages and attachments. Check ordinary ink, scratch, palm rejection, keyboard and frame stability together. Verify on Lenovo before production sign-off.
 - Fix commit and test results pending. Planning only. Add subsequent reports here before finalizing the batch.
 
+### Bug 2 · MOVE-02 · medium · selection toolbar stays visible
+
+After moving a word the arrows and drag control remain until an unrelated tap. The user also reproduced Bug 1 after this action. UnifiedNoteCanvas.kt on b758073 retains the moved selection and displays controls for any noncollapsed selection. Test completed drops, cancelled drags, arrow nudges and switching to Pen. Dismiss finished actions without losing intentional text selection. Verify the next phrase lands at its visible target.
+
+### Bug 3 · MATH-03 · high · moving a calculation breaks it
+
+On Lenovo, entering 4 + 4 = in Math inserted the calculation. Moving it broke the equation. Inspect the stored result and whether Move selects only part of the expression. Test spaced and unspaced variants, drag from each term, operator and result, undo and reopen. Preserve the entire calculation and surrounding content.
+
+### Bug 4 · BOX-04 · high · text box ignores both pen and finger
+
+A new floating box shows “Type note here...” but neither stylus nor finger tap opens the keyboard. Inspect textEditingEnabled, keyboard focus and the Move overlay in AttachmentComponents.kt. Verify tap to edit, drag to reposition, visible cursor, input persistence and palm rejection after switching tools. Check that editing the box never changes the body.
+
+### Bug 5 · TABLE-05 · high · 3×3 table accepts neither pen nor typing
+
+The default grid appears, but handwriting and typing both fail. Trace cell hit testing, stylus interception, focus, keyboard and tool state independently from the text box. Test pen writing and keyboard input across all nine cells, switching cells, zoom, saving and reopening. Verify no spill into the body or adjacent cells.
+
+Bugs 2–5 are user reports on the existing test baseline. Reproduction, fixes, commit IDs and regression results pending. PEN-391 received positive Lenovo feedback for scribble deletion. Keep regression coverage for it. One combined release remains planned.
+
 ## Latest · 3.9.1 (68) · signed Lenovo test build
 
 Resume from **fix/save-01 at b758073f4589c48d4001fec0834f1c8658a0da70**. Main remains 10368ff. Remote development only. Preserve the signing key and user data. Keep audio replay paused until the pen changes have tablet feedback.
