@@ -17,6 +17,28 @@ class PenInkGestureTest {
         InkPoint(100f + 60f * abs(2 - (it + 2) % 4), 108f + 2f * it, 20L * it)
     })
 
+    @Test fun defaultScratchOnlyDeletesTouchedHandwritingInOneUndo() {
+        val bounds = requireNotNull(PenGestureDetector.detectScribble(scratch))
+        val targets = ink + listOf(
+            mark(bounds.maxX + 1f),
+            mark(140f).copy(isShape = true),
+            mark(150f).copy(isHighlighter = true),
+            mark(160f).copy(isDrawing = true),
+            stroke(listOf(InkPoint(170f, 80f, 1), InkPoint(170f, 170f, 2)))
+        )
+        val engine = InkEngine()
+        targets.forEach { engine.addStroke(it) }
+        assertTrue(PenInkGesture.directScratchTargets(bounds, engine.strokes, review = true).isEmpty())
+        val indices = PenInkGesture.directScratchTargets(bounds, engine.strokes, review = false)
+        assertEquals(setOf(0, 1, 7), indices)
+        assertEquals(3, engine.deleteStrokes(indices))
+        assertEquals(targets.subList(2, 7), engine.strokes)
+        assertTrue(engine.undo())
+        assertEquals(targets, engine.strokes)
+        assertTrue(engine.redo())
+        assertEquals(targets.subList(2, 7), engine.strokes)
+    }
+
     @Test fun circleSelectsWithoutChangingInk() {
         val result = requireNotNull(PenInkGesture.propose(oval, ink))
         assertFalse(result.erase)
