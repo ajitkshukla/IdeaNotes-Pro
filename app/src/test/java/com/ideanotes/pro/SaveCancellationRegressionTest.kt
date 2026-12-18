@@ -702,6 +702,32 @@ class SaveCancellationRegressionTest {
     }
 
     @Test
+    fun failedShapeCreationAndMoveRetryWithoutDuplication() = runTest {
+        val editor = editor()
+        val shape = sampleStroke(10f, 20L).copy(isDrawing = true, isShape = true)
+        editor.updateBodyInMemory("preserve draft")
+        repository.failNextWrite = true
+        editor.addStroke(shape)
+        assertTrue(editor.uiState.value.statusMessage.orEmpty().contains("Save failed"))
+        assertTrue(editor.hasPendingAutosave)
+        assertEquals(a, stored.getNoteById(a.id))
+        assertTrue(editor.tryFlushAutosave())
+        val beforeMove = stored.getNoteById(a.id)
+        editor.clearStatus()
+        repository.failNextWrite = true
+        assertTrue(editor.moveStrokes(setOf(0), 21f, 33f))
+        assertTrue(editor.uiState.value.statusMessage.orEmpty().contains("Save failed"))
+        assertEquals(beforeMove, stored.getNoteById(a.id))
+        assertTrue(editor.hasPendingAutosave)
+        assertTrue(editor.tryFlushAutosave())
+        val reopened = editor(stored)
+        reopened.selectNoteByIdAsync(a.id)
+        assertEquals("preserve draft", reopened.uiState.value.body)
+        assertEquals(listOf(shape.translated(21f, 33f)), reopened.uiState.value.strokes)
+        assertEquals(b, stored.getNoteById(b.id))
+    }
+
+    @Test
     fun failedScratchUndoAndRedoPreservePendingTextAndInkForRetry() = runTest {
         val editor = editor()
         val strokes = listOf(sampleStroke(1f, 10L), sampleStroke(20f, 30L), sampleStroke(40f, 50L))

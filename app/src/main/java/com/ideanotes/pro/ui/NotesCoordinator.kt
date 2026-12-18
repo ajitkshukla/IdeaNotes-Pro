@@ -731,7 +731,7 @@ class NotesCoordinator(
 
     suspend fun addStroke(stroke: InkStroke) {
         if (inkEngine.addStroke(stroke)) {
-            syncInkStateAndPersist()
+            trySaveInkEdit()
         }
     }
 
@@ -830,7 +830,7 @@ class NotesCoordinator(
     suspend fun moveStrokes(indices: Set<Int>, dx: Float, dy: Float): Boolean {
         val moved = inkEngine.translateStrokes(indices, dx, dy)
         if (moved) {
-            syncInkStateAndPersist()
+            trySaveInkEdit()
         }
         return moved
     }
