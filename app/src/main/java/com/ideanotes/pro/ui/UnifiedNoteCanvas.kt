@@ -1561,70 +1561,51 @@ fun UnifiedNoteCanvas(
                         val scx = scribbleBounds.centerX
                         val scy = scribbleBounds.centerY
                         val hitsExistingInk = latestStrokes.any { existing ->
-                            com.ideanotes.pro.ink.InkEngine.strokeHitsBounds(existing, scribbleBounds, padding = 4f)
+                            // A highlight on top of typed text is not the deletion target.
+                            (isOverTable || latestToolMode != InkToolMode.PEN || !existing.isHighlighter) &&
+                                com.ideanotes.pro.ink.InkEngine.strokeHitsBounds(existing, scribbleBounds, padding = 4f)
                         }
-                        // Outside tables the Pen tool only erases ink after explicit review.
                         if (hitsExistingInk && latestToolMode == InkToolMode.PEN && !isOverTable) {
-                            latestOnStrokeCompleted(finishedStroke)
-                            scheduleAutoConvertIfNeeded()
+                            // Opt-in review is handled above. Never bypass it when the mark
+                            // was too short for a proposal or the pointer was not a stylus.
+                            val targets = PenInkGesture.directScratchTargets(scribbleBounds, latestStrokes, inkGestures)
+                            if (targets.isNotEmpty()) {
+                                if (onInkGestureCurrent(activeNoteId, latestStrokes)) {
+                                    onDeleteSelectedStrokes(targets)
+                                } else {
+                                    latestOnShowStatus("Ink changed. Repeat the gesture.")
+                                }
+                            } else {
+                                latestOnStrokeCompleted(finishedStroke)
+                                scheduleAutoConvertIfNeeded()
+                            }
                             return
                         }
-                        if (hitsExistingInk) {
-                            latestOnEraseInBounds(scribbleBounds)
-                        }
-                        val clearedTableCell = latestOnScribbleClearTableCell(scx, scy, density.density)
-                        val overTable = isOverTableCard(scx, scy)
+                        if (hitsExistingInk) latestOnEraseInBounds(scribbleBounds)
+                        if (latestOnScribbleClearTableCell(scx, scy, density.density) || hitsExistingInk) return
                         val layout = textLayoutResult
-                        val hitsTypedText = if (!hitsExistingInk && !clearedTableCell && !overTable && layout != null && textFieldValue.text.isNotEmpty() && textContentHeightPx > 0f) {
-                            runCatching {
-                                val localCenterY = scribbleBounds.centerY - textOriginYPx
-                                if (localCenterY !in -16f..(textContentHeightPx + 18f)) {
-                                    false
-                                } else {
-                                    val line = layout.getLineForVerticalPosition(
-                                        localCenterY.coerceIn(0f, textContentHeightPx)
-                                    )
-                                    val lineLeft = layout.getLineLeft(line)
-                                    val lineRight = layout.getLineRight(line)
-                                    val localMinX = scribbleBounds.minX - textPadStartPx
-                                    val localMaxX = scribbleBounds.maxX - textPadStartPx
-                                    (lineRight - lineLeft) > 2f &&
-                                        localMaxX >= (lineLeft - 14f) && localMinX <= (lineRight + 14f)
-                                }
-                            }.getOrDefault(false)
-                        } else {
-                            false
-                        }
-
-                        if (clearedTableCell || hitsExistingInk || hitsTypedText) {
-                            if (clearedTableCell) {
+                        val body = textFieldValue.text
+                        val y = scy - latestTextOriginYPx
+                        if (!isOverTable && layout != null && body.isNotEmpty() &&
+                            layout.layoutInput.text.text == body && y >= 0f && y < textContentHeightPx
+                        ) {
+                            val line = layout.getLineForVerticalPosition(y)
+                            val edited = TextFormattingHelper.eraseScribbledWord(
+                                body, layout.getLineStart(line), layout.getLineEnd(line, visibleEnd = true),
+                                scribbleBounds.minX - textPadStartPx, scribbleBounds.maxX - textPadStartPx
+                            ) { index ->
+                                val box = layout.getBoundingBox(index)
+                                box.left to box.right
+                            }
+                            if (edited != null) {
+                                applyTextEdit(edited, "Erased scribbled text.")
                                 return
                             }
-                            if (hitsExistingInk && !hitsTypedText) {
-                                latestOnShowStatus("Erased scribbled ink.")
-                            }
-                            if (hitsTypedText && layout != null) {
-                                runCatching {
-                                    val localCenterY = scribbleBounds.centerY - textOriginYPx
-                                    val safeY = localCenterY.coerceIn(0f, layout.size.height.toFloat())
-                                    val line = layout.getLineForVerticalPosition(safeY)
-                                    val lineRight = layout.getLineRight(line).coerceAtLeast(0f)
-                                    val localStartX = (scribbleBounds.minX - textPadStartPx).coerceIn(0f, lineRight)
-                                    val localEndX = (scribbleBounds.maxX - textPadStartPx).coerceIn(0f, lineRight)
-                                    val startOff = layout.getOffsetForPosition(Offset(localStartX, safeY))
-                                    val endOff = layout.getOffsetForPosition(Offset(localEndX, safeY))
-                                    val edited = TextFormattingHelper.eraseWordRange(
-                                        textFieldValue.text,
-                                        startOff,
-                                        endOff
-                                    )
-                                    if (edited.text != textFieldValue.text) {
-                                        applyTextEdit(edited, "Erased scribbled text.")
-                                    }
-                                }
-                            }
-                            return
                         }
+                        // A scratch on empty space is ink, never a space or caret shortcut.
+                        latestOnStrokeCompleted(finishedStroke)
+                        scheduleAutoConvertIfNeeded()
+                        return
                     }
 
                     // 3. Pen Shortcuts ONLY when drawn directly over actual typed characters on that line
@@ -4893,7 +4874,7 @@ private fun PenShortcutsHelpDialog(onDismiss: () -> Unit) {
                 Text("• Double-tap ink or preview bar: Convert handwriting to text (or solve equation in Math mode).")
                 Text("• Draw mode: Freehand sketches preserved separately from handwriting-to-text OCR.")
                 Text("• Pen → Ink gestures: circle ink to select or scratch across ink to erase whole strokes. Choose Keep mark to write instead.")
-                Text("• Pen Shortcuts still erase typed words directly when no ink overlaps. In tables a scribble clears both ink and cell text.")
+                Text("• Pen Shortcuts: scratch back and forth over handwriting to erase it. Undo restores the strokes. Enable Ink gestures for confirmation. Scratch a typed word to erase it directly. In tables a scribble clears both ink and cell text.")
                 Text("• Draw → Auto shapes: sketch a line or close a rectangle, oval or diamond in one stroke. Undo removes the result.")
                 Text("• Shapes: Line and Arrow support a ruler in page dp and a protractor measured counterclockwise from the right. Snap length every 10 dp or angle every 15°.")
                 Text("• Move tool: Drag any handwritten word, phrase, or shape anywhere on the page.")

@@ -11,9 +11,20 @@ class PenInkGesture private constructor(
         current.size == ink.size && current.indices.all { current[it] === ink[it] }
 
     companion object {
+        // The default shortcut removes only the handwriting touched by the
+        // detected scratch. Never expand into adjacent letters or artwork.
+        fun directScratchTargets(bounds: InkBounds, ink: List<InkStroke>, review: Boolean): Set<Int> {
+            if (review) return emptySet()
+            return ink.indices.filterTo(linkedSetOf()) { index ->
+                val stroke = ink[index]
+                !stroke.isHighlighter && !stroke.isShape && !stroke.isDrawing &&
+                    InkEngine.strokeHitsBounds(stroke, bounds, padding = 0f)
+            }
+        }
+
         fun propose(stroke: InkStroke, ink: List<InkStroke>): PenInkGesture? {
             if (ink.isEmpty() || stroke.isDrawing || stroke.isHighlighter || stroke.isShape ||
-                stroke.points.size !in 9..8192 || stroke.points.any { !it.x.isFinite() || !it.y.isFinite() }
+                stroke.points.size !in 8..8192 || stroke.points.any { !it.x.isFinite() || !it.y.isFinite() }
             ) return null
             val scratch = PenGestureDetector.detectScribble(stroke)
             val indices = if (scratch != null) {

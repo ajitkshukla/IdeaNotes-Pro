@@ -141,6 +141,35 @@ object TextFormattingHelper {
         return TextEditResult(updated, s.coerceIn(0, updated.length))
     }
 
+    // Cursor offsets in whitespace can expand to both neighbouring words.
+    // Score visible glyphs instead, in visual X coordinates (also valid for RTL).
+    fun eraseScribbledWord(
+        text: String, lineStart: Int, lineEnd: Int, left: Float, right: Float,
+        glyph: (Int) -> Pair<Float, Float>
+    ): TextEditResult? {
+        if (lineStart !in 0..text.length || lineEnd !in lineStart..text.length ||
+            !left.isFinite() || !right.isFinite() || right < left
+        ) return null
+        var best = 0f
+        var target = -1
+        var overlap = 0f
+        for (index in lineStart until lineEnd) {
+            if (text[index].isWhitespace()) {
+                overlap = 0f
+                continue
+            }
+            val (x0, x1) = glyph(index)
+            if (x1 <= x0) continue
+            overlap += if (left == right && left >= x0 && left < x1) 1f
+                else (minOf(x1, right) - maxOf(x0, left)).coerceAtLeast(0f)
+            if (overlap > best) {
+                best = overlap
+                target = index
+            }
+        }
+        return if (target < 0) null else eraseWordRange(text, target, target + 1)
+    }
+
     private fun stripListPrefix(trimmed: String): String {
         return when {
             trimmed.startsWith("• ") -> trimmed.removePrefix("• ")
