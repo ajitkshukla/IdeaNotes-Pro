@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.DragIndicator
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.OpenInFull
@@ -70,6 +71,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -1172,6 +1176,8 @@ fun DraggableResizableTextBoxCard(
     isSelected: Boolean = false,
     isEInkMode: Boolean = false,
     textEditingEnabled: Boolean = true,
+    editingByTap: Boolean = false,
+    onTapToEdit: (() -> Unit)? = null,
     moveMode: Boolean = false
 ) {
     val density = LocalDensity.current
@@ -1460,12 +1466,26 @@ fun DraggableResizableTextBoxCard(
                 }
             }
 
+            // Explicit card taps do not put the whole page into keyboard mode.
+            val boxFocus = remember(item.id) { FocusRequester() }
+            val keyboard = LocalSoftwareKeyboardController.current
+            LaunchedEffect(editingByTap) {
+                if (editingByTap) {
+                    boxFocus.requestFocus()
+                    keyboard?.show()
+                }
+            }
             // Editable text body
             val bodyMinHeightDp = (currentHeightDp - 52f).coerceAtLeast(48f).dp
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
+                    .then(
+                        if (onTapToEdit != null && !editingByTap)
+                            Modifier.clickable(onClickLabel = "Edit text box", onClick = onTapToEdit)
+                        else Modifier
+                    )
                     .verticalScroll(rememberScrollState())
                     .padding(10.dp)
             ) {
@@ -1499,6 +1519,7 @@ fun DraggableResizableTextBoxCard(
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .focusRequester(boxFocus)
                         .defaultMinSize(minHeight = bodyMinHeightDp),
                     decorationBox = { innerTextField ->
                         Box(
@@ -1508,7 +1529,7 @@ fun DraggableResizableTextBoxCard(
                         ) {
                             if (text.isEmpty()) {
                                 Text(
-                                    text = "Type note here...",
+                                    text = if (onTapToEdit != null && !editingByTap) "Tap to type…" else "Type note here...",
                                     style = TextStyle(
                                         color = placeholderColor,
                                         fontSize = 15.sp,
@@ -1728,6 +1749,7 @@ fun DraggableResizableTableCard(
     pageCount: Int = 1,
     currentPageIndex: Int = 0,
     onSelect: () -> Unit,
+    onDismissControls: () -> Unit = {},
     onUpdateGeometry: (posX: Float, posY: Float, widthDp: Float, heightDp: Float) -> Unit,
     onUpdateTableData: (CanvasTableData) -> Unit,
     onMoveToPage: ((Int) -> Unit)? = null,
@@ -2126,8 +2148,19 @@ fun DraggableResizableTableCard(
                         modifier = Modifier.size(26.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Close,
+                            imageVector = Icons.Default.Delete,
                             contentDescription = "Remove table",
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = onDismissControls,
+                        modifier = Modifier.size(26.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Dismiss table controls",
                             tint = toolbarContentColor,
                             modifier = Modifier.size(15.dp)
                         )

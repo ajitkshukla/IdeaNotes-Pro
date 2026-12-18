@@ -239,7 +239,7 @@ fun UnifiedNoteCanvas(
     onUpdateAttachment: (AttachmentEntity) -> Unit = {},
     onCropAttachment: (AttachmentEntity, CropRect) -> Unit = { _, _ -> },
     onDeleteAttachment: (AttachmentEntity) -> Unit = {},
-    onAddTextBox: () -> Unit = {},
+    onAddTextBox: (Float, Float) -> Unit = { _, _ -> },
     onAddTable: () -> Unit = {},
     onUpdateTableData: (AttachmentEntity, CanvasTableData) -> Unit = { _, _ -> },
     onScribbleClearTableCell: (centerX: Float, centerY: Float, density: Float) -> Boolean = { _, _, _ -> false },
@@ -515,6 +515,8 @@ fun UnifiedNoteCanvas(
     var croppingAttachment by remember { mutableStateOf<AttachmentEntity?>(null) }
     var selectedImageId by remember { mutableStateOf<Long?>(null) }
     var selectedTableId by remember { mutableStateOf<Long?>(null) }
+    var editingBoxId by remember(activeNoteId) { mutableStateOf<Long?>(null) }
+    var lastInkLiftMs by remember { mutableLongStateOf(-350L) }
     val imageCardBounds = remember { mutableStateMapOf<Long, Rect>() }
     val textBoxBounds = remember { mutableStateMapOf<Long, Rect>() }
     val audioCardBounds = remember { mutableStateMapOf<Long, Rect>() }
@@ -548,6 +550,7 @@ fun UnifiedNoteCanvas(
             .map { it.id }
             .toSet()
         textBoxBounds.keys.retainAll(validTextBoxIds)
+        if (editingBoxId != null && editingBoxId !in validTextBoxIds) editingBoxId = null
 
         val validAudioIds = attachments
             .asSequence()
@@ -609,6 +612,8 @@ fun UnifiedNoteCanvas(
     LaunchedEffect(activeNoteId, toolMode) {
         shapeDrag = null
         shapeCurrent = null
+        selectedTableId = null
+        editingBoxId = null
     }
     LaunchedEffect(activeNoteId) {
         flingJob?.cancel()
@@ -912,7 +917,7 @@ fun UnifiedNoteCanvas(
         } ?: return false
         val bounds = resolveTableCardBounds(att)
         val toolbarHeightPx = with(density) { 42.dp.toPx() }
-        val toolbarWidthPx = with(density) { 290.dp.toPx() }
+        val toolbarWidthPx = with(density) { 320.dp.toPx() }
         val resizeZonePx = with(density) { 32.dp.toPx() }
         val showToolbarAbove = bounds.top >= toolbarHeightPx
         val toolbarTop = if (showToolbarAbove) bounds.top - toolbarHeightPx else bounds.bottom + 1f
@@ -946,6 +951,37 @@ fun UnifiedNoteCanvas(
             }
         }
         return false
+    }
+
+    fun addVisibleTextBox() {
+        flingJob?.cancel()
+        selectedTableId = null
+        selectedImageId = null
+        editingBoxId = null
+        val viewport = outerSurfaceCoords?.size ?: return
+        val zoom = canvasZoom.coerceAtLeast(0.01f)
+        val left = pageHorizontalScrollState.value / zoom
+        val top = pageScrollState.value / zoom
+        val view = FloatingBoxPolicy.Bounds(
+            left, top,
+            minOf(canvasWidthPx, left + viewport.width / zoom),
+            minOf(with(density) { dynamicPageHeightDp.toPx() }, top + viewport.height / zoom)
+        )
+        var image = 0
+        var box = 0
+        var audio = 0
+        val occupied = attachments.mapNotNull { item ->
+            val rect = when (item.type) {
+                AttachmentType.TABLE.name -> resolveTableCardBounds(item)
+                AttachmentType.TEXT_BOX.name -> resolveTextBoxBounds(item, box++)
+                AttachmentType.IMAGE.name -> resolveImageCardBounds(item, image++)
+                AttachmentType.AUDIO.name -> resolveAudioCardBounds(item, audio++)
+                else -> return@mapNotNull null
+            }
+            FloatingBoxPolicy.Bounds(rect.left, rect.top, rect.right, rect.bottom)
+        }
+        val (x, y) = FloatingBoxPolicy.place(view, density.density, occupied)
+        onAddTextBox(x, y)
     }
 
     fun moveAttachmentToPage(
@@ -1067,6 +1103,12 @@ fun UnifiedNoteCanvas(
             pageScrollState.value.toFloat(),
             latestCanvasZoom
         )
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+            editingBoxId?.let { id ->
+                if (textBoxBounds[id]?.contains(Offset(docX, docY)) != true) editingBoxId = null
+            }
+            if (!isOverTableControlHandle(docX, docY) && !isOverTableCard(docX, docY)) selectedTableId = null
+        }
         // Never hijack the image card's Resize arrow or -/+/Crop/Delete buttons, even with stylus!
         if (isOverImageControlHandle(docX, docY)) return false
         // Never hijack a selected table's floating control bar or exterior bottom-right resize handle!
@@ -1078,6 +1120,8 @@ fun UnifiedNoteCanvas(
         ) {
             return true
         }
+        // Text boxes render above other cards. Route the same overlapping area to the box.
+        if (isOverTextBox(docX, docY, margin = 0f)) return false
         // Never hijack touches inside a floating audio card so Play/Stop, Rename, Delete, and dragging
         // work smoothly with both finger and stylus!
         if (isOverAudioCard(docX, docY)) return false
@@ -1405,6 +1449,7 @@ fun UnifiedNoteCanvas(
             }
 
             MotionEvent.ACTION_UP -> {
+                if (isStylusOrEraserEvent(ev)) lastInkLiftMs = ev.eventTime
                 predictedPoint = null
                 if (directTextDragging) {
                     val movedDist = hypot(docX - directTextDownDoc.x, docY - directTextDownDoc.y)
@@ -2553,7 +2598,7 @@ fun UnifiedNoteCanvas(
                         Spacer(Modifier.width(4.dp))
 
                         AssistChip(
-                            onClick = onAddTextBox,
+                            onClick = { addVisibleTextBox() },
                             label = { Text("+ Text Box", style = MaterialTheme.typography.labelMedium) },
                             leadingIcon = {
                                 Icon(
@@ -2904,7 +2949,7 @@ fun UnifiedNoteCanvas(
                     Spacer(Modifier.width(4.dp))
 
                     AssistChip(
-                        onClick = onAddTextBox,
+                        onClick = { addVisibleTextBox() },
                         label = { Text("+ Text Box", style = MaterialTheme.typography.labelMedium) },
                         leadingIcon = {
                             Icon(
@@ -3102,7 +3147,9 @@ fun UnifiedNoteCanvas(
                                         isOsHandwritingAvailable = latestOsHandwritingAvailable
                                     )
                                 )
-                                LaunchedEffect(latestInputMode) {
+                                LaunchedEffect(latestInputMode, editingBoxId) {
+                                    if (editingBoxId != null && latestInputMode != CanvasInputMode.TYPING) return@LaunchedEffect
+                                    editingBoxId = null
                                     if (latestInputMode == CanvasInputMode.TYPING) {
                                         bodyFocusRequester.requestFocus()
                                         keyboard?.show()
@@ -3455,44 +3502,6 @@ fun UnifiedNoteCanvas(
                                             }
                                         }
 
-                                        // Layer 2.5b: Free-Floating Draggable, Resizable Text Boxes
-                                        textBoxAttachments.forEachIndexed { index, tbItem ->
-                                            key(tbItem.id) {
-                                                val fallbackY = maxOf(latestTextOriginYPx + textContentHeightPx + 32f, 140f) + index * 220f
-                                                val curX = if (tbItem.posX < 0f || tbItem.posY < 0f) 24f else tbItem.posX
-                                                val curY = if (tbItem.posX < 0f || tbItem.posY < 0f) fallbackY.coerceAtLeast(0f) else tbItem.posY
-                                                DraggableResizableTextBoxCard(
-                                                    item = tbItem,
-                                                    moveMode = latestToolMode == InkToolMode.MOVE,
-                                                    textEditingEnabled = editing,
-                                                    defaultY = fallbackY,
-                                                    canvasWidthPx = canvasWidthPx,
-                                                    isDarkPaper = isDarkPaper,
-                                                    onUpdateAttachment = latestOnUpdateAttachment,
-                                                    onDeleteAttachment = latestOnDeleteAttachment,
-                                                    onMergeToNote = latestOnMergeTextBoxToNote,
-                                                    onBoundsChanged = { id, rect ->
-                                                        textBoxBounds[id] = rect
-                                                    },
-                                                    pageCount = latestComputedPageCount,
-                                                    currentPageIndex = PageTransferHelper.computePageIndex(
-                                                        y = curY,
-                                                        pageStridePx = pageStridePx,
-                                                        pageCount = latestComputedPageCount
-                                                    ),
-                                                    onMoveToPage = { targetPage ->
-                                                        moveAttachmentToPage(
-                                                            att = tbItem,
-                                                            currentLeft = curX,
-                                                            currentTop = curY,
-                                                            targetPageIndex = targetPage
-                                                        )
-                                                    },
-                                                    canvasZoom = canvasZoom
-                                                )
-                                            }
-                                        }
-
                                         // Layer 2.5c: Interactive Draggable, Resizable Canvas Tables
                                         tableAttachments.forEach { tableAtt ->
                                             key(tableAtt.id) {
@@ -3501,7 +3510,7 @@ fun UnifiedNoteCanvas(
                                                 DraggableResizableTableCard(
                                                     attachment = tableAtt,
                                                     textEditingEnabled = editing,
-                                                    isSelected = latestSelectedTableId == tableAtt.id,
+                                                    isSelected = latestToolMode == InkToolMode.MOVE && latestSelectedTableId == tableAtt.id,
                                                     isEInkMode = latestEInkMode,
                                                     isDarkPaper = isDarkPaper,
                                                     isPenMode = latestToolMode != InkToolMode.MOVE,
@@ -3513,8 +3522,9 @@ fun UnifiedNoteCanvas(
                                                     ),
                                                     onSelect = {
                                                         selectedImageId = null
-                                                        selectedTableId = tableAtt.id
+                                                        if (latestToolMode == InkToolMode.MOVE) selectedTableId = tableAtt.id
                                                     },
+                                                    onDismissControls = { selectedTableId = null },
                                                     onUpdateGeometry = { posX, posY, widthDp, heightDp ->
                                                         val oldBounds = resolveTableCardBounds(tableAtt)
                                                         val oldW = tableAtt.widthDp.coerceIn(180f, 1200f)
@@ -3586,6 +3596,53 @@ fun UnifiedNoteCanvas(
                                                     canvasWidthPx = canvasWidthPx,
                                                     isDarkPaper = isDarkPaper,
                                                     isEInkMode = latestEInkMode
+                                                )
+                                            }
+                                        }
+
+                                        // Layer 2.5e: Free-Floating Draggable, Resizable Text Boxes
+                                        // Draw the newest box last even when older objects fill the viewport.
+                                        for (index in textBoxAttachments.indices.reversed()) {
+                                            val tbItem = textBoxAttachments[index]
+                                            key(tbItem.id) {
+                                                val fallbackY = maxOf(latestTextOriginYPx + textContentHeightPx + 32f, 140f) + index * 220f
+                                                val curX = if (tbItem.posX < 0f || tbItem.posY < 0f) 24f else tbItem.posX
+                                                val curY = if (tbItem.posX < 0f || tbItem.posY < 0f) fallbackY.coerceAtLeast(0f) else tbItem.posY
+                                                DraggableResizableTextBoxCard(
+                                                    item = tbItem,
+                                                    moveMode = latestToolMode == InkToolMode.MOVE,
+                                                    textEditingEnabled = editing || editingBoxId == tbItem.id,
+                                                    defaultY = fallbackY,
+                                                    canvasWidthPx = canvasWidthPx,
+                                                    isDarkPaper = isDarkPaper,
+                                                    editingByTap = editingBoxId == tbItem.id,
+                                                    isSelected = editingBoxId == tbItem.id,
+                                                    onTapToEdit = if (latestToolMode == InkToolMode.PEN && !editing) ({
+                                                        selectedTableId = null
+                                                        selectedImageId = null
+                                                        editingBoxId = tbItem.id
+                                                    }) else null,
+                                                    onUpdateAttachment = latestOnUpdateAttachment,
+                                                    onDeleteAttachment = latestOnDeleteAttachment,
+                                                    onMergeToNote = latestOnMergeTextBoxToNote,
+                                                    onBoundsChanged = { id, rect ->
+                                                        textBoxBounds[id] = rect
+                                                    },
+                                                    pageCount = latestComputedPageCount,
+                                                    currentPageIndex = PageTransferHelper.computePageIndex(
+                                                        y = curY,
+                                                        pageStridePx = pageStridePx,
+                                                        pageCount = latestComputedPageCount
+                                                    ),
+                                                    onMoveToPage = { targetPage ->
+                                                        moveAttachmentToPage(
+                                                            att = tbItem,
+                                                            currentLeft = curX,
+                                                            currentTop = curY,
+                                                            targetPageIndex = targetPage
+                                                        )
+                                                    },
+                                                    canvasZoom = canvasZoom
                                                 )
                                             }
                                         }
@@ -3834,14 +3891,27 @@ fun UnifiedNoteCanvas(
                             latestPalmRejection && canvasInput.value == CanvasInputMode.WRITING
                         }
                         container.allowCardTouch = { ev ->
-                            if (latestToolMode != InkToolMode.MOVE) false else {
-                                val (x, y) = CanvasZoomHelper.screenToDoc(
-                                    ev.x, ev.y, pageHorizontalScrollState.value.toFloat(),
-                                    pageScrollState.value.toFloat(), latestCanvasZoom
-                                )
-                                !isOverAudioCard(x, y) && !isOverTableCard(x, y) &&
-                                    !isOverTableControlHandle(x, y) &&
-                                    (isOverTextBox(x, y, margin = 0f) || isOverImageCard(x, y))
+                            val (x, y) = CanvasZoomHelper.screenToDoc(
+                                ev.x, ev.y, pageHorizontalScrollState.value.toFloat(),
+                                pageScrollState.value.toFloat(), latestCanvasZoom
+                            )
+                            when (latestToolMode) {
+                                InkToolMode.MOVE -> isOverTextBox(x, y, margin = 0f) ||
+                                    (!isOverAudioCard(x, y) && (isOverTableCard(x, y) ||
+                                        isOverTableControlHandle(x, y) || isOverImageCard(x, y)))
+                                InkToolMode.PEN -> {
+                                    val point = Offset(x, y)
+                                    val box = latestAttachments.asSequence()
+                                        .filter { it.type == AttachmentType.TEXT_BOX.name }
+                                        .mapNotNull { textBoxBounds[it.id] }
+                                        .firstOrNull { it.contains(point) }
+                                    box != null && FloatingBoxPolicy.allowFinger(
+                                        (y - box.top) / density.density,
+                                        ev.touchMajor / density.density,
+                                        ev.eventTime - lastInkLiftMs
+                                    )
+                                }
+                                else -> false
                             }
                         }
                         container.shouldInterceptMotionEvent = ::shouldInterceptMotion

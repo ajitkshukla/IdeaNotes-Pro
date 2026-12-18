@@ -1664,7 +1664,7 @@ fun IdeaNotesScreen(
                                 onUpdateAttachment = { viewModel.updateAttachment(it) },
                                 onCropAttachment = { attachment, crop -> viewModel.cropAndSaveAttachment(attachment, crop) },
                                 onDeleteAttachment = { viewModel.removeAttachment(it) },
-                                onAddTextBox = { viewModel.addTextBox() },
+                                onAddTextBox = { x, y -> viewModel.addTextBox(posX = x, posY = y) },
                                 onAddTable = { viewModel.addCanvasTable() },
                                 onUpdateTableData = { att, data -> viewModel.updateCanvasTableData(att, data) },
                                 onScribbleClearTableCell = { cx, cy, d -> viewModel.clearTableCellAt(cx, cy, d) },
