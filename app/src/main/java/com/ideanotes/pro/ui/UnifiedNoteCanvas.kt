@@ -830,8 +830,7 @@ fun UnifiedNoteCanvas(
         return Rect(left = left, top = top, right = left + wPx, bottom = top + hPx)
     }
 
-    fun isOverTextBox(docX: Float, docY: Float): Boolean {
-        val margin = 12f
+    fun isOverTextBox(docX: Float, docY: Float, margin: Float = 12f): Boolean {
         var tbIdx = 0
         for (att in latestAttachments) {
             if (att.type != AttachmentType.TEXT_BOX.name) continue
@@ -2286,6 +2285,7 @@ fun UnifiedNoteCanvas(
                             onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 toolMode = InkToolMode.MOVE
+                                latestOnShowStatus("Drag the body of an image or text box with your pen or finger.")
                             },
                             label = { Text("Move") },
                             leadingIcon = { Icon(Icons.Default.OpenWith, null, modifier = Modifier.size(16.dp)) },
@@ -2566,6 +2566,7 @@ fun UnifiedNoteCanvas(
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             toolMode = InkToolMode.MOVE
+                            latestOnShowStatus("Drag the body of an image or text box with your pen or finger.")
                         },
                         label = { Text("Move") },
                         leadingIcon = { Icon(Icons.Default.OpenWith, null, modifier = Modifier.size(16.dp)) },
@@ -3282,6 +3283,7 @@ fun UnifiedNoteCanvas(
                                                 val fallbackY = maxOf(latestTextOriginYPx + textContentHeightPx + 32f, 120f) + index * 260f
                                                 DraggableResizableImageCard(
                                                     item = imgItem,
+                                                    moveMode = latestToolMode == InkToolMode.MOVE,
                                                     defaultY = fallbackY,
                                                     canvasWidthPx = canvasWidthPx,
                                                     isDarkPaper = isDarkPaper,
@@ -3359,6 +3361,7 @@ fun UnifiedNoteCanvas(
                                                 val curY = if (tbItem.posX < 0f || tbItem.posY < 0f) fallbackY.coerceAtLeast(0f) else tbItem.posY
                                                 DraggableResizableTextBoxCard(
                                                     item = tbItem,
+                                                    moveMode = latestToolMode == InkToolMode.MOVE,
                                                     textEditingEnabled = editing,
                                                     defaultY = fallbackY,
                                                     canvasWidthPx = canvasWidthPx,
@@ -3727,6 +3730,17 @@ fun UnifiedNoteCanvas(
                         }
                         container.reserveTouchForNavigation = {
                             latestPalmRejection && canvasInput.value == CanvasInputMode.WRITING
+                        }
+                        container.allowCardTouch = { ev ->
+                            if (latestToolMode != InkToolMode.MOVE) false else {
+                                val (x, y) = CanvasZoomHelper.screenToDoc(
+                                    ev.x, ev.y, pageHorizontalScrollState.value.toFloat(),
+                                    pageScrollState.value.toFloat(), latestCanvasZoom
+                                )
+                                !isOverAudioCard(x, y) && !isOverTableCard(x, y) &&
+                                    !isOverTableControlHandle(x, y) &&
+                                    (isOverTextBox(x, y, margin = 0f) || isOverImageCard(x, y))
+                            }
                         }
                         container.shouldInterceptMotionEvent = ::shouldInterceptMotion
                         container.onInterceptedMotionEvent = ::handleMotionEvent
@@ -4896,7 +4910,7 @@ private fun PenShortcutsHelpDialog(onDismiss: () -> Unit) {
                 Text("• Pen Shortcuts still erase typed words directly when no ink overlaps. In tables a scribble clears both ink and cell text.")
                 Text("• Draw → Auto shapes: sketch a line or close a rectangle, oval or diamond in one stroke. Undo removes the result.")
                 Text("• Shapes: Line and Arrow support a ruler in page dp and a protractor measured counterclockwise from the right. Snap length every 10 dp or angle every 15°.")
-                Text("• Move tool: Drag any handwritten word, phrase, or shape anywhere on the page.")
+                Text("• Move: drag an image or text box by its body with a pen or finger. Drag handwriting with the pen. Choose Type to edit text.")
                 Text("• Vertical line (|) over text: Insert a space between characters/words.")
                 Text("• Return gesture (↓ then ←) over text: Insert a new line.")
                 Text("• Caret (^) between words: Set insertion point, then write & double-tap to insert words in between.")

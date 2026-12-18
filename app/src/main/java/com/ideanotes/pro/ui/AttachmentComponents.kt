@@ -653,6 +653,62 @@ internal fun canvasCardSelectionBorderColor(
     else -> outlineColor.copy(alpha = 0.55f)
 }
 
+// Drag in window coordinates so relayout of the moving box never feeds back
+// into its next delta. Commit a single write only for a normal one-pointer up.
+@Composable
+private fun CardDragSurface(
+    id: Long, x: Float, y: Float, zoom: Float, canvasWidth: Float,
+    onStart: () -> Unit, onPreview: (Float, Float) -> Unit,
+    onCommit: (Float, Float) -> Unit, description: String, modifier: Modifier = Modifier
+) {
+    var coords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val origin by rememberUpdatedState(Offset(x, y))
+    val start by rememberUpdatedState(onStart)
+    val preview by rememberUpdatedState(onPreview)
+    val commit by rememberUpdatedState(onCommit)
+    Box(modifier.fillMaxSize().onGloballyPositioned { coords = it }
+        .semantics { contentDescription = description }
+        .pointerInput(id, zoom, canvasWidth) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                val anchor = coords?.takeIf { it.isAttached }?.localToWindow(down.position)
+                    ?: return@awaitEachGesture
+                down.consume()
+                start()
+                val initial = origin
+                val scale = CanvasZoomHelper.clampZoom(zoom)
+                var moved = false
+                var released = false
+                try {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        if (event.changes.size != 1) break
+                        val change = event.changes.single()
+                        if (change.id != down.id || change.isConsumed) break
+                        val window = coords?.takeIf { it.isAttached }?.localToWindow(change.position) ?: break
+                        val delta = window - anchor
+                        change.consume()
+                        if (moved || delta.getDistance() > viewConfiguration.touchSlop * 0.5f) {
+                            moved = true
+                            val (left, top) = ImageCardInteractionHelper.computeDraggedPositionPx(
+                                initial.x, initial.y, delta.x / scale, delta.y / scale,
+                                size.width.toFloat(), canvasWidth
+                            )
+                            preview(left, top)
+                            if (!change.pressed && (left != initial.x || top != initial.y)) commit(left, top)
+                        }
+                        if (!change.pressed) {
+                            released = true
+                            break
+                        }
+                    }
+                } finally {
+                    if (moved && !released) preview(initial.x, initial.y)
+                }
+            }
+        })
+}
+
 /**
  * Free-positioned, draggable, resizable, and croppable image card rendered directly on the
  * infinite note canvas (between the text layer and stylus ink layer).
@@ -674,7 +730,8 @@ fun DraggableResizableImageCard(
     onMoveToPage: ((Int) -> Unit)? = null,
     canvasZoom: Float = 1f,
     isDarkPaper: Boolean = false,
-    isEInkMode: Boolean = false
+    isEInkMode: Boolean = false,
+    moveMode: Boolean = false
 ) {
     val density = LocalDensity.current
     val context = LocalContext.current
@@ -699,7 +756,6 @@ fun DraggableResizableImageCard(
         )
     }
 
-    var cardCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var handleCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var rightEdgeCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var leftEdgeCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -715,7 +771,6 @@ fun DraggableResizableImageCard(
     val latestOnRequestCrop by rememberUpdatedState(onRequestCrop)
     val latestOnDelete by rememberUpdatedState(onDeleteAttachment)
     val latestOnBoundsChanged by rememberUpdatedState(onBoundsChanged)
-    val latestIsSelected by rememberUpdatedState(isSelected)
     val latestOnSelect by rememberUpdatedState(onSelect)
     val latestCanvasZoom by rememberUpdatedState(canvasZoom)
 
@@ -794,9 +849,9 @@ fun DraggableResizableImageCard(
         }
     }
 
-    val borderWidth = if (isSelected) 2.dp else 1.dp
+    val borderWidth = if (isSelected || moveMode) 2.dp else 1.dp
     val borderColor = canvasCardSelectionBorderColor(
-        isSelected = isSelected,
+        isSelected = isSelected || moveMode,
         isDarkPaper = isDarkPaper,
         isEInkMode = isEInkMode,
         primaryColor = MaterialTheme.colorScheme.primary,
@@ -820,7 +875,6 @@ fun DraggableResizableImageCard(
             .offset { IntOffset(currentX.roundToInt(), currentY.roundToInt()) }
             .size(currentWidthDp.dp, currentHeightDp.dp)
             .onGloballyPositioned { coords ->
-                cardCoords = coords
                 val pos = coords.positionInParent()
                 latestOnBoundsChanged(
                     Rect(
@@ -834,66 +888,6 @@ fun DraggableResizableImageCard(
             .clip(RoundedCornerShape(12.dp))
             .border(borderWidth, borderColor, RoundedCornerShape(12.dp))
             .background(cardBackground)
-            .pointerInput(item.id) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    if (latestIsSelected &&
-                        ImageCardInteractionHelper.isCardLocalPointInSelectedControlZone(
-                            localX = down.position.x,
-                            localY = down.position.y,
-                            cardWidthPx = size.width.toFloat(),
-                            cardHeightPx = size.height.toFloat(),
-                            density = density.density
-                        )
-                    ) {
-                        return@awaitEachGesture
-                    }
-
-                    down.consume()
-                    latestOnSelect()
-                    val startWindowPos = cardCoords?.localToWindow(down.position) ?: down.position
-                    val startX = currentX
-                    val startY = currentY
-                    var moved = false
-                    while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Initial)
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!change.pressed) {
-                            change.consume()
-                            break
-                        }
-                        val currWindowPos = cardCoords?.localToWindow(change.position) ?: change.position
-                        val safeZoom = CanvasZoomHelper.clampZoom(latestCanvasZoom)
-                        val totalDxPx = (currWindowPos.x - startWindowPos.x) / safeZoom
-                        val totalDyPx = (currWindowPos.y - startWindowPos.y) / safeZoom
-                        if (kotlin.math.abs(totalDxPx) > 0.5f || kotlin.math.abs(totalDyPx) > 0.5f) {
-                            moved = true
-                            change.consume()
-                            val widthPx = with(density) { currentWidthDp.dp.toPx() }
-                            val (clampedX, clampedY) = ImageCardInteractionHelper.computeDraggedPositionPx(
-                                startX = startX,
-                                startY = startY,
-                                totalDxPx = totalDxPx,
-                                totalDyPx = totalDyPx,
-                                cardWidthPx = widthPx,
-                                canvasWidthPx = latestCanvasWidthPx
-                            )
-                            currentX = clampedX
-                            currentY = clampedY
-                        }
-                    }
-                    if (moved) {
-                        latestOnUpdate(
-                            latestItem.copy(
-                                posX = currentX,
-                                posY = currentY,
-                                widthDp = currentWidthDp,
-                                heightDp = currentHeightDp
-                            )
-                        )
-                    }
-                }
-            }
     ) {
         val imageRequest = remember(item.uriOrUrl, isEInkMode) {
             ImageRequest.Builder(context)
@@ -909,6 +903,14 @@ fun DraggableResizableImageCard(
             modifier = Modifier.fillMaxSize()
         )
 
+        // Controls are later siblings. Only their actual hit areas reserve input.
+        CardDragSurface(
+            item.id, currentX, currentY, latestCanvasZoom, latestCanvasWidthPx,
+            onStart = { latestOnSelect() },
+            onPreview = { x, y -> currentX = x; currentY = y },
+            onCommit = { x, y -> latestOnUpdate(latestItem.copy(posX = x, posY = y)) },
+            description = if (moveMode) "Drag image to move" else "Select image"
+        )
         if (isSelected) {
             // 1. Right-edge stretch handle (stretches width from the right)
             Box(
@@ -1169,7 +1171,8 @@ fun DraggableResizableTextBoxCard(
     canvasZoom: Float = 1f,
     isSelected: Boolean = false,
     isEInkMode: Boolean = false,
-    textEditingEnabled: Boolean = true
+    textEditingEnabled: Boolean = true,
+    moveMode: Boolean = false
 ) {
     val density = LocalDensity.current
 
@@ -1244,9 +1247,9 @@ fun DraggableResizableTextBoxCard(
     }
     val placeholderColor = textColor.copy(alpha = 0.45f)
     val headerContentColor = textColor.copy(alpha = 0.72f)
-    val borderWidth = if (isSelected) 2.dp else 1.dp
+    val borderWidth = if (isSelected || moveMode) 2.dp else 1.dp
     val borderColor = canvasCardSelectionBorderColor(
-        isSelected = isSelected,
+        isSelected = isSelected || moveMode,
         isDarkPaper = isDarkPaper,
         isEInkMode = isEInkMode,
         primaryColor = MaterialTheme.colorScheme.primary,
@@ -1371,7 +1374,7 @@ fun DraggableResizableTextBoxCard(
                     )
                     Spacer(Modifier.width(2.dp))
                     Text(
-                        text = "Text",
+                        text = if (moveMode) "Drag to move" else "Text",
                         style = MaterialTheme.typography.labelSmall,
                         color = headerContentColor,
                         maxLines = 1,
@@ -1518,6 +1521,21 @@ fun DraggableResizableTextBoxCard(
                     }
                 )
             }
+        }
+
+        if (moveMode) {
+            // Above the scrollable text body, below the corner grip. The header
+            // remains available for resizing, merging and moving between pages.
+            CardDragSurface(
+                item.id, currentX, currentY, latestCanvasZoom, latestCanvasWidthPx,
+                onStart = {},
+                onPreview = { x, y -> currentX = x; currentY = y },
+                onCommit = { x, y ->
+                    latestOnUpdate(latestItem.copy(posX = x, posY = y, uriOrUrl = text))
+                },
+                description = "Drag text box to move",
+                modifier = Modifier.padding(top = 32.dp)
+            )
         }
 
         // Bottom-right corner resize grip (46dp touch target, window-space 1-to-1 total delta)

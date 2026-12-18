@@ -23,6 +23,8 @@ import kotlin.math.hypot
 class StylusInterceptFrameLayout(context: Context) : FrameLayout(context) {
 
     var reserveTouchForNavigation: () -> Boolean = { false }
+    // An explicit Move tool can grant a specific card the first finger down.
+    var allowCardTouch: (MotionEvent) -> Boolean = { false }
     var onPenContact: () -> Unit = {}
     var shouldInterceptMotionEvent: (MotionEvent) -> Boolean = { false }
     var onInterceptedMotionEvent: (MotionEvent) -> Unit = {}
@@ -194,7 +196,8 @@ class StylusInterceptFrameLayout(context: Context) : FrameLayout(context) {
             }
             if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
                 navigationOnly = (tool == MotionEvent.TOOL_TYPE_FINGER || tool == MotionEvent.TOOL_TYPE_UNKNOWN) &&
-                    reserveTouchForNavigation() && accessibility?.isTouchExplorationEnabled != true
+                    reserveTouchForNavigation() && accessibility?.isTouchExplorationEnabled != true &&
+                    !(tool == MotionEvent.TOOL_TYPE_FINGER && allowCardTouch(ev))
             }
         }
         return super.dispatchTouchEvent(ev)
