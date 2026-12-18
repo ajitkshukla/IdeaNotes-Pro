@@ -44,6 +44,10 @@ In Pen mode the table still showed Move, row and column controls and ×. User re
 
 Lenovo report. The loop closes while tracing around a word. At b758073 UnifiedNoteCanvas.kt draws a closed, filled preview during input and commits movement from a one-pixel delta. Show only the open dashed trace while drawing. Close the selection boundary on pen lift. A stationary pen tap elsewhere must clear the selection and toolbar without moving, editing or deleting content. Distinguish tap jitter from deliberate drags. Test small and large loops around handwriting and typed words, zoom, tap-away, cancellation and deliberate moves. Fix and test results pending for the combined release.
 
+### Bug 9 · HIGHLIGHT-09 · medium · intermittent missed first tap
+
+One Lenovo observation during Lasso and Highlight testing. Highlight did not appear selected until the second tap. Cause and reproducibility unknown. Repeat switches from Lasso with and without an active selection and from Pen, using stylus and finger. Check whether the first tap dismisses controls, whether the active indicator changes immediately and whether the next stroke actually highlights. Record frequency and results before deciding on a fix. Combined release investigation pending.
+
 ## Latest · 3.9.1 (68) · signed Lenovo test build
 
 Resume from **fix/save-01 at b758073f4589c48d4001fec0834f1c8658a0da70**. Main remains 10368ff. Remote development only. Preserve the signing key and user data. Keep audio replay paused until the pen changes have tablet feedback.
