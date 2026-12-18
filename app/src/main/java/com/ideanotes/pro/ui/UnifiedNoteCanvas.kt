@@ -227,7 +227,7 @@ private val inkPalette = listOf(
 fun UnifiedNoteCanvas(
     bodyText: String,
     onBodyChange: (String) -> Unit,
-    onMoveBodyText: (Long?, String, String) -> Boolean = { _, before, after ->
+    onEditBodyIfCurrent: (Long?, String, String) -> Boolean = { _, before, after ->
         if (before == bodyText) { onBodyChange(after); true } else false
     },
     paperTemplate: PaperTemplate = PaperTemplate.RULED,
@@ -722,7 +722,7 @@ fun UnifiedNoteCanvas(
         }
     }
     val latestPageHeightDp by rememberUpdatedState(dynamicPageHeightDp)
-    val latestMoveBodyText by rememberUpdatedState(onMoveBodyText)
+    val latestEditBodyIfCurrent by rememberUpdatedState(onEditBodyIfCurrent)
     val latestOnBodyChange by rememberUpdatedState(onBodyChange)
     val latestAttachments by rememberUpdatedState(attachments)
     val latestPlayingAudioUri by rememberUpdatedState(playingAudioUri)
@@ -1394,7 +1394,7 @@ fun UnifiedNoteCanvas(
                     textDropOffset = null
                     if (movedDist >= 14f && dropOff != null) {
                         val moved = TextDragReorderHelper.moveSelectedRange(snapText, snapS, snapE, dropOff)
-                        if (moved.text != snapText && latestMoveBodyText(activeNoteId, snapText, moved.text)) {
+                        if (moved.text != snapText && latestEditBodyIfCurrent(activeNoteId, snapText, moved.text)) {
                             textFieldValue = TextFieldValue(
                                 moved.text,
                                 TextRange(moved.newSelectionStart, moved.newSelectionEnd)
@@ -1649,7 +1649,11 @@ fun UnifiedNoteCanvas(
                                 box.left to box.right
                             }
                             if (edited != null) {
-                                applyTextEdit(edited, "Erased scribbled text.")
+                                if (latestEditBodyIfCurrent(activeNoteId, body, edited.text)) {
+                                    textFieldValue = TextFieldValue(edited.text, TextRange(edited.cursor.coerceIn(0, edited.text.length)))
+                                    lastEmittedBody = edited.text
+                                    latestOnShowStatus("Erased scribbled text.")
+                                }
                                 return
                             }
                         }
@@ -2318,7 +2322,7 @@ fun UnifiedNoteCanvas(
                             onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 toolMode = InkToolMode.MOVE
-                                latestOnShowStatus("Drag the body of an image or text box with your pen or finger.")
+                                latestOnShowStatus("Drag images and text boxes with pen or finger. Drag a word with the pen.")
                             },
                             label = { Text("Move") },
                             leadingIcon = { Icon(Icons.Default.OpenWith, null, modifier = Modifier.size(16.dp)) },
@@ -2599,7 +2603,7 @@ fun UnifiedNoteCanvas(
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             toolMode = InkToolMode.MOVE
-                            latestOnShowStatus("Drag the body of an image or text box with your pen or finger.")
+                            latestOnShowStatus("Drag images and text boxes with pen or finger. Drag a word with the pen.")
                         },
                         label = { Text("Move") },
                         leadingIcon = { Icon(Icons.Default.OpenWith, null, modifier = Modifier.size(16.dp)) },
@@ -4034,7 +4038,7 @@ fun UnifiedNoteCanvas(
                                                             dragSnapshotSelEnd,
                                                             drop
                                                         )
-                                                        if (moved.text != dragSnapshotText && latestMoveBodyText(activeNoteId, dragSnapshotText, moved.text)) {
+                                                        if (moved.text != dragSnapshotText && latestEditBodyIfCurrent(activeNoteId, dragSnapshotText, moved.text)) {
                                                             textFieldValue = TextFieldValue(
                                                                 moved.text,
                                                                 TextRange(moved.newSelectionStart, moved.newSelectionEnd)
@@ -4952,7 +4956,7 @@ private fun PenShortcutsHelpDialog(onDismiss: () -> Unit) {
                 Text("• Pen Shortcuts: scratch back and forth over handwriting to erase it. Undo restores the strokes. Enable Ink gestures for confirmation. Scratch a typed word to erase it directly. In tables a scribble clears both ink and cell text.")
                 Text("• Draw → Auto shapes: sketch a line or close a rectangle, oval or diamond in one stroke. Undo removes the result.")
                 Text("• Shapes: Line and Arrow support a ruler in page dp and a protractor measured counterclockwise from the right. Snap length every 10 dp or angle every 15°.")
-                Text("• Move: drag an image or text box by its body with a pen or finger. Drag handwriting with the pen. Choose Type to edit text.")
+                Text("• Move: drag an image or text box by its body with a pen or finger. Drag handwriting or a typed word with the pen. Choose Type to edit text.")
                 Text("• Vertical line (|) over text: Insert a space between characters/words.")
                 Text("• Return gesture (↓ then ←) over text: Insert a new line.")
                 Text("• Caret (^) between words: Set insertion point, then write & double-tap to insert words in between.")

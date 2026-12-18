@@ -422,10 +422,10 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
         return true
     }
 
-    internal fun moveBodyText(owner: Long?, before: String, after: String): Boolean {
+    internal fun editBodyIfCurrent(owner: Long?, before: String, after: String): Boolean {
         val now = uiState.value
         if (owner == null || owner != now.activeNoteId || before != now.body || now.isSyncingDrive) {
-            showStatus("The note changed. Please drag again.")
+            showStatus("The note changed. Please try again.")
             return false
         }
         coordinator.updateBodyInMemory(after)

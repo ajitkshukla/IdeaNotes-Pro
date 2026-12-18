@@ -1654,7 +1654,7 @@ fun IdeaNotesScreen(
                                     canvasInput = canvasInput,
                                 bodyText = state.body,
                                 onBodyChange = { viewModel.updateBody(it) },
-                                onMoveBodyText = viewModel::moveBodyText,
+                                onEditBodyIfCurrent = viewModel::editBodyIfCurrent,
                                 onAppendReviewedCopy = viewModel::appendReviewedCopy,
                                 onReadFraction = viewModel::recognizeFraction,
                                 paperTemplate = state.paperTemplate,
