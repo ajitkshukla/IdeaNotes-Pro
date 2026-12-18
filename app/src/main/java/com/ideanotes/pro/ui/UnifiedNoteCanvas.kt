@@ -639,7 +639,7 @@ fun UnifiedNoteCanvas(
         if (isPaged) {
             (PAGE_STRIDE_DP * computedPageCount).coerceIn(PAGE_HEIGHT_DP, 26520.dp)
         } else {
-            ((contentMaxPx + 720f).toDp()).coerceIn(960.dp, 24000.dp)
+            InkFramePolicy.pageHeightDp((contentMaxPx + 720f).toDp().value).dp
         }
     }
     val useBitmapCache = CommittedInkBitmapCache.shouldUseNativeBitmapCache(
@@ -678,7 +678,7 @@ fun UnifiedNoteCanvas(
     val latestActiveWidth by rememberUpdatedState(activeWidth)
     val latestHasHandwriting by rememberUpdatedState(hasHandwritingStrokes)
     val latestPenShortcuts by rememberUpdatedState(penShortcutsEnabled)
-    val latestOnStrokeCompleted by rememberUpdatedState(onStrokeCompleted)
+    val latestCommit by rememberUpdatedState(onStrokeCompleted)
     val latestOnEraseAt by rememberUpdatedState(onEraseAt)
     val latestOnBeginEraseTransaction by rememberUpdatedState(onBeginEraseTransaction)
     val latestOnEraseAtInTransaction by rememberUpdatedState(onEraseAtInTransaction)
@@ -705,6 +705,19 @@ fun UnifiedNoteCanvas(
     val latestOnKeepHandwritingAsInk by rememberUpdatedState(onKeepHandwritingAsInk)
     val latestOnShowStatus by rememberUpdatedState(onShowStatus)
     val latestStrokes by rememberUpdatedState(strokes)
+    val latestRaster by rememberUpdatedState(remember(strokes) { InkFramePolicy.rasterPrefix(strokes) })
+    var handoff by remember { mutableStateOf<InkHandoff?>(null) }
+    fun latestOnStrokeCompleted(stroke: InkStroke) {
+        val transaction = InkHandoff(latestStrokes, stroke)
+        handoff = transaction
+        latestCommit(stroke)
+        // The outer StateFlow collector may miss the child draw's frame. Never leave a
+        // ghost if the editor rejects a submission or an immediate undo cancels it.
+        coroutineScope.launch {
+            repeat(2) { withFrameNanos { } }
+            if (handoff === transaction) handoff = null
+        }
+    }
     val latestPageHeightDp by rememberUpdatedState(dynamicPageHeightDp)
     val latestOnBodyChange by rememberUpdatedState(onBodyChange)
     val latestAttachments by rememberUpdatedState(attachments)
@@ -3509,7 +3522,7 @@ fun UnifiedNoteCanvas(
                                             )
                                             val cachedBitmap = if (useBitmapCache) {
                                                 committedInkCache.getOrRender(
-                                                    strokes = latestStrokes,
+                                                    strokes = if (excludedIndices.isEmpty()) latestRaster else emptyList(),
                                                     excludedIndices = excludedIndices,
                                                     canvasWidthPx = canvasW,
                                                     canvasHeightPx = canvasH,
@@ -3519,10 +3532,10 @@ fun UnifiedNoteCanvas(
                                                 null
                                             }
                                             if (cachedBitmap != null) {
-                                                drawImage(
-                                                    image = cachedBitmap,
-                                                    dstSize = IntSize(canvasW, canvasH)
-                                                )
+                                                drawImage(image = cachedBitmap, dstSize = IntSize(canvasW, canvasH))
+                                                for (i in latestRaster.size until latestStrokes.size) {
+                                                    drawInkStroke(latestStrokes[i], reusableStrokePath, latestIsDarkCanvas)
+                                                }
                                             } else {
                                                 val safeZoom = latestCanvasZoom.coerceAtLeast(0.01f)
                                                 val scrollY = pageScrollState.value.toFloat()
@@ -3627,6 +3640,9 @@ fun UnifiedNoteCanvas(
                                                 }
                                             }
 
+                                            handoff?.previewFor(latestStrokes)?.let {
+                                                drawInkStroke(it, reusableStrokePath, latestIsDarkCanvas)
+                                            }
                                             if (activePoints.isNotEmpty()) {
                                                 val pred = predictedPoint
                                                 val livePoints: List<InkPoint> = if (
