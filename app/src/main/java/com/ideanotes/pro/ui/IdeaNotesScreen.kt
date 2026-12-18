@@ -289,16 +289,19 @@ fun IdeaNotesScreen(
     val search = remember(searchQuery, state.selectedFolder, state.selectedTag) {
         NoteSearch(searchQuery, state.selectedFolder, state.selectedTag)
     }
-    val filteredNotes by key(notes, search) {
-        androidx.compose.runtime.produceState<List<NoteEntity>?>(null) {
-            if (searchQuery.isNotBlank()) kotlinx.coroutines.delay(120L)
+    // Ink autosaves emit a new list. Only a new search should clear the visible rows.
+    val filteredNotes = if (searchQuery.isBlank() && state.selectedFolder == "All" && state.selectedTag == null) {
+        notes
+    } else key(search) {
+        androidx.compose.runtime.produceState<List<NoteEntity>?>(null, notes) {
+            if (value == null && searchQuery.isNotBlank()) kotlinx.coroutines.delay(120L)
             value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                 notes.filter { note ->
                     ensureActive()
                     search.matches(note)
                 }
             }
-        }
+        }.value
     }
 
     val referenceNote = remember(notes, state.splitReferenceNoteId) {

@@ -4343,14 +4343,21 @@ fun UnifiedNoteCanvas(
                 }
 
                 // Floating Live Handwriting / Math Preview Bar (Double-tap to convert or solve)
+                // The recognizer clears its result at every pen-up. Keep the controls
+                // mounted during the next recognition pass without retaining stale text.
+                var previewShown by remember(activeNoteId, hasHandwritingStrokes) { mutableStateOf(false) }
+                LaunchedEffect(hasMeaningfulPreview, hasHandwritingStrokes) {
+                    if (hasHandwritingStrokes && hasMeaningfulPreview) previewShown = true
+                }
                 val showLivePreviewBanner = !showLassoActionBar && (
-                    (hasHandwritingStrokes && (hasMeaningfulPreview || toolMode == InkToolMode.MATH || isPreviewLoading || isConverting || isPolishingHandwriting)) ||
+                    (hasHandwritingStrokes && (hasMeaningfulPreview || toolMode == InkToolMode.MATH ||
+                        (previewShown && toolMode == InkToolMode.PEN) || isConverting || isPolishingHandwriting)) ||
                         detectedTableLabel != null
                     )
                 androidx.compose.animation.AnimatedVisibility(
                     visible = showLivePreviewBanner,
-                    enter = fadeIn(),
-                    exit = fadeOut(),
+                    enter = androidx.compose.animation.EnterTransition.None,
+                    exit = androidx.compose.animation.ExitTransition.None,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .padding(start = 16.dp, end = 68.dp, top = 12.dp, bottom = 12.dp)
@@ -4386,7 +4393,7 @@ fun UnifiedNoteCanvas(
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            if (isPreviewLoading || isConverting || isPolishingHandwriting) {
+                            if (isConverting || isPolishingHandwriting) {
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(18.dp),
                                     strokeWidth = 2.dp
@@ -4412,11 +4419,12 @@ fun UnifiedNoteCanvas(
                                         livePreview.isNotBlank() -> livePreview
                                         isMathMode && !isPreviewLoading -> "Review handwritten math"
                                         isMathMode -> "Recognizing math expression..."
-                                        else -> "Recognizing handwriting..."
+                                        else -> "Handwriting"
                                     },
                                     style = MaterialTheme.typography.bodyLarge,
                                     fontWeight = FontWeight.Medium,
                                     color = contentColor,
+                                    minLines = 2,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -4481,10 +4489,9 @@ fun UnifiedNoteCanvas(
                                 }
                                 Spacer(Modifier.width(6.dp))
                             }
-                            if (detectedTableLabel == null && (livePreview.isNotBlank() || isMathMode) &&
-                                !isPreviewLoading && !isConverting && !isPolishingHandwriting
-                            ) {
-                                IconButton(onClick = {
+                            if (detectedTableLabel == null) {
+                                IconButton(enabled = (livePreview.isNotBlank() || isMathMode) &&
+                                    !isPreviewLoading && !isConverting && !isPolishingHandwriting, onClick = {
                                     autoConvertJob?.cancel()
                                     review = ReviewSource(isMathMode, livePreview, strokes.toList())
                                 }) {
