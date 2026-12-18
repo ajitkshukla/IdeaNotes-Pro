@@ -3,12 +3,14 @@ package com.ideanotes.pro
 import com.ideanotes.pro.ai.AiAssistantService
 import com.ideanotes.pro.cloud.BackupCodec
 import com.ideanotes.pro.data.AttachmentEntity
+import com.ideanotes.pro.data.AttachmentType
 import com.ideanotes.pro.data.InMemoryNoteRepository
 import com.ideanotes.pro.data.NoteEntity
 import com.ideanotes.pro.data.NoteRepository
 import com.ideanotes.pro.ink.HandwritingRecognitionService
 import com.ideanotes.pro.ink.InkPoint
 import com.ideanotes.pro.ink.InkStroke
+import com.ideanotes.pro.ink.MemoCue
 import com.ideanotes.pro.ink.StrokeJsonCodec
 import com.ideanotes.pro.ui.NotesCoordinator
 import com.ideanotes.pro.ui.TextDocument
@@ -641,6 +643,83 @@ class SaveCancellationRegressionTest {
         strokeWidth = 4f,
         points = listOf(InkPoint(x, 2f, time), InkPoint(x + 8f, 7f, time + 10L))
     )
+
+    @Test
+    fun legacyAndMemoInkSurviveMoveRecolorUndoFailedWriteAndReopen() = runTest {
+        val legacy = """[{"c":123,"w":4,"pts":[{"x":1,"y":2,"t":100,"p":0.5}]}]"""
+        stored.updateNote(a.copy(inkStrokesJson = legacy))
+        val editor = editor()
+        editor.selectNoteByIdAsync(a.id)
+        val original = editor.uiState.value.strokes.single()
+        assertNull(original.memoCue)
+        val linked = sampleStroke(15f, 100L).copy(memoCue = MemoCue("voice_123.m4a", 0))
+        editor.addStroke(linked)
+        editor.recolorSelectedStrokes(setOf(1), 0xFF00FF00L)
+        assertTrue(editor.moveStrokes(setOf(1), 30f, 20f))
+        editor.deleteSelectedStrokes(setOf(1))
+        repository.failNextWrite = true
+        editor.undoStroke()
+        assertTrue(editor.hasPendingAutosave)
+        editor.updateBodyInMemory("Reviewed transcript")
+        editor.flushPendingAutosave()
+
+        val reopened = editor(stored)
+        reopened.selectNoteByIdAsync(a.id)
+        val state = reopened.uiState.value
+        assertEquals("Reviewed transcript", state.body)
+        assertEquals(original, state.strokes.first())
+        assertEquals(2, state.strokes.size)
+        assertEquals(linked.memoCue, state.strokes.last().memoCue)
+        assertEquals(0xFF00FF00L, state.strokes.last().colorArgb)
+        assertEquals(45f, state.strokes.last().points.first().x, 0f)
+        assertEquals(b, stored.getNoteById(b.id))
+    }
+
+    @Test
+    fun backupRestoresMultipleMemoCuesAndAudioReferencesOnlyToTheirOwners() = runTest {
+        val editor = editor()
+        val first = MemoCue("voice_123.m4a", 500)
+        val second = MemoCue("voice_456.m4a", 500)
+        val third = MemoCue("voice_789.m4a", 500)
+        val path = "/data/user/0/com.ideanotes.pro/files/audio_notes/"
+        editor.addStroke(sampleStroke(10f, 1000L).copy(memoCue = first))
+        editor.addStroke(sampleStroke(20f, 2000L))
+        editor.addStroke(sampleStroke(30f, 3000L).copy(memoCue = second))
+        editor.addAttachment(AttachmentType.AUDIO, path + first.fileName, "Memo").getOrThrow()
+        editor.selectNoteByIdAsync(b.id)
+        // The stop callback for A may finish after B is selected.
+        editor.addAttachment(AttachmentType.AUDIO, path + second.fileName, "Memo", targetNoteId = a.id).getOrThrow()
+        editor.addStroke(sampleStroke(15f, 1000L).copy(memoCue = third))
+        editor.addAttachment(AttachmentType.AUDIO, path + third.fileName, "Memo").getOrThrow()
+        editor.updateBodyInMemory("Last unsaved edit")
+
+        val snapshot = editor.createBackupJson()
+        val restoredStore = InMemoryNoteRepository()
+        val restored = editor(restoredStore)
+        restored.restoreFromBackupJson(snapshot).getOrThrow()
+        for ((id, expected) in listOf(a.id to listOf(first, null, second), b.id to listOf(third))) {
+            restored.selectNoteByIdAsync(id)
+            assertEquals(id, restored.uiState.value.activeNoteId)
+            assertEquals(expected, restored.uiState.value.strokes.map { it.memoCue })
+            val audio = restoredStore.getAttachmentsForNote(id)
+            assertEquals(expected.filterNotNull().size, audio.size)
+            assertTrue(audio.all { it.noteId == id && it.type == AttachmentType.AUDIO.name })
+            assertEquals(expected.filterNotNull().map { path + it.fileName }.toSet(), audio.map { it.uriOrUrl }.toSet())
+        }
+        assertEquals("Last unsaved edit", restored.uiState.value.body)
+    }
+
+    @Test
+    fun changedMemoReferenceFailsBackupIntegrityBeforeReplacingNotes() = runTest {
+        val editor = editor()
+        editor.addStroke(sampleStroke(5f, 99L).copy(memoCue = MemoCue("voice_123.m4a", 750)))
+        val snapshot = editor.createBackupJson()
+        assertTrue(snapshot.contains("voice_123.m4a"))
+        val before = stored.getAllNotesSnapshot()
+        assertTrue(editor.restoreFromBackupJson(snapshot.replace("voice_123.m4a", "voice_987.m4a")).isFailure)
+        assertEquals(before, stored.getAllNotesSnapshot())
+        assertEquals("voice_123.m4a", editor.uiState.value.strokes.single().memoCue?.fileName)
+    }
 
     private fun fractionStrokes(): List<InkStroke> = listOf(
         sampleStroke(40f, 10L).copy(points = listOf(InkPoint(40f, 10f, 10L), InkPoint(40f, 35f, 20L))),
