@@ -1,4 +1,23 @@
-## Latest · 3.9.0 (67) · signed tablet build for folder import
+## 3.9.2 (69) · signed tablet test build
+
+[APK ZIP](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/50410983681/artifacts/17276718229) · [Source ZIP](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/50410983681/artifacts/17277064850) · [Candidate](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/50410142097) · [Protected signing](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/50410983681)
+
+**Continue from [47fddb1](https://github.com/ajitkshukla/IdeaNotes-Pro/commit/47fddb19e3a1353441aa03b86235706698a4b297)** on fix/save-01 and fix/uat37-392. This supersedes all older status and reservations below. The tablet fixes through 5758fd3 and CALC-01–03 through efd287d are integrated. Do not cherry-pick them again or restart from fix/tablet-392. Main untouched. Release coordination is complete.
+
+- UAT37 failed twice because the manual OCR guard rejected newly appended strokes. It now accepts an unchanged prefix by object identity, rejects aliasing and replacements, and keeps the automatic pen target strict. Three new tests cover these paths including persistence of a distinct equal-looking stroke. UAT37 itself is unchanged.
+- Calculator previews preserve very small and large values. Ordinary answers keep compact formatting. Full precision reuse is engine-only. Underflows and malformed superscripts are rejected. Nine added calculator tests.
+- Combined tablet scope includes Write-to-Text position, Move and numeric grouping, floating boxes, table dismissal, toolbar touch targets, lasso, opt-in Pen shapes, individual shape deletion and failed-save recovery. See [Lenovo checks](TABLET-392.md). Actual hardware behavior and production acceptance remain open.
+- Keep audio replay paused pending tablet feedback. Its v310/* checkpoints are unfinished. Any future release needs a version code above 69. Do not reuse the old release metadata.
+
+**UAT Sign-Off: PASS** for protected signing. Both builds passed the same 1,235 tests across seven modules with zero failures, errors or skips. zipalign, apksigner v3 with one original signer and aapt2 verified com.ideanotes.pro 3.9.2 (69), minimum 29, target and compile 35. Room stays at v4. Install as an update.
+
+- Both unsigned APKs SHA-256 `7721813c284c077da1bfc47950efcab7b2fdb1bdcb1e44a36a0d292074ce178a`
+- Signed APK SHA-256 `a38144fb347a5ab0ef0aea6e53146b9187d6434bb92215ed1cda7802265a6a62`
+- Certificate SHA-256 `cfc6282d5801e9356a2911cf14413efa95af4f0a1431e1f86eb2467d4c1323ce`
+
+---
+
+## Previous · 3.9.0 (67) · signed tablet build for folder import
 
 **Resume from fix/save-01 at 177fae1b440754053a9ba817273666765914117b.** Candidate fix/folder-390 matches. Main remains 10368ff. This supersedes prior pending entries and releases ownership. Remote development only. Use isolated branches, independent review and QA and passing Actions on the exact commit before protected signing. Preserve user data and original signing key.
 

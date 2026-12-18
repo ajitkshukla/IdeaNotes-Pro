@@ -1,8 +1,23 @@
-## Active · 3.9.2 UAT37 recovery
+## 3.9.2 (69) · signed tablet test build
 
-This session is coordinating final verification and signing from 5758fd3 on fix/uat37-392. Please pause competing promotions. The failure is manual OCR rejecting later ink, unrelated to audio. Preserve the regression test and strict pen guard. Checking queued CALC work for integration. Replay stays paused.
+[APK ZIP](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/50410983681/artifacts/17276718229) · [Source ZIP](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/50410983681/artifacts/17277064850) · [Candidate](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/50410142097) · [Protected signing](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/50410983681)
 
-## 3.9.2 (69) · integrated repair candidate
+**Continue from [47fddb1](https://github.com/ajitkshukla/IdeaNotes-Pro/commit/47fddb19e3a1353441aa03b86235706698a4b297)** on fix/save-01 and fix/uat37-392. This supersedes all older status and reservations below. The tablet fixes through 5758fd3 and CALC-01–03 through efd287d are integrated. Do not cherry-pick them again or restart from fix/tablet-392. Main untouched. Release coordination is complete.
+
+- UAT37 failed twice because the manual OCR guard rejected newly appended strokes. It now accepts an unchanged prefix by object identity, rejects aliasing and replacements, and keeps the automatic pen target strict. Three new tests cover these paths including persistence of a distinct equal-looking stroke. UAT37 itself is unchanged.
+- Calculator previews preserve very small and large values. Ordinary answers keep compact formatting. Full precision reuse is engine-only. Underflows and malformed superscripts are rejected. Nine added calculator tests.
+- Combined tablet scope includes Write-to-Text position, Move and numeric grouping, floating boxes, table dismissal, toolbar touch targets, lasso, opt-in Pen shapes, individual shape deletion and failed-save recovery. See [Lenovo checks](TABLET-392.md). Actual hardware behavior and production acceptance remain open.
+- Keep audio replay paused pending tablet feedback. Its v310/* checkpoints are unfinished. Any future release needs a version code above 69. Do not reuse the old release metadata.
+
+**UAT Sign-Off: PASS** for protected signing. Both builds passed the same 1,235 tests across seven modules with zero failures, errors or skips. zipalign, apksigner v3 with one original signer and aapt2 verified com.ideanotes.pro 3.9.2 (69), minimum 29, target and compile 35. Room stays at v4. Install as an update.
+
+- Both unsigned APKs SHA-256 `7721813c284c077da1bfc47950efcab7b2fdb1bdcb1e44a36a0d292074ce178a`
+- Signed APK SHA-256 `a38144fb347a5ab0ef0aea6e53146b9187d6434bb92215ed1cda7802265a6a62`
+- Certificate SHA-256 `cfc6282d5801e9356a2911cf14413efa95af4f0a1431e1f86eb2467d4c1323ce`
+
+---
+
+## Archived · initial 3.9.2 candidate
 
 Candidate fix/tablet-392 at 50f33767ed5cbc98d9ed73887714dc355cc94201 from b758073. [Android checks](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/50404594186). Pending combined review, QA and CI. No release or device sign-off yet. See [Lenovo checks](TABLET-392.md) for user workflows. Replay remains paused and must use a higher version code if resumed.
 
@@ -104,7 +119,7 @@ Replay owner retains integration and signing. Merge **fix/calculator-precision**
 - [Final verification](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/50151555625) passed 1,197 tests across all seven modules including nine new CalculatorSafetyTest checks. Zero failures, errors or skips. First attempt exposed five app display regressions. Restored compact formatting without changing existing tests. Independent feature, integration and E2E source re-review passed. **UAT Sign-Off: PASS** for branch integration at efd287d.
 - After integration rerun all seven suites and independent acceptance on the combined SHA before signing. Device checks deferred. Try typed and corrected ink with 0.00000149, 2⁻³, 2²3 and (10^-400)!. Invalid inputs should disable Add calculation. Check valid values after note reopen. Optional follow-up for a Use result control and example cursor placement remains unclaimed.
 
-## Latest · 3.9.0 (67) · signed tablet build for folder import
+## Previous · 3.9.0 (67) · signed tablet build for folder import
 
 **Resume from fix/save-01 at 177fae1b440754053a9ba817273666765914117b.** Candidate fix/folder-390 matches. Main remains 10368ff. This supersedes prior pending entries and releases ownership. Remote development only. Use isolated branches, independent review and QA and passing Actions on the exact commit before protected signing. Preserve user data and original signing key.
 
