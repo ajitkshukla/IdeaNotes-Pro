@@ -169,6 +169,8 @@ import com.ideanotes.pro.ink.PaperViewportCuller
 import com.ideanotes.pro.ink.PenGesture
 import com.ideanotes.pro.ink.PenGestureDetector
 import com.ideanotes.pro.ink.FreehandShape
+import com.ideanotes.pro.ink.PenShape
+import com.ideanotes.pro.ink.ShapeTarget
 import com.ideanotes.pro.ink.ShapeKind
 import com.ideanotes.pro.ink.ShapeDrag
 import com.ideanotes.pro.ink.StylusDoubleTapDetector
@@ -351,6 +353,7 @@ fun UnifiedNoteCanvas(
     // The AndroidView child composition outlives note and tool changes.
     val latestInputMode by rememberUpdatedState(canvasInput.value)
     val typing = canvasInput.value == CanvasInputMode.TYPING
+    var tidyPen by remember { mutableStateOf(false) }
     var tidyDrawings by remember { mutableStateOf(false) }
     var tidyThisStroke by remember { mutableStateOf(false) }
     var showRuler by remember { mutableStateOf(false) }
@@ -455,6 +458,8 @@ fun UnifiedNoteCanvas(
     var shapeDrag by remember { mutableStateOf<ShapeDrag?>(null) }
     var shapeCurrent by remember { mutableStateOf<Offset?>(null) }
     var eraserReticle by remember { mutableStateOf<Offset?>(null) }
+    var movingShape by remember(activeNoteId, toolMode) { mutableStateOf<ShapeTarget?>(null) }
+    var deleteShape by remember(activeNoteId, toolMode) { mutableStateOf<ShapeTarget?>(null) }
     var draggingIndices by remember { mutableStateOf<Set<Int>>(emptySet()) }
     var dragDelta by remember { mutableStateOf(Offset.Zero) }
     var dragStartDocPos by remember { mutableStateOf(Offset.Zero) }
@@ -1229,6 +1234,7 @@ fun UnifiedNoteCanvas(
                         dragGhostPosInSurface = Offset(ev.x, ev.y)
                         return
                     }
+                    movingShape = ShapeTarget.from(group, latestStrokes)
                     draggingIndices = group
                     dragDelta = Offset.Zero
                     dragStartDocPos = Offset(docX, docY)
@@ -1255,7 +1261,12 @@ fun UnifiedNoteCanvas(
                 }
 
                 // Pen, Draw, Math, or Highlighter stroke start
-                tidyThisStroke = latestToolMode == InkToolMode.DRAW && tidyDrawings
+                tidyThisStroke = when (latestToolMode) {
+                    InkToolMode.DRAW -> tidyDrawings
+                    InkToolMode.PEN -> tidyPen && ev.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS &&
+                        !isOverTableCard(docX, docY)
+                    else -> false
+                }
                 gestureAtDown = inkGestures && latestPenShortcuts && latestToolMode == InkToolMode.PEN &&
                     ev.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS
                 strokeDownDocPos = Offset(docX, docY)
@@ -1331,7 +1342,10 @@ fun UnifiedNoteCanvas(
 
                 if (latestToolMode == InkToolMode.MOVE) {
                     if (draggingIndices.isNotEmpty()) {
-                        dragDelta = Offset(docX - dragStartDocPos.x, docY - dragStartDocPos.y)
+                        val delta = Offset(docX - dragStartDocPos.x, docY - dragStartDocPos.y)
+                        if (movingShape == null || dragDelta != Offset.Zero ||
+                            delta.getDistance() * zoom >= 6f * density.density
+                        ) dragDelta = delta
                     }
                     return
                 }
@@ -1532,7 +1546,17 @@ fun UnifiedNoteCanvas(
                     val delta = dragDelta
                     draggingIndices = emptySet()
                     dragDelta = Offset.Zero
-                    if (group.isNotEmpty() && hypot(delta.x, delta.y) >= 1f) {
+                    val shape = movingShape
+                    movingShape = null
+                    if (shape != null && (!shape.matches(latestStrokes) ||
+                            !onInkGestureCurrent(activeNoteId, shape.ink))) {
+                        latestOnShowStatus("Ink changed. Tap the shape again.")
+                    } else if (shape != null && delta == Offset.Zero &&
+                        ev.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS &&
+                        hypot(docX - dragStartDocPos.x, docY - dragStartDocPos.y) * zoom < 6f * density.density
+                    ) {
+                        deleteShape = shape
+                    } else if (group.isNotEmpty() && hypot(delta.x, delta.y) >= 1f) {
                         latestOnMoveStrokes(group, delta.x, delta.y)
                     }
                     return
@@ -1775,9 +1799,14 @@ fun UnifiedNoteCanvas(
                         ) == true)
                 }
                 if (!isOrphanTapDot) {
-                    val committed = if (isDrawMode && tidyThisStroke) FreehandShape.tidy(finishedStroke) else finishedStroke
+                    val committed = when {
+                        isDrawMode && tidyThisStroke -> FreehandShape.tidy(finishedStroke)
+                        latestToolMode == InkToolMode.PEN && tidyThisStroke ->
+                            PenShape.recognize(finishedStroke, density.density * zoom)
+                        else -> finishedStroke
+                    }
                     latestOnStrokeCompleted(committed)
-                    scheduleAutoConvertIfNeeded()
+                    if (!committed.isShape) scheduleAutoConvertIfNeeded()
                 }
             }
 
@@ -1790,6 +1819,7 @@ fun UnifiedNoteCanvas(
                 shapeDrag = null
                 shapeCurrent = null
                 eraserReticle = null
+                movingShape = null
                 draggingIndices = emptySet()
                 dragDelta = Offset.Zero
                 lassoPathPoints.clear()
@@ -1805,6 +1835,27 @@ fun UnifiedNoteCanvas(
                 textDropOffset = null
             }
         }
+    }
+
+    deleteShape?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteShape = null },
+            title = { Text("Delete shape?") },
+            text = { Text("Only the tapped shape will be removed. Undo restores it.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    deleteShape = null
+                    if (target.matches(latestStrokes) && onInkGestureCurrent(activeNoteId, target.ink)) {
+                        onDeleteSelectedStrokes(setOf(target.index))
+                    } else {
+                        latestOnShowStatus("Ink changed. Tap the shape again.")
+                    }
+                }) { Text("Delete shape", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteShape = null }) { Text("Cancel") }
+            }
+        )
     }
 
     pendingGesture?.let { proposal ->
@@ -1926,11 +1977,13 @@ fun UnifiedNoteCanvas(
 
     @Composable
     fun TidyDrawingChip() {
-        if (toolMode != InkToolMode.DRAW) return
+        val pen = toolMode == InkToolMode.PEN
+        if (!pen && toolMode != InkToolMode.DRAW) return
+        val enabled = if (pen) tidyPen else tidyDrawings
         FilterChip(
-            selected = tidyDrawings,
-            onClick = { tidyDrawings = !tidyDrawings },
-            label = { Text("Auto shapes") },
+            selected = enabled,
+            onClick = { if (pen) tidyPen = !tidyPen else tidyDrawings = !tidyDrawings },
+            label = { Text(if (enabled) "Auto shapes: On" else "Auto shapes: Off") },
             modifier = Modifier.sizeIn(minHeight = 48.dp),
             colors = chipColors
         )
@@ -4968,7 +5021,8 @@ private fun PenShortcutsHelpDialog(onDismiss: () -> Unit) {
                 Text("• Draw mode: Freehand sketches preserved separately from handwriting-to-text OCR.")
                 Text("• Pen → Ink gestures: circle ink to select or scratch across ink to erase whole strokes. Choose Keep mark to write instead.")
                 Text("• Pen Shortcuts: scratch back and forth over handwriting to erase it. Undo restores the strokes. Enable Ink gestures for confirmation. Scratch a typed word to erase it directly. In tables a scribble clears both ink and cell text.")
-                Text("• Draw → Auto shapes: sketch a line or close a rectangle, oval or diamond in one stroke. Undo removes the result.")
+                Text("• Pen or Draw → Auto shapes: sketch a line or close a rectangle, oval or diamond in one stroke. Pen only fits large stylus marks. Undo removes the result.")
+                Text("• Move: tap the outline with the pen to delete one shape. Drag to reposition it.")
                 Text("• Shapes: Line and Arrow support a ruler in page dp and a protractor measured counterclockwise from the right. Snap length every 10 dp or angle every 15°.")
                 Text("• Move: drag an image or text box by its body with a pen or finger. Drag handwriting or a typed word with the pen. Choose Type to edit text.")
                 Text("• Vertical line (|) over text: Insert a space between characters/words.")
