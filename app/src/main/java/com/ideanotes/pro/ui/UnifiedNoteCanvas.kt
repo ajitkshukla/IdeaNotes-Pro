@@ -268,7 +268,7 @@ fun UnifiedNoteCanvas(
     onRedo: () -> Unit,
     onClear: () -> Unit,
     onDoubleTapConvert: (insertAtOffset: Int?, isMathMode: Boolean, targetStrokeIndices: Set<Int>?) -> Unit,
-    onAutoConvertHandwriting: (insertAtOffset: Int?) -> Unit = { offset -> onDoubleTapConvert(offset, false, null) },
+    onAutoConvertHandwriting: (PenConversion) -> Unit = { request -> onDoubleTapConvert(request.target.offset, false, null) },
     onFindOcrClusterAt: (Float, Float) -> Set<Int> = { _, _ -> emptySet() },
     onKeepHandwritingAsInk: () -> Unit = {},
     onReadFraction: suspend (Long?, List<InkStroke>) -> String? = { _, _ -> null },
@@ -493,6 +493,25 @@ fun UnifiedNoteCanvas(
 
     // Caret insertion target from `^` pen shortcut
     var pendingInsertOffset by remember { mutableStateOf<Int?>(null) }
+
+    // Separate from the BasicTextField selection left behind by Move or Type.
+    var penTarget by remember { mutableStateOf<PenInsertion?>(null) }
+    DisposableEffect(activeNoteId) {
+        onDispose { penTarget = null }
+    }
+    LaunchedEffect(activeNoteId, toolMode, osHandwritingMode, typing, bodyText) {
+        if (toolMode != InkToolMode.PEN || typing || !osHandwritingMode ||
+            penTarget?.body != bodyText || penTarget?.owner != activeNoteId
+        ) penTarget = null
+        if (toolMode != InkToolMode.PEN || typing) pendingInsertOffset = null
+    }
+
+    LaunchedEffect(strokes) {
+        val target = penTarget
+        if (target != null && target.ink.isNotEmpty() && target.resolve(strokes) == null &&
+            target.ink.none { candidate -> strokes.any { it === candidate } }
+        ) penTarget = null
+    }
 
     // Double-tap tracking for stylus convert gesture
     val doubleTapDetector = remember { StylusDoubleTapDetector() }
@@ -720,17 +739,6 @@ fun UnifiedNoteCanvas(
     val latestStrokes by rememberUpdatedState(strokes)
     val latestRaster by rememberUpdatedState(remember(strokes) { InkFramePolicy.rasterPrefix(strokes) })
     var handoff by remember { mutableStateOf<InkHandoff?>(null) }
-    fun latestOnStrokeCompleted(stroke: InkStroke) {
-        val transaction = InkHandoff(latestStrokes, stroke)
-        handoff = transaction
-        latestCommit(stroke)
-        // The outer StateFlow collector may miss the child draw's frame. Never leave a
-        // ghost if the editor rejects a submission or an immediate undo cancels it.
-        coroutineScope.launch {
-            repeat(2) { withFrameNanos { } }
-            if (handoff === transaction) handoff = null
-        }
-    }
     val latestPageHeightDp by rememberUpdatedState(dynamicPageHeightDp)
     val latestEditBodyIfCurrent by rememberUpdatedState(onEditBodyIfCurrent)
     val latestOnBodyChange by rememberUpdatedState(onBodyChange)
@@ -1176,6 +1184,67 @@ fun UnifiedNoteCanvas(
         }
     }
 
+    fun insertionAt(point: Offset, table: Boolean = false): PenInsertion? {
+        val body = textFieldValue.text
+        val offset = when {
+            table || body.isEmpty() -> 0
+            pendingInsertOffset != null -> pendingInsertOffset!!.coerceIn(0, body.length)
+            else -> {
+                val layout = latestTextLayout?.takeIf { it.layoutInput.text.text == body } ?: return null
+                val y = point.y - latestTextOriginYPx
+                when {
+                    y < 0f -> 0
+                    y >= layout.getLineBottom(layout.lineCount - 1) -> body.length
+                    else -> layout.getOffsetForPosition(Offset(point.x - textPadStartPx, y))
+                }
+            }
+        }
+        if (!table) {
+            textFieldValue = textFieldValue.copy(selection = TextRange(offset))
+            if (point.y > latestTextOriginYPx + textContentHeightPx + 48f && offset == body.length) {
+                latestOnShowStatus("Writing at the end of the text. Use a text box for free placement.")
+            }
+        }
+        return PenInsertion(latestNoteId, body, offset, inTable = table)
+    }
+
+    fun currentConversion(): PenConversion? {
+        val anchor = penTarget ?: return null
+        if (anchor.ink.isEmpty()) return null
+        return PenConversion(anchor) {
+            penTarget === anchor && latestNoteId == anchor.owner && latestOsHandwritingMode &&
+                latestToolMode == InkToolMode.PEN && canvasInput.value == CanvasInputMode.WRITING &&
+                activePoints.isEmpty() && textFieldValue.text == anchor.body &&
+                (anchor.inTable || textFieldValue.selection == TextRange(anchor.offset))
+        }
+    }
+
+    fun latestOnStrokeCompleted(stroke: InkStroke) {
+        val transaction = InkHandoff(latestStrokes, stroke)
+        if (latestToolMode == InkToolMode.PEN && latestOsHandwritingMode &&
+            !stroke.isShape && !stroke.isDrawing && !stroke.isHighlighter
+        ) {
+            val table = isOverTableCard(strokeDownDocPos.x, strokeDownDocPos.y)
+            val previous = penTarget?.takeIf {
+                it.owner == latestNoteId && it.body == textFieldValue.text && it.inTable == table &&
+                    (it.ink.isEmpty() || handoff?.previewFor(latestStrokes) === it.ink.last() ||
+                        it.resolve(latestStrokes) != null)
+            }
+            val start = previous ?: insertionAt(strokeDownDocPos, table)
+            penTarget = start?.append(stroke)
+            pendingInsertOffset = null
+            if (start == null) latestOnShowStatus("Kept ink. Tap a text position and try again.")
+        }
+        handoff = transaction
+        latestCommit(stroke)
+        // The outer StateFlow collector may miss the child draw's frame. Never leave a
+        // ghost if the editor rejects a submission or an immediate undo cancels it.
+        coroutineScope.launch {
+            repeat(2) { withFrameNanos { } }
+            if (handoff === transaction) handoff = null
+        }
+    }
+
     fun scheduleAutoConvertIfNeeded() {
         if (!StylusHandwritingRoutingPolicy.shouldAutoConvertStrokesToText(
                 osHandwritingMode = latestOsHandwritingMode,
@@ -1191,9 +1260,7 @@ fun UnifiedNoteCanvas(
         autoConvertJob = coroutineScope.launch {
             delay(StylusHandwritingRoutingPolicy.AUTO_CONVERT_IDLE_DELAY_MS)
             if (activePoints.isEmpty() && latestOsHandwritingMode && latestToolMode == InkToolMode.PEN) {
-                val targetOffset = pendingInsertOffset
-                    ?: latestTextFieldValue.selection.end.coerceIn(0, latestTextFieldValue.text.length)
-                pendingInsertOffset = null
+                val targetOffset = currentConversion() ?: return@launch
                 latestOnAutoConvertHandwriting(targetOffset)
             }
         }
@@ -1636,6 +1703,22 @@ fun UnifiedNoteCanvas(
                     isDrawing = isDrawMode
                 )
 
+                // A tap between phrases explicitly pins the next insertion point. Dots
+                // and double taps within a phrase continue through the normal detector.
+                if (latestToolMode == InkToolMode.PEN && latestOsHandwritingMode &&
+                    ev.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS &&
+                    ev.eventTime - strokeDownTimeMs in 0L..StylusDoubleTapDetector.DEFAULT_TAP_MAX_DURATION_MS &&
+                    maxOf(strokeMaxTravelPx, hypot(docX - strokeDownDocPos.x, docY - strokeDownDocPos.y)) *
+                        zoom < StylusDoubleTapDetector.DEFAULT_TAP_MAX_TRAVEL_PX &&
+                    penTarget?.ink.isNullOrEmpty() && !isOverTableCard(docX, docY) &&
+                    !latestHasHandwriting
+                ) {
+                    doubleTapDetector.reset()
+                    pendingInsertOffset = null
+                    penTarget = insertionAt(strokeDownDocPos)
+                    return
+                }
+
                 // 1. Stylus double-tap converts handwriting to text (or solves equation in Math mode)
                 when (
                     doubleTapDetector.evaluateStroke(
@@ -1649,6 +1732,10 @@ fun UnifiedNoteCanvas(
                     )
                 ) {
                     TapEvaluationOutcome.DOUBLE_TAP -> {
+                        currentConversion()?.let {
+                            latestOnAutoConvertHandwriting(it)
+                            return
+                        }
                         val targetOffset = pendingInsertOffset
                         pendingInsertOffset = null
                         val cluster = latestOnFindOcrClusterAt(strokeDownDocPos.x, strokeDownDocPos.y)
@@ -1667,6 +1754,18 @@ fun UnifiedNoteCanvas(
                                     strokeDownDocPos.y,
                                     padding = FIRST_TAP_NEAR_INK_PADDING_PX
                                 ) == true)
+                        }
+                        if (!nearExistingInk && latestToolMode == InkToolMode.PEN && latestOsHandwritingMode &&
+                            !isOverTableCard(docX, docY) && ev.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS
+                        ) {
+                            pendingInsertOffset = null
+                            val old = penTarget
+                            val tapped = insertionAt(strokeDownDocPos)
+                            if (tapped != null) {
+                                penTarget = PenInsertion(tapped.owner, tapped.body, tapped.offset,
+                                    old?.takeIf { it.body == tapped.body && !it.inTable }?.ink.orEmpty())
+                                if (currentConversion() != null) scheduleAutoConvertIfNeeded()
+                            }
                         }
                         if (isDrawMode || nearExistingInk) {
                             latestOnStrokeCompleted(finishedStroke)
@@ -1821,6 +1920,7 @@ fun UnifiedNoteCanvas(
                                                 (gesture.y - textOriginYPx).coerceIn(0f, layout.size.height.toFloat())
                                             )
                                         )
+                                        penTarget = null
                                         pendingInsertOffset = off
                                         textFieldValue = textFieldValue.copy(selection = TextRange(off))
                                         latestOnShowStatus("Insert point set — write words & double-tap to insert here.")
@@ -3837,16 +3937,29 @@ fun UnifiedNoteCanvas(
                                                 )
                                             }
 
-                                            val dropOffset = textDropOffset
+                                            val showPenCaret = latestToolMode == InkToolMode.PEN &&
+                                                latestOsHandwritingMode && latestInputMode == CanvasInputMode.WRITING &&
+                                                penTarget?.inTable != true
+                                            val dropOffset = when {
+                                                isDraggingSelectedText -> textDropOffset
+                                                showPenCaret -> pendingInsertOffset ?: penTarget?.offset ?: textFieldValue.selection.end
+                                                else -> null
+                                            }
                                             val layoutForDrop = textLayoutResult
-                                            if (isDraggingSelectedText && dropOffset != null && layoutForDrop != null) {
+                                            if (dropOffset != null && layoutForDrop != null &&
+                                                layoutForDrop.layoutInput.text.text == textFieldValue.text
+                                            ) {
                                                 runCatching {
                                                     val safeOffset = dropOffset.coerceIn(0, textFieldValue.text.length)
                                                     val caretRect = layoutForDrop.getCursorRect(safeOffset)
                                                     val cx = caretRect.left + textPadStartPx
                                                     val topY = caretRect.top + latestTextOriginYPx
                                                     val bottomY = caretRect.bottom + latestTextOriginYPx
-                                                    val caretColor = Color(0xFF6750A4)
+                                                    val caretColor = when {
+                                                        latestEInkMode -> Color.Black
+                                                        isDarkPaper -> Color(0xFF91D8FF)
+                                                        else -> Color(0xFF004BA8)
+                                                    }
                                                     drawLine(
                                                         color = caretColor,
                                                         start = Offset(cx, topY),
@@ -4560,7 +4673,9 @@ fun UnifiedNoteCanvas(
                                     onDoubleTap = {
                                         val target = pendingInsertOffset
                                         pendingInsertOffset = null
-                                        onDoubleTapConvert(target, toolMode == InkToolMode.MATH, null)
+                                        val phrase = currentConversion()
+                                        if (phrase != null) latestOnAutoConvertHandwriting(phrase)
+                                        else onDoubleTapConvert(target, toolMode == InkToolMode.MATH, null)
                                     }
                                 )
                             }
@@ -5088,6 +5203,7 @@ private fun PenShortcutsHelpDialog(onDismiss: () -> Unit) {
                 Text("• Move: drag an image or text box by its body with a pen or finger. Drag handwriting or a typed word with the pen. Choose Type to edit text.")
                 Text("• Vertical line (|) over text: Insert a space between characters/words.")
                 Text("• Return gesture (↓ then ←) over text: Insert a new line.")
+                Text("• Write-to-Text: tap the text with your pen to set the cursor, then write. Otherwise, the first stroke chooses the nearest text position. Use a floating text box to place text anywhere.")
                 Text("• Caret (^) between words: Set insertion point, then write & double-tap to insert words in between.")
             }
         },

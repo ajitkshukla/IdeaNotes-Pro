@@ -1711,10 +1711,11 @@ fun IdeaNotesScreen(
                                 },
                                 onAutoConvertHandwriting = { offset ->
                                     viewModel.commitHandwritingPreview(
-                                        insertAtOffset = offset,
+                                        insertAtOffset = offset.target.offset,
                                         isMathMode = false,
                                         targetStrokeIndices = null,
-                                        forceFreshRecognition = true
+                                        forceFreshRecognition = true,
+                                        pen = offset
                                     )
                                 },
                                 onFindOcrClusterAt = { x, y -> viewModel.findOcrClusterAt(x, y) },

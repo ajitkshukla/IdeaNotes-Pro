@@ -10,6 +10,8 @@ import com.ideanotes.pro.ink.HandwritingRecognitionService
 import com.ideanotes.pro.ink.InkPoint
 import com.ideanotes.pro.ink.InkStroke
 import com.ideanotes.pro.ink.StrokeJsonCodec
+import com.ideanotes.pro.ui.PenInsertion
+import com.ideanotes.pro.ui.PenConversion
 import com.ideanotes.pro.ui.NotesCoordinator
 import com.ideanotes.pro.ui.TextDocument
 import com.ideanotes.pro.ui.FolderFile
@@ -821,6 +823,49 @@ class SaveCancellationRegressionTest {
         assertEquals(reviewed, reopened.uiState.value.body)
         assertEquals(locked, reopened.uiState.value.strokes)
         assertEquals(b, stored.getNoteById(b.id))
+    }
+
+    @Test
+    fun penTargetConvertsOnlyCurrentPhraseAtVisibleOffset() = runTest {
+        val first = sampleStroke(50f, 20L)
+        val second = sampleStroke(70f, 30L)
+        val old = sampleStroke(1f, 10L)
+        val editor = editor(recognition = {
+            assertEquals(listOf(first, second), it)
+            Result.success("new")
+        })
+        listOf(old, first, second).forEach { editor.addStroke(it) }
+        val target = PenInsertion(a.id, "original", 0).append(first).append(second)
+        val request = PenConversion(target) { true }
+        editor.commitHandwritingPreview(target.offset, forceFreshRecognition = true, pen = request).getOrThrow()
+        val saved = requireNotNull(stored.getNoteById(a.id))
+        assertEquals("new original", saved.body)
+        assertEquals(listOf(old), StrokeJsonCodec.decode(saved.inkStrokesJson))
+    }
+
+    @Test
+    fun delayedPenConversionPreservesInkWhenTargetOrDraftChanges() = runTest {
+        for (editDraft in listOf(false, true)) {
+            val gate = Gate()
+            val editor = editor(recognition = {
+                gate.pause()
+                Result.success("stale")
+            })
+            val stroke = sampleStroke(1f, 10L)
+            editor.addStroke(stroke)
+            val target = PenInsertion(a.id, "original", 2).append(stroke)
+            var current = true
+            val request = PenConversion(target) { current }
+            val conversion = async {
+                editor.commitHandwritingPreview(target.offset, forceFreshRecognition = true, pen = request)
+            }
+            gate.entered.await()
+            if (editDraft) editor.updateBody("changed") else current = false
+            gate.release.complete(Unit)
+            assertEquals("", conversion.await().getOrThrow())
+            assertEquals(if (editDraft) "changed" else "original", editor.uiState.value.body)
+            assertEquals(listOf(stroke), editor.uiState.value.strokes)
+        }
     }
 
     @Test

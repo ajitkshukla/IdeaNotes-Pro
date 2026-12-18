@@ -1099,7 +1099,8 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
         insertAtOffset: Int? = null,
         isMathMode: Boolean = false,
         targetStrokeIndices: Set<Int>? = null,
-        forceFreshRecognition: Boolean = false
+        forceFreshRecognition: Boolean = false,
+        pen: PenConversion? = null
     ) {
         previewJob?.cancel()
         handwritingJob?.cancel()
@@ -1109,7 +1110,7 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
                 isMathMode = isMathMode,
                 targetStrokeIndices = targetStrokeIndices,
                 density = displayDensity,
-                forceFreshRecognition = forceFreshRecognition
+                forceFreshRecognition = forceFreshRecognition, pen = pen
             )
             if (uiState.value.strokes.any { !it.isHighlighter && !it.isShape && !it.isDrawing }) {
                 scheduleLivePreview(immediate = true)

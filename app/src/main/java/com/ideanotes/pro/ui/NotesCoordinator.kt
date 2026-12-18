@@ -82,6 +82,32 @@ internal class BackupEditConflict : IllegalStateException(
     "Notes changed while reading the backup. Review your edits before retrying."
 )
 
+/** A single phrase, anchored to the exact visible draft and pen position. */
+class PenInsertion(
+    val owner: Long?,
+    val body: String,
+    val offset: Int,
+    val ink: List<InkStroke> = emptyList(),
+    val inTable: Boolean = false
+) {
+    fun append(stroke: InkStroke) = PenInsertion(owner, body, offset, ink + stroke, inTable)
+
+    // Match references, never indexes captured before a move, undo or deletion.
+    fun resolve(current: List<InkStroke>): Set<Int>? {
+        if (ink.isEmpty()) return null
+        val indices = linkedSetOf<Int>()
+        for (index in current.indices.reversed()) {
+            if (current[index] === ink[ink.lastIndex - indices.size]) {
+                indices.add(index)
+                if (indices.size == ink.size) return indices
+            }
+        }
+        return null
+    }
+}
+
+class PenConversion(val target: PenInsertion, val stillCurrent: () -> Boolean)
+
 class NotesCoordinator(
     private val repository: NoteRepository,
     private val recognizer: HandwritingRecognitionService,
@@ -1019,9 +1045,40 @@ class NotesCoordinator(
         isMathMode: Boolean = false,
         targetStrokeIndices: Set<Int>? = null,
         density: Float = 1f,
-        forceFreshRecognition: Boolean = false
+        forceFreshRecognition: Boolean = false,
+        pen: PenConversion? = null
     ): Result<String> {
         if (_uiState.value.isConvertingHandwriting) return Result.success("")
+        val source = _uiState.value
+        val originVersion = selectionVersion.get()
+        val allowed = pen?.target?.resolve(source.strokes)
+        fun currentDraft(): Boolean {
+            val now = _uiState.value
+            if (originVersion != selectionVersion.get() || source.activeNoteId != now.activeNoteId) return false
+            if (source.strokes !== now.strokes || (insertAtOffset != null && source.body != now.body)) return false
+            if (pen == null) return true
+            val anchor = pen.target
+            return allowed != null && pen.stillCurrent() && anchor.owner == now.activeNoteId &&
+                anchor.body == now.body && insertAtOffset == anchor.offset && anchor.offset in 0..now.body.length
+        }
+        suspend fun replaceInk(converted: List<InkStroke>, textToCommit: String): Boolean {
+            // Publish the replacement before suspending for persistence. Saving the body
+            // first could leave both ink and text on disk or resume in a different note.
+            if (!currentDraft()) return false
+            val body = _uiState.value.body
+            val replacement = if (insertAtOffset != null) {
+                TextFormattingHelper.insertWordsAt(body, insertAtOffset, textToCommit).text
+            } else {
+                val separator = if (body.isBlank() || body.endsWith("\n")) "" else "\n"
+                body + separator + textToCommit.trim()
+            }
+            inkEngine.deleteStrokeReferences(converted)
+            publishInkChange(replacement)
+            return tryEditorOperation("Save failed. Keep this note open and retry.") {
+                persistActiveNote(expectedNoteId = source.activeNoteId)
+            } && _uiState.value.activeNoteId == source.activeNoteId
+        }
+        if (!currentDraft()) return Result.success("")
         if (targetStrokeIndices != null && targetStrokeIndices.isNotEmpty()) {
             val allStrokes = inkEngine.strokes
             val validIndices = targetStrokeIndices.filter {
@@ -1076,7 +1133,7 @@ class NotesCoordinator(
                 } finally {
                     _uiState.update { it.copy(isConvertingHandwriting = false) }
                 }
-                if (_uiState.value.activeNoteId != originNoteId) return Result.success("")
+                if (_uiState.value.activeNoteId != originNoteId || !currentDraft()) return Result.success("")
                 val recognizedText = result.getOrElse { err ->
                     showStatus("Handwriting error: ${err.message}")
                     return Result.failure(err)
@@ -1093,20 +1150,7 @@ class NotesCoordinator(
                     null
                 }
                 val textToCommit = solvedEquation ?: recognizedText
-                if (insertAtOffset != null) {
-                    val edited = TextFormattingHelper.insertWordsAt(_uiState.value.body, insertAtOffset, textToCommit)
-                    updateBody(edited.text)
-                } else {
-                    appendToBody(textToCommit)
-                }
-                inkEngine.deleteStrokeReferences(selectedStrokes)
-                _uiState.value = _uiState.value.copy(
-                    liveHandwritingPreview = "",
-                    mathSolutionPreview = "",
-                    detectedTable = null,
-                    isPreviewLoading = false
-                )
-                syncInkStateAndPersist()
+                if (!replaceInk(selectedStrokes, textToCommit)) return Result.success("")
                 showStatus(
                     when {
                         solvedEquation != null -> "Solved & inserted: $solvedEquation"
@@ -1119,7 +1163,7 @@ class NotesCoordinator(
         }
 
         val existingPreview = _uiState.value.liveHandwritingPreview.trim()
-        val indexedPending = inkEngine.ocrStrokesWithIndices()
+        val indexedPending = inkEngine.ocrStrokesWithIndices(allowedIndices = allowed)
         val strokes = indexedPending.map { it.second }
         val detectedTable = HandDrawnTableDetector.detectTable(strokes)
         if (detectedTable != null && strokes.isNotEmpty()) {
@@ -1142,6 +1186,8 @@ class NotesCoordinator(
             }
         }
 
+        // A moved or removed table must never redirect a cell's handwriting to the body.
+        if (!currentDraft() || pen?.target?.inTable == true) return Result.success("")
         if (forceFreshRecognition) {
             if (strokes.isEmpty()) {
                 return Result.success("")
@@ -1160,7 +1206,7 @@ class NotesCoordinator(
             } finally {
                 _uiState.update { it.copy(isConvertingHandwriting = false) }
             }
-            if (_uiState.value.activeNoteId != originNoteId) return Result.success("")
+            if (_uiState.value.activeNoteId != originNoteId || !currentDraft()) return Result.success("")
             result.getOrElse { err ->
                 showStatus("Handwriting error: ${err.message}")
                 return Result.failure(err)
@@ -1181,22 +1227,7 @@ class NotesCoordinator(
         }
         val textToCommit = solvedEquation ?: recognizedText
 
-        if (insertAtOffset != null) {
-            val edited = TextFormattingHelper.insertWordsAt(_uiState.value.body, insertAtOffset, textToCommit)
-            updateBody(edited.text)
-        } else {
-            appendToBody(textToCommit)
-        }
-        inkEngine.deleteStrokeReferences(strokes)
-        _uiState.update {
-            it.copy(
-                liveHandwritingPreview = "",
-                mathSolutionPreview = "",
-                detectedTable = null,
-                isPreviewLoading = false
-            )
-        }
-        syncInkStateAndPersist()
+        if (!replaceInk(strokes, textToCommit)) return Result.success("")
         showStatus(
             when {
                 solvedEquation != null -> "Solved & inserted: $solvedEquation"
@@ -2280,10 +2311,11 @@ class NotesCoordinator(
         _uiState.update { it.copy(statusMessage = null) }
     }
 
-    private fun publishInkChange() {
+    private fun publishInkChange(replacementBody: String? = null) {
         previewVersion.incrementAndGet()
         _uiState.update {
             it.copy(
+                body = replacementBody ?: it.body,
                 strokes = inkEngine.strokes,
                 canUndo = inkEngine.canUndo,
                 canRedo = inkEngine.canRedo,
