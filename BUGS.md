@@ -22,7 +22,9 @@ On Lenovo, entering 4 + 4 = in Math inserted the calculation. Moving it broke th
 
 A new floating box shows “Type note here...” but neither stylus nor finger tap opens the keyboard. Inspect textEditingEnabled, keyboard focus and the Move overlay in AttachmentComponents.kt. Verify tap to edit, drag to reposition, visible cursor, input persistence and palm rejection after switching tools. Check that editing the box never changes the body.
 
-Lenovo retest in Pen with Write-to-Text enabled. Tapping Text Box displays “Added floating text box.” The user then found the new box behind the table. Input in this mode remains unverified. At b758073 NotesViewModel.addTextBox uses the last pointer position or (40, 140) without checking the viewport. NotesCoordinator reports insertion before confirming visibility. Check for offscreen and overlapping boxes after scrolling, zooming, switching notes and repeated adds. Prefer free space within the visible page and ensure the new box appears in front of existing objects. Bring the new box into view, visibly select it and verify it can be edited. Preserve existing boxes.
+Lenovo retest in Pen with Write-to-Text enabled. Tapping Text Box displays “Added floating text box.” The user then found the new box behind the table. Subsequent retest confirmed the input failure below. At b758073 NotesViewModel.addTextBox uses the last pointer position or (40, 140) without checking the viewport. NotesCoordinator reports insertion before confirming visibility. Check for offscreen and overlapping boxes after scrolling, zooming, switching notes and repeated adds. Prefer free space within the visible page and ensure the new box appears in front of existing objects. Bring the new box into view, visibly select it and verify it can be edited. Preserve existing boxes.
+
+**BOX-04B · high · confirmed separately on Lenovo.** With the box visible in Pen mode, neither pen nor finger taps bring up the keyboard. Writing still fails after the table disappears. Investigate explicit focus and keyboard entry independently of z-order. Verify editing with and without overlapping objects, then switch to Move and back.
 
 ### Bug 5 · TABLE-05 · closed after Lenovo retest
 
@@ -33,6 +35,10 @@ Bugs 2–4 remain open. PEN-391 received positive Lenovo feedback for scribble d
 ### Bug 6 · PEN-06 · medium · unclear Pen Shortcuts toggle
 
 User sees no obvious response when tapping Pen Shortcuts. The adjacent question mark opens the guide. At b758073 UnifiedNoteCanvas.kt uses a toggle with an unchanged label in both toolbars. Accidental disabling can stop scratch deletion. Plan explicit On/Off feedback and a distinct help action. Check both toolbar modes and e-ink contrast, guide opening without changing state, and scratch behavior before and after toggling. Fix and regression results pending.
+
+### Bug 7 · TABLE-07 · high · persistent controls and ambiguous removal
+
+In Pen mode the table still showed Move, row and column controls and ×. User reports table disappeared after tapping ×. At b758073 AttachmentComponents.kt maps × to a removal confirmation and NotesCoordinator.removeAttachment deletes the attachment. Whether confirmation appeared on the tablet is unknown. Distinguish dismissing controls from deleting content. Test deselection on tool or focus changes, explicit delete confirmation, cancel, persistence and recovery with disposable data. Prioritize any unconfirmed removal. This is separate from closed Bug 5. Fix and tests pending.
 
 ## Latest · 3.9.1 (68) · signed Lenovo test build
 
