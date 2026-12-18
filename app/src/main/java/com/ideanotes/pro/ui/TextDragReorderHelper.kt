@@ -44,9 +44,65 @@ object TextDragReorderHelper {
         return range
     }
 
+    // Math inserts ordinary body text, often with spaces around each operator.
+    // Group numeric expressions only for Move. Scratch must keep its single-word limit.
+    private val mathToken = Regex(
+        """(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?|\b(?:sqrt|cbrt|abs|sin|cos|tan|log|ln|pi|e)\b|π|[()!%+*/^=×÷−-]"""
+    )
+
+    private fun calculationAt(text: String, index: Int): IntRange? {
+        if (index !in text.indices) return null
+        // Keep pointer moves bounded even for a long note. The evaluator caps input at 2048.
+        var left = index
+        var right = index + 1
+        while (left > 0 && index - left < 2112 && text[left - 1] != '\n') left--
+        while (right < text.length && right - index < 2112 && text[right] != '\n') right++
+        val line = text.substring(left, right)
+        if (line.none { it.isDigit() } || line.none { it in "+*/^=×÷−-" }) return null
+        val hit = index - left
+        var start = 0
+        var end = 0
+        var hasOperator = false
+        var hasValue = false
+        var endsValue = false
+        var solved = false
+        fun match(): IntRange? {
+            if (!hasOperator || !hasValue || !endsValue || hit !in start until end) return null
+            if (left + start > 0 && !text[left + start - 1].isWhitespace()) return null
+            if (left + end < text.length && !text[left + end].isWhitespace() &&
+                text[left + end] !in ".,;:!?") return null
+            return (left + start) until (left + end)
+        }
+        for (part in mathToken.findAll(line)) {
+            val at = part.range.first
+            val token = part.value
+            val value = token.first().isDigit() || token.first() == '.' || token == "pi" || token == "e" || token == "π"
+            val operator = token.first() in "+*/^=×÷−-"
+            if ((end until at).any { !line[it].isWhitespace() } ||
+                (endsValue && (value || solved))
+            ) {
+                match()?.let { return it }
+                if (hit < at) return null
+                start = at
+                hasValue = false
+                hasOperator = false
+                solved = false
+            }
+            if (operator && hasValue) hasOperator = true
+            if (token == "=") solved = true
+            hasValue = hasValue || value
+            endsValue = value || token == ")" || token == "!" || token == "%"
+            end = part.range.last + 1
+        }
+        return match()
+    }
+
+    fun dragRangeAt(text: String, index: Int, lineStart: Int, lineEnd: Int): IntRange? =
+        calculationAt(text, index) ?: wordAt(text, index, lineStart, lineEnd)
+
     fun wordDrop(text: String, offset: Int): Int {
         val at = offset.coerceIn(0, text.length)
-        val range = tokenAt(text, at) ?: return at
+        val range = calculationAt(text, at) ?: tokenAt(text, at) ?: return at
         return if (at - range.first < range.last + 1 - at) range.first else range.last + 1
     }
 

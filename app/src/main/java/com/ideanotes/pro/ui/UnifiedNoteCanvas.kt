@@ -1045,7 +1045,7 @@ fun UnifiedNoteCanvas(
                     return selection.min until selection.max
                 }
                 val line = layout.getLineForOffset(index)
-                return TextDragReorderHelper.wordAt(
+                return TextDragReorderHelper.dragRangeAt(
                     text, index, layout.getLineStart(line), layout.getLineEnd(line, visibleEnd = true)
                 )
             }
@@ -1421,7 +1421,7 @@ fun UnifiedNoteCanvas(
                         if (moved.text != snapText && latestEditBodyIfCurrent(activeNoteId, snapText, moved.text)) {
                             textFieldValue = TextFieldValue(
                                 moved.text,
-                                TextRange(moved.newSelectionStart, moved.newSelectionEnd)
+                                TextRange(moved.newSelectionEnd)
                             )
                             lastEmittedBody = moved.text
                             latestOnShowStatus("Moved selected text.")
@@ -4103,7 +4103,7 @@ fun UnifiedNoteCanvas(
                                                         if (moved.text != dragSnapshotText && latestEditBodyIfCurrent(activeNoteId, dragSnapshotText, moved.text)) {
                                                             textFieldValue = TextFieldValue(
                                                                 moved.text,
-                                                                TextRange(moved.newSelectionStart, moved.newSelectionEnd)
+                                                                TextRange(moved.newSelectionEnd)
                                                             )
                                                             lastEmittedBody = moved.text
                                                             latestOnShowStatus("Moved selected text.")
@@ -4133,13 +4133,12 @@ fun UnifiedNoteCanvas(
                                             textFieldValue.selection.start,
                                             textFieldValue.selection.end
                                         )
-                                        if (moved.text != textFieldValue.text) {
+                                        if (moved.text != textFieldValue.text && latestEditBodyIfCurrent(activeNoteId, textFieldValue.text, moved.text)) {
                                             textFieldValue = TextFieldValue(
                                                 moved.text,
-                                                TextRange(moved.newSelectionStart, moved.newSelectionEnd)
+                                                TextRange(moved.newSelectionEnd)
                                             )
                                             lastEmittedBody = moved.text
-                                            latestOnBodyChange(moved.text)
                                             latestOnShowStatus("Moved selected word left.")
                                         }
                                     },
@@ -4160,13 +4159,12 @@ fun UnifiedNoteCanvas(
                                             textFieldValue.selection.start,
                                             textFieldValue.selection.end
                                         )
-                                        if (moved.text != textFieldValue.text) {
+                                        if (moved.text != textFieldValue.text && latestEditBodyIfCurrent(activeNoteId, textFieldValue.text, moved.text)) {
                                             textFieldValue = TextFieldValue(
                                                 moved.text,
-                                                TextRange(moved.newSelectionStart, moved.newSelectionEnd)
+                                                TextRange(moved.newSelectionEnd)
                                             )
                                             lastEmittedBody = moved.text
-                                            latestOnBodyChange(moved.text)
                                             latestOnShowStatus("Moved selected word right.")
                                         }
                                     },
@@ -4187,13 +4185,12 @@ fun UnifiedNoteCanvas(
                                             textFieldValue.selection.start,
                                             textFieldValue.selection.end
                                         )
-                                        if (moved.text != textFieldValue.text) {
+                                        if (moved.text != textFieldValue.text && latestEditBodyIfCurrent(activeNoteId, textFieldValue.text, moved.text)) {
                                             textFieldValue = TextFieldValue(
                                                 moved.text,
-                                                TextRange(moved.newSelectionStart, moved.newSelectionEnd)
+                                                TextRange(moved.newSelectionEnd)
                                             )
                                             lastEmittedBody = moved.text
-                                            latestOnBodyChange(moved.text)
                                             latestOnShowStatus("Moved selected word up one line.")
                                         }
                                     },
@@ -4214,13 +4211,12 @@ fun UnifiedNoteCanvas(
                                             textFieldValue.selection.start,
                                             textFieldValue.selection.end
                                         )
-                                        if (moved.text != textFieldValue.text) {
+                                        if (moved.text != textFieldValue.text && latestEditBodyIfCurrent(activeNoteId, textFieldValue.text, moved.text)) {
                                             textFieldValue = TextFieldValue(
                                                 moved.text,
-                                                TextRange(moved.newSelectionStart, moved.newSelectionEnd)
+                                                TextRange(moved.newSelectionEnd)
                                             )
                                             lastEmittedBody = moved.text
-                                            latestOnBodyChange(moved.text)
                                             latestOnShowStatus("Moved selected word down one line.")
                                         }
                                     },
