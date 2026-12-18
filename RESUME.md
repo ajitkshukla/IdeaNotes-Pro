@@ -28,6 +28,10 @@ The default grid appears, but handwriting and typing both fail. Trace cell hit t
 
 Bugs 2–5 are user reports on the existing test baseline. Reproduction, fixes, commit IDs and regression results pending. PEN-391 received positive Lenovo feedback for scribble deletion. Keep regression coverage for it. One combined release remains planned.
 
+### Bug 6 · PEN-06 · medium · unclear Pen Shortcuts toggle
+
+User sees no obvious response when tapping Pen Shortcuts. The adjacent question mark opens the guide. At b758073 UnifiedNoteCanvas.kt uses a toggle with an unchanged label in both toolbars. Accidental disabling can stop scratch deletion. Plan explicit On/Off feedback and a distinct help action. Check both toolbar modes and e-ink contrast, guide opening without changing state, and scratch behavior before and after toggling. Fix and regression results pending.
+
 ## Latest · 3.9.1 (68) · signed Lenovo test build
 
 Resume from **fix/save-01 at b758073f4589c48d4001fec0834f1c8658a0da70**. Main remains 10368ff. Remote development only. Preserve the signing key and user data. Keep audio replay paused until the pen changes have tablet feedback.
