@@ -18,9 +18,11 @@ After moving a word the arrows and drag control remain until an unrelated tap. T
 
 On Lenovo, entering 4 + 4 = in Math inserted the calculation. Moving it broke the equation. Inspect the stored result and whether Move selects only part of the expression. Test spaced and unspaced variants, drag from each term, operator and result, undo and reopen. Preserve the entire calculation and surrounding content.
 
-### Bug 4 · BOX-04 · high · text box ignores both pen and finger
+### Bug 4 · BOX-04 · high · new text box invisible after success message, earlier input issue
 
 A new floating box shows “Type note here...” but neither stylus nor finger tap opens the keyboard. Inspect textEditingEnabled, keyboard focus and the Move overlay in AttachmentComponents.kt. Verify tap to edit, drag to reposition, visible cursor, input persistence and palm rejection after switching tools. Check that editing the box never changes the body.
+
+Lenovo retest in Pen with Write-to-Text enabled. Tapping Text Box displays “Added floating text box.” but no box is visible, so input in this mode remains unverified. At b758073 NotesViewModel.addTextBox uses the last pointer position or (40, 140) without checking the viewport. NotesCoordinator reports insertion before confirming visibility. Check for offscreen and overlapping boxes after scrolling, zooming, switching notes and repeated adds. Bring the new box into view, visibly select it and verify it can be edited. Preserve existing boxes.
 
 ### Bug 5 · TABLE-05 · closed after Lenovo retest
 
