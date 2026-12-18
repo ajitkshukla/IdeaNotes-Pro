@@ -1185,6 +1185,10 @@ fun UnifiedNoteCanvas(
                     return
                 }
                 if (latestToolMode == InkToolMode.LASSO) {
+                    // Dismiss the previous text selection even when this gesture is just a tap.
+                    if (!textFieldValue.selection.collapsed) {
+                        textFieldValue = textFieldValue.copy(selection = TextRange(textFieldValue.selection.end))
+                    }
                     val selBounds = if (lassoSelectedIndices.isNotEmpty()) {
                         LassoSelectionHelper.computeSelectionBounds(latestStrokes, lassoSelectedIndices)
                     } else {
@@ -1291,7 +1295,10 @@ fun UnifiedNoteCanvas(
                 }
                 if (latestToolMode == InkToolMode.LASSO) {
                     if (lassoDragging) {
-                        lassoDragDelta = Offset(docX - lassoDragStart.x, docY - lassoDragStart.y)
+                        val delta = Offset(docX - lassoDragStart.x, docY - lassoDragStart.y)
+                        lassoDragDelta = if (LassoInput.exceedsTap(delta.x, delta.y, zoom, density.density)) {
+                            delta
+                        } else Offset.Zero
                     } else {
                         for (h in 0 until ev.historySize) {
                             val (hx, hy) = CanvasZoomHelper.screenToDoc(
@@ -1427,12 +1434,18 @@ fun UnifiedNoteCanvas(
                         val delta = lassoDragDelta
                         lassoDragging = false
                         lassoDragDelta = Offset.Zero
-                        if (group.isNotEmpty() && hypot(delta.x, delta.y) >= 1f) {
+                        if (group.isNotEmpty() && delta != Offset.Zero) {
                             latestOnMoveStrokes(group, delta.x, delta.y)
+                        } else {
+                            lassoSelectedIndices = emptySet()
                         }
                     } else {
                         val polygon = lassoPathPoints.toList()
                         lassoPathPoints.clear()
+                        val start = polygon.firstOrNull() ?: return
+                        if (polygon.size < 3 || polygon.none {
+                                LassoInput.exceedsTap(it.x - start.x, it.y - start.y, zoom, density.density)
+                            }) return
                         val selected = LassoSelectionHelper.findStrokesInLasso(latestStrokes, polygon)
                         lassoSelectedIndices = selected
                         if (selected.isNotEmpty()) {
@@ -1454,7 +1467,8 @@ fun UnifiedNoteCanvas(
                             // Check if lasso overlaps typed text
                             val layout = textLayoutResult
                             var selectedText = false
-                            if (layout != null && textFieldValue.text.isNotEmpty() && textContentHeightPx > 0f &&
+                            if (layout != null && layout.layoutInput.text.text == textFieldValue.text &&
+                                textFieldValue.text.isNotEmpty() && textContentHeightPx > 0f &&
                                 lassoBounds.maxY >= textOriginYPx && lassoBounds.minY <= textOriginYPx + textContentHeightPx
                             ) {
                                 runCatching {
@@ -1478,8 +1492,8 @@ fun UnifiedNoteCanvas(
                                         }
                                     }
                                     if (firstHit != -1) {
-                                        val s = firstHit.coerceIn(0, text.length)
-                                        val e = (lastHit + 1).coerceIn(s, text.length)
+                                        val s = if (firstHit > 0 && text[firstHit].isLowSurrogate()) firstHit - 1 else firstHit
+                                        val e = if (lastHit < text.lastIndex && text[lastHit].isHighSurrogate()) lastHit + 2 else lastHit + 1
                                         if (s < e && text.substring(s, e).isNotBlank()) {
                                             textFieldValue = textFieldValue.copy(selection = TextRange(s, e))
                                             latestOnShowStatus("Lasso selected text — drag, nudge, or tap → Box.")
@@ -3626,11 +3640,8 @@ fun UnifiedNoteCanvas(
                                                 for (i in 1 until lassoPathPoints.size) {
                                                     reusableLassoPath.lineTo(lassoPathPoints[i].x, lassoPathPoints[i].y)
                                                 }
-                                                reusableLassoPath.close()
-                                                drawPath(
-                                                    path = reusableLassoPath,
-                                                    color = Color(0x186750A4)
-                                                )
+                                                // Only the pen-up hit test closes the polygon. A fill would
+                                                // also implicitly connect the last point back to the first.
                                                 drawPath(
                                                     path = reusableLassoPath,
                                                     color = Color(0xFF6750A4),
