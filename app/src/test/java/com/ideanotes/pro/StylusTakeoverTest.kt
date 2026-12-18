@@ -129,6 +129,25 @@ class StylusTakeoverTest {
         assertEquals(listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP), delivered)
     }
 
+    @Test fun moveExemptionAppliesOnlyToFingerDownOnAnEligibleCard() {
+        attachChild()
+        var move = true
+        view.allowCardTouch = { event -> move && event.x < 110f }
+        send(MotionEvent.ACTION_DOWN, 0, 1)
+        send(MotionEvent.ACTION_MOVE, 0, 1)
+        send(MotionEvent.ACTION_UP, 0, 1)
+        val drag = listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP)
+        assertEquals(drag, delivered)
+        // Outside the card, and again on it after leaving Move, a palm must be ignored.
+        send(MotionEvent.ACTION_DOWN, 0, 4)
+        send(MotionEvent.ACTION_UP, 0, 4)
+        move = false
+        send(MotionEvent.ACTION_DOWN, 0, 1)
+        send(MotionEvent.ACTION_UP, 0, 1)
+        assertEquals(drag, delivered)
+        assertTrue(pen.isEmpty())
+    }
+
     @Test fun penTakesOverFromChildWithInterceptionDisabled() {
         attachChild()
         mode = CanvasInputMode.TYPING
