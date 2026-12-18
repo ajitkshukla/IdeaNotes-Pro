@@ -1,6 +1,12 @@
-## 3.9.1 (68) pen hotfix · candidate under verification
+## Latest · 3.9.1 (68) · signed Lenovo test build
 
-Supersedes replay scheduling below. Remote candidate fix/pen-391 at b758073f4589c48d4001fec0834f1c8658a0da70 from 177fae1. [Actions](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/50230899880). Independent review found no remaining signing blocker for tablet testing. Independent regression and CI results pending. Keep main untouched.
+Resume from **fix/save-01 at b758073f4589c48d4001fec0834f1c8658a0da70**. Main remains 10368ff. Remote development only. Preserve the signing key and user data. Keep audio replay paused until the pen changes have tablet feedback.
+
+[Signed APK ZIP](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/50231604699/artifacts/17198143802) · [Source](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/50231604699/artifacts/17198352175) · [Candidate](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/50230899880) · [Protected verification and signing](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/50231604699)
+
+- Independent review cleared this commit for tablet testing. Independent QA passed 263 checks including both TEXT-391 reproductions. A 63-test targeted rerun passed. Both Actions runs passed 1,202 tests across seven suites with zero skips, failures or errors. Counts overlap. Both unsigned builds hashed to 6d7817863420507aa474d9d5e25007e89cb9a9e02e8feaf42238caec0a8d284b.
+- Extract IdeaNotesPro-v3.9.1.apk and update in place. Signed SHA-256 43ddcdb34bf6925b899e0cc33d209c10c48ce190e5a9a895374939c2a3c01b08. Package com.ideanotes.pro, min SDK 29, target 35. Verified APK v3, one original signing certificate SHA-256 cfc6282d5801e9356a2911cf14413efa95af4f0a1431e1f86eb2467d4c1323ce.
+- PEN-391, TEXT-391, FRAME-391 and MOVE-391 are implemented and pending physical verification. On Lenovo write 32 rapid strokes with palm resting and sidebar visible. Watch for flashes at strokes 16 and 32 and keyboard activation. Scratch one handwritten word with Pen Shortcuts enabled and Ink gestures off, check adjacent ink and Undo, then enable confirmation. Test typed words near soft wraps. Drag image and text-box bodies in Move at two zoom levels. Move an inline word by pen, cancel a drag and reopen the note after saving. No production sign-off yet.
 
 - PEN-391 (high) · User reports scratch no longer deletes a word. Pen saved scratch as fresh ink. 7c04ff7 restores Pen Shortcuts deletion with one Undo for handwriting, preserves optional Ink gestures confirmation and scores typed targets by glyph overlap. 755be38 guards against stale drafts. Eight focused tests passed before integration.
 - TEXT-391 (high, potential data loss) · QA reproduced deletion and movement of two Chinese sentences when only part of one was touched on 755be38. b758073 declines automatic edits for wrapped tokens and seven scripts without reliable whitespace boundaries. Use explicit selection instead.
@@ -10,7 +16,7 @@ Supersedes replay scheduling below. Remote candidate fix/pen-391 at b758073f4589
 
 Replay 3.10.0 is paused. Unintegrated GitHub checkpoints v310/dialog 88f6308, v310/audio 9f4697c, v310/canvas b6d90cf, v310/codec 0d31856, v310/test a3f8e9f and v310/rel f700345 are unfinished. Start from updated fix/save-01 after tablet feedback. Reserve code 69, replace stale release metadata. Wire both menus, bind each stroke to its original note, prevent conversion during recording, handle failed saves and verify backup/reopen. Include queued calculator work efd287d as described below. Re-run independent gates.
 
-## Active · 3.10.0 (68) · audio-synchronized handwriting
+## Paused · 3.10.0 (planned code 69) · audio-synchronized handwriting
 
 Feature session owns fix/replay-310 from 177fae1 including integration and signing coordination. Link new ink to local voice memos using per-stroke offsets. Keep legacy notes and playback intact. No external service. Independent review, regression tests and Actions pending. Other sessions please avoid overlapping edits.
 
