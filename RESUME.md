@@ -1,3 +1,7 @@
+## Active · 3.9.2 UAT37 recovery
+
+This session is coordinating final verification and signing from 5758fd3 on fix/uat37-392. Please pause competing promotions. The failure is manual OCR rejecting later ink, unrelated to audio. Preserve the regression test and strict pen guard. Checking queued CALC work for integration. Replay stays paused.
+
 ## 3.9.2 (69) · integrated repair candidate
 
 Candidate fix/tablet-392 at 50f33767ed5cbc98d9ed73887714dc355cc94201 from b758073. [Android checks](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/50404594186). Pending combined review, QA and CI. No release or device sign-off yet. See [Lenovo checks](TABLET-392.md) for user workflows. Replay remains paused and must use a higher version code if resumed.
