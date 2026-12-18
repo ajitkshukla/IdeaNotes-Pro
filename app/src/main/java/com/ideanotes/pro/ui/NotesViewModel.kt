@@ -422,6 +422,17 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
         return true
     }
 
+    internal fun moveBodyText(owner: Long?, before: String, after: String): Boolean {
+        val now = uiState.value
+        if (owner == null || owner != now.activeNoteId || before != now.body || now.isSyncingDrive) {
+            showStatus("The note changed. Please drag again.")
+            return false
+        }
+        coordinator.updateBodyInMemory(after)
+        scheduleDebouncedAutosave()
+        return true
+    }
+
     fun updateBody(body: String) {
         var finalBody = body
         if (CoreExtensionId.TEMPLATES.id in _enabledCoreExtensions.value &&

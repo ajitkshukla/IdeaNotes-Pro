@@ -15,6 +15,22 @@ object TextDragReorderHelper {
     private val NO_SPACE_BEFORE_CHARS = setOf('.', ',', ';', ':', '!', '?', ')', ']', '}')
     private val NO_SPACE_AFTER_CHARS = setOf('(', '[', '{')
 
+    // Snapping to token edges prevents a pen drop from splitting a word or emoji.
+    fun wordAt(text: String, index: Int): IntRange? {
+        if (index !in text.indices || text[index].isWhitespace()) return null
+        var first = index
+        var end = index + 1
+        while (first > 0 && !text[first - 1].isWhitespace()) first--
+        while (end < text.length && !text[end].isWhitespace()) end++
+        return first until end
+    }
+
+    fun wordDrop(text: String, offset: Int): Int {
+        val at = offset.coerceIn(0, text.length)
+        val range = wordAt(text, at) ?: return at
+        return if (at - range.first < range.last + 1 - at) range.first else range.last + 1
+    }
+
     fun moveSelectedRange(
         text: String,
         selStart: Int,

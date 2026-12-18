@@ -227,6 +227,9 @@ private val inkPalette = listOf(
 fun UnifiedNoteCanvas(
     bodyText: String,
     onBodyChange: (String) -> Unit,
+    onMoveBodyText: (Long?, String, String) -> Boolean = { _, before, after ->
+        if (before == bodyText) { onBodyChange(after); true } else false
+    },
     paperTemplate: PaperTemplate = PaperTemplate.RULED,
     attachments: List<AttachmentEntity> = emptyList(),
     playingAudioUri: String? = null,
@@ -706,6 +709,7 @@ fun UnifiedNoteCanvas(
     val latestOnShowStatus by rememberUpdatedState(onShowStatus)
     val latestStrokes by rememberUpdatedState(strokes)
     val latestPageHeightDp by rememberUpdatedState(dynamicPageHeightDp)
+    val latestMoveBodyText by rememberUpdatedState(onMoveBodyText)
     val latestOnBodyChange by rememberUpdatedState(onBodyChange)
     val latestAttachments by rememberUpdatedState(attachments)
     val latestPlayingAudioUri by rememberUpdatedState(playingAudioUri)
@@ -1009,6 +1013,26 @@ fun UnifiedNoteCanvas(
         return false
     }
 
+    fun moveWordAt(ev: MotionEvent, docX: Float, docY: Float): IntRange? {
+        if (ev.getToolType(0) != MotionEvent.TOOL_TYPE_STYLUS) return null
+        val layout = latestTextLayout ?: return null
+        val text = latestTextFieldValue.text
+        if (text.isEmpty() || layout.layoutInput.text.text != text) return null
+        val local = Offset(docX - textPadStartPx, docY - latestTextOriginYPx)
+        val offset = layout.getOffsetForPosition(local)
+        // Cursor positions can point just after the glyph under the pen.
+        for (index in offset downTo offset - 1) {
+            if (index in text.indices && layout.getBoundingBox(index).contains(local)) {
+                val selection = latestTextFieldValue.selection
+                if (!selection.collapsed && index in selection.min until selection.max) {
+                    return selection.min until selection.max
+                }
+                return TextDragReorderHelper.wordAt(text, index)
+            }
+        }
+        return null
+    }
+
     fun shouldInterceptMotion(ev: MotionEvent): Boolean {
         if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
             // Includes synthetic pen-down when a palm was already resting on the page.
@@ -1080,7 +1104,8 @@ fun UnifiedNoteCanvas(
         // In Move mode, never hijack touches inside an image card so dragging images works seamlessly
         if (latestToolMode == InkToolMode.MOVE && (isOverImageCard(docX, docY) || isOverTableCard(docX, docY))) return false
         return when {
-            latestToolMode == InkToolMode.MOVE -> latestOnFindStrokeGroup(docX, docY).isNotEmpty()
+            latestToolMode == InkToolMode.MOVE -> latestOnFindStrokeGroup(docX, docY).isNotEmpty() ||
+                moveWordAt(ev, docX, docY) != null
             latestToolMode == InkToolMode.LASSO -> true
             latestPalmRejection -> isStylusOrEraserEvent(ev)
             else -> true
@@ -1173,6 +1198,18 @@ fun UnifiedNoteCanvas(
 
                 if (latestToolMode == InkToolMode.MOVE) {
                     val group = latestOnFindStrokeGroup(docX, docY)
+                    if (group.isEmpty()) {
+                        val word = moveWordAt(ev, docX, docY) ?: return
+                        directTextDragging = true
+                        directTextDownDoc = Offset(docX, docY)
+                        dragSnapshotText = latestTextFieldValue.text
+                        dragSnapshotSelStart = word.first
+                        dragSnapshotSelEnd = word.last + 1
+                        textDropOffset = null
+                        isDraggingSelectedText = true
+                        dragGhostPosInSurface = Offset(ev.x, ev.y)
+                        return
+                    }
                     draggingIndices = group
                     dragDelta = Offset.Zero
                     dragStartDocPos = Offset(docX, docY)
@@ -1228,7 +1265,10 @@ fun UnifiedNoteCanvas(
                                     (docY - textOriginYPx).coerceIn(0f, layout.size.height.toFloat().coerceAtLeast(0f))
                                 )
                             )
-                        }.getOrNull()
+                        }.getOrNull()?.let { offset ->
+                            if (latestToolMode == InkToolMode.MOVE) TextDragReorderHelper.wordDrop(dragSnapshotText, offset)
+                            else offset
+                        }
                     } else {
                         null
                     }
@@ -1342,13 +1382,12 @@ fun UnifiedNoteCanvas(
                     textDropOffset = null
                     if (movedDist >= 14f && dropOff != null) {
                         val moved = TextDragReorderHelper.moveSelectedRange(snapText, snapS, snapE, dropOff)
-                        if (moved.text != snapText) {
+                        if (moved.text != snapText && latestMoveBodyText(activeNoteId, snapText, moved.text)) {
                             textFieldValue = TextFieldValue(
                                 moved.text,
                                 TextRange(moved.newSelectionStart, moved.newSelectionEnd)
                             )
                             lastEmittedBody = moved.text
-                            latestOnBodyChange(moved.text)
                             latestOnShowStatus("Moved selected text.")
                         }
                     } else if (movedDist < 14f) {
@@ -3984,13 +4023,12 @@ fun UnifiedNoteCanvas(
                                                             dragSnapshotSelEnd,
                                                             drop
                                                         )
-                                                        if (moved.text != dragSnapshotText) {
+                                                        if (moved.text != dragSnapshotText && latestMoveBodyText(activeNoteId, dragSnapshotText, moved.text)) {
                                                             textFieldValue = TextFieldValue(
                                                                 moved.text,
                                                                 TextRange(moved.newSelectionStart, moved.newSelectionEnd)
                                                             )
                                                             lastEmittedBody = moved.text
-                                                            latestOnBodyChange(moved.text)
                                                             latestOnShowStatus("Moved selected text.")
                                                         }
                                                     }
