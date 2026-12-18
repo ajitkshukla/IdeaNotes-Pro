@@ -1802,7 +1802,7 @@ fun UnifiedNoteCanvas(
                     val committed = when {
                         isDrawMode && tidyThisStroke -> FreehandShape.tidy(finishedStroke)
                         latestToolMode == InkToolMode.PEN && tidyThisStroke ->
-                            PenShape.recognize(finishedStroke, density.density * zoom)
+                            PenShape.recognize(finishedStroke, density.density, zoom)
                         else -> finishedStroke
                     }
                     latestOnStrokeCompleted(committed)

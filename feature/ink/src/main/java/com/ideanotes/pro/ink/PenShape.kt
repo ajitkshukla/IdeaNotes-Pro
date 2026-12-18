@@ -4,7 +4,9 @@ import kotlin.math.hypot
 
 /** Only large stylus marks qualify in Pen. Small letters, dots and operators remain handwriting. */
 object PenShape {
-    fun recognize(stroke: InkStroke, pixelsPerDp: Float): InkStroke {
+    fun recognize(stroke: InkStroke, density: Float, zoom: Float = 1f): InkStroke {
+        if (!zoom.isFinite() || zoom <= 0f) return stroke
+        val pixelsPerDp = density / zoom
         if (stroke.isDrawing || stroke.isShape || stroke.isHighlighter ||
             !pixelsPerDp.isFinite() || pixelsPerDp <= 0f
         ) return stroke

@@ -28,6 +28,14 @@ class PenShapeTest {
         assertTrue(engine.ocrStrokes().isEmpty())
     }
 
+    @Test fun zoomPreservesVisualSizeThreshold() {
+        for (zoom in listOf(0.5f, 1f, 2f, 3f)) {
+            assertTrue(PenShape.recognize(circle(100f / zoom), 2f, zoom).isShape)
+            val small = circle(32f / zoom)
+            assertSame(small, PenShape.recognize(small, 2f, zoom))
+        }
+    }
+
     @Test fun leaveSmallLettersAndAmbiguousInkUntouched() {
         val big = circle(100f)
         for (stroke in listOf(circle(32f), line(110f), big.copy(isHighlighter = true),
