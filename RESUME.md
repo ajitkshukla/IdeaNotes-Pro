@@ -22,11 +22,11 @@ On Lenovo, entering 4 + 4 = in Math inserted the calculation. Moving it broke th
 
 A new floating box shows “Type note here...” but neither stylus nor finger tap opens the keyboard. Inspect textEditingEnabled, keyboard focus and the Move overlay in AttachmentComponents.kt. Verify tap to edit, drag to reposition, visible cursor, input persistence and palm rejection after switching tools. Check that editing the box never changes the body.
 
-### Bug 5 · TABLE-05 · high · 3×3 table accepts neither pen nor typing
+### Bug 5 · TABLE-05 · closed after Lenovo retest
 
-The default grid appears, but handwriting and typing both fail. Trace cell hit testing, stylus interception, focus, keyboard and tool state independently from the text box. Test pen writing and keyboard input across all nine cells, switching cells, zoom, saving and reopening. Verify no spill into the body or adjacent cells.
+The user confirmed that Move was selected and that switching to Pen restored writing in the 3×3 table. No table fix required for this report. Keyboard entry was not separately confirmed. Keep mode switching and keyboard input in regression coverage. Consider a clearer Move indicator. Bug 4 remains separate pending a text-box retest in Pen mode.
 
-Bugs 2–5 are user reports on the existing test baseline. Reproduction, fixes, commit IDs and regression results pending. PEN-391 received positive Lenovo feedback for scribble deletion. Keep regression coverage for it. One combined release remains planned.
+Bugs 2–4 remain open. PEN-391 received positive Lenovo feedback for scribble deletion. Keep regression coverage for it. One combined release remains planned.
 
 ### Bug 6 · PEN-06 · medium · unclear Pen Shortcuts toggle
 
