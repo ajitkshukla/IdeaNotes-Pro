@@ -199,7 +199,7 @@ class AudioNoteRecorder(context: Context) {
 
     fun pausePlayback(): Boolean = synchronized(lock) {
         val current = player ?: return false
-        if (!isPrepared || !current.isPlaying) return false
+        if (!isPrepared || !runCatching { current.isPlaying }.getOrDefault(false)) return false
         val paused = runCatching {
             current.pause()
             true
@@ -250,7 +250,7 @@ class AudioNoteRecorder(context: Context) {
         val dur = runCatching { current.duration }.getOrDefault(0).coerceAtLeast(0)
         val clamped = clampSeekPositionMs(positionMs, dur)
         val sought = runCatching {
-            current.seekTo(clamped)
+            current.seekTo(clamped.toLong(), MediaPlayer.SEEK_CLOSEST)
             true
         }.getOrDefault(false)
         if (sought) {

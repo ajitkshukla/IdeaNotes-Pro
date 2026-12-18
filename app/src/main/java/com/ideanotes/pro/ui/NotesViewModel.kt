@@ -2,6 +2,7 @@ package com.ideanotes.pro.ui
 
 import android.app.Application
 import android.net.Uri
+import android.os.SystemClock
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -84,6 +85,9 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
     private val extensionStore = ExtensionPreferencesStore(application)
     val driveBackup = DriveBackupManager(application)
     private val audioRecorder = AudioNoteRecorder(application)
+    internal val audioPlayback = audioRecorder.playbackState
+    private var playbackNoteId: Long? = null
+    private var memoCapture: MemoCapture? = null
 
     private val localLlmManager = LocalLlmModelManager(application, settingsStore)
     private val localLlmClient = LocalLlmAssistantClient(application) {
@@ -256,6 +260,7 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun cancelNoteScopedJobs() {
+        uiState.value.playingAudioUri?.let(::stopReplay)
         activeAiJob?.cancel()
         activeAiJob = null
         previewJob?.cancel()
@@ -270,6 +275,7 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
         if (!uiState.value.isRecordingAudio && recordingNoteId == null) return
         val targetNoteId = recordingNoteId ?: uiState.value.activeNoteId
         recordingNoteId = null
+        memoCapture = null
         val recordedFile = audioRecorder.stopRecording()
         coordinator.setRecordingAudio(false)
         if (recordedFile == null) {
@@ -382,10 +388,7 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
             val playingUri = uiState.value.playingAudioUri
             if (playingUri != null) {
                 val noteAttachments = repository.getAttachmentsForNote(note.id)
-                if (noteAttachments.any { it.uriOrUrl == playingUri }) {
-                    audioRecorder.stopPlayback()
-                    coordinator.setPlayingAudioUri(null)
-                }
+                if (noteAttachments.any { it.uriOrUrl == playingUri }) stopReplay(playingUri)
             }
             if (!flushAutosaveInternal()) return@launch
             coordinator.deleteNote(note)
@@ -973,10 +976,17 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
 
     fun closePdfDocument() = coordinator.closePdfDocument()
 
-    fun addStroke(stroke: InkStroke) {
+    fun addStroke(stroke: InkStroke, ownerNoteId: Long? = uiState.value.activeNoteId) {
+        val state = uiState.value
+        if (ownerNoteId != state.activeNoteId) return
+        // Freeze the recording association at pen-up, before a save or note switch can suspend.
+        val captured = if (state.isRecordingAudio) {
+            memoCapture?.link(ownerNoteId, stroke, SystemClock.uptimeMillis()) ?: stroke
+        } else stroke
         previewJob?.cancel()
         viewModelScope.launch {
-            coordinator.addStroke(stroke)
+            if (ownerNoteId != uiState.value.activeNoteId) return@launch
+            coordinator.addStroke(captured)
             scheduleLivePreview()
         }
     }
@@ -1283,8 +1293,7 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
         if (attachment.type == AttachmentType.AUDIO.name &&
             uiState.value.playingAudioUri == attachment.uriOrUrl
         ) {
-            audioRecorder.stopPlayback()
-            coordinator.setPlayingAudioUri(null)
+            stopReplay(attachment.uriOrUrl)
         }
         viewModelScope.launch { coordinator.removeAttachment(attachment) }
     }
@@ -1295,15 +1304,16 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             val targetNoteId = coordinator.tryBeginMemo() ?: return
             runCatching {
-                audioRecorder.stopPlayback()
-                coordinator.setPlayingAudioUri(null)
-                audioRecorder.startRecording {
+                uiState.value.playingAudioUri?.let(::stopReplay)
+                val file = audioRecorder.startRecording {
                     stopActiveRecordingIfNeeded()
                 }
+                memoCapture = MemoCapture(targetNoteId, file.name, SystemClock.uptimeMillis())
                 recordingNoteId = targetNoteId
                 coordinator.showStatus("Recording voice memo...")
             }.onFailure { err ->
                 recordingNoteId = null
+                memoCapture = null
                 coordinator.setRecordingAudio(false)
                 coordinator.showStatus(
                     if (err is SecurityException) "Allow microphone access in app settings, then try again."
@@ -1318,20 +1328,52 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
             stopActiveRecordingIfNeeded()
         }
         if (uiState.value.playingAudioUri == uri) {
-            audioRecorder.stopPlayback()
-            coordinator.setPlayingAudioUri(null)
+            stopReplay(uri)
         } else {
+            playbackNoteId = uiState.value.activeNoteId
             coordinator.setPlayingAudioUri(uri)
             audioRecorder.playAudio(
                 uri,
                 onError = { msg -> coordinator.showStatus(msg) },
                 onFinished = {
                     if (uiState.value.playingAudioUri == uri) {
+                        playbackNoteId = null
                         coordinator.setPlayingAudioUri(null)
                     }
                 }
             )
         }
+    }
+
+    // All transport commands originate on the main thread. Ignore a stale dialog
+    // after a different attachment starts playing or the editor changes notes.
+    private fun ownsReplay(uri: String): Boolean {
+        val state = uiState.value
+        return !state.isRecordingAudio && state.activeNoteId != null &&
+            state.activeNoteId == playbackNoteId && state.playingAudioUri == uri &&
+            audioPlayback.value.activeUri == uri
+    }
+
+    internal fun replayPosition(uri: String): Int =
+        if (ownsReplay(uri)) audioRecorder.currentPositionMs() else 0
+
+    internal fun pauseReplay(uri: String) {
+        if (ownsReplay(uri)) audioRecorder.pausePlayback()
+    }
+
+    internal fun resumeReplay(uri: String) {
+        if (ownsReplay(uri)) audioRecorder.resumePlayback()
+    }
+
+    internal fun seekReplay(uri: String, positionMs: Int) {
+        if (ownsReplay(uri)) audioRecorder.seekTo(positionMs)
+    }
+
+    internal fun stopReplay(uri: String) {
+        if (uiState.value.playingAudioUri != uri) return
+        audioRecorder.stopPlayback()
+        playbackNoteId = null
+        coordinator.setPlayingAudioUri(null)
     }
 
     fun askAi(prompt: String) {
