@@ -1039,7 +1039,10 @@ fun UnifiedNoteCanvas(
                 if (!selection.collapsed && index in selection.min until selection.max) {
                     return selection.min until selection.max
                 }
-                return TextDragReorderHelper.wordAt(text, index)
+                val line = layout.getLineForOffset(index)
+                return TextDragReorderHelper.wordAt(
+                    text, index, layout.getLineStart(line), layout.getLineEnd(line, visibleEnd = true)
+                )
             }
         }
         return null

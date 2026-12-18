@@ -167,7 +167,8 @@ object TextFormattingHelper {
                 target = index
             }
         }
-        return if (target < 0) null else eraseWordRange(text, target, target + 1)
+        val word = TextDragReorderHelper.wordAt(text, target, lineStart, lineEnd) ?: return null
+        return eraseWordRange(text, word.first, word.last + 1)
     }
 
     private fun stripListPrefix(trimmed: String): String {

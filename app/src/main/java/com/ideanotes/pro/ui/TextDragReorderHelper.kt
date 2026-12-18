@@ -16,7 +16,7 @@ object TextDragReorderHelper {
     private val NO_SPACE_AFTER_CHARS = setOf('(', '[', '{')
 
     // Snapping to token edges prevents a pen drop from splitting a word or emoji.
-    fun wordAt(text: String, index: Int): IntRange? {
+    private fun tokenAt(text: String, index: Int): IntRange? {
         if (index !in text.indices || text[index].isWhitespace()) return null
         var first = index
         var end = index + 1
@@ -25,9 +25,28 @@ object TextDragReorderHelper {
         return first until end
     }
 
+    // A whitespace token can span several visual lines or an entire sentence.
+    // Require explicit selection when a single word cannot be identified safely.
+    fun wordAt(text: String, index: Int, lineStart: Int = 0, lineEnd: Int = text.length): IntRange? {
+        val range = tokenAt(text, index) ?: return null
+        if (range.first < lineStart || range.last >= lineEnd) return null
+        var position = range.first
+        while (position <= range.last) {
+            val code = text.codePointAt(position)
+            when (Character.UnicodeScript.of(code)) {
+                Character.UnicodeScript.HAN, Character.UnicodeScript.HIRAGANA,
+                Character.UnicodeScript.KATAKANA, Character.UnicodeScript.THAI,
+                Character.UnicodeScript.LAO, Character.UnicodeScript.KHMER,
+                Character.UnicodeScript.MYANMAR -> return null
+                else -> position += Character.charCount(code)
+            }
+        }
+        return range
+    }
+
     fun wordDrop(text: String, offset: Int): Int {
         val at = offset.coerceIn(0, text.length)
-        val range = wordAt(text, at) ?: return at
+        val range = tokenAt(text, at) ?: return at
         return if (at - range.first < range.last + 1 - at) range.first else range.last + 1
     }
 
