@@ -1055,7 +1055,23 @@ class NotesCoordinator(
         fun currentDraft(): Boolean {
             val now = _uiState.value
             if (originVersion != selectionVersion.get() || source.activeNoteId != now.activeNoteId) return false
-            if (source.strokes !== now.strokes || (insertAtOffset != null && source.body != now.body)) return false
+            if (insertAtOffset != null && source.body != now.body) return false
+            if (source.strokes !== now.strokes) {
+                // Manual OCR may finish after new strokes were appended. InkEngine
+                // snapshots copy the list but retain the original stroke references.
+                val original = source.strokes
+                val current = now.strokes
+                if (pen != null || current.size <= original.size) return false
+                if (original.indices.any { original[it] !== current[it] }) return false
+
+                // deleteStrokeReferences removes every occurrence of a target.
+                // Reject an appended alias rather than deleting new ink.
+                val identities = java.util.Collections.newSetFromMap(
+                    java.util.IdentityHashMap<InkStroke, Boolean>()
+                )
+                identities.addAll(original)
+                if ((original.size until current.size).any { current[it] in identities }) return false
+            }
             if (pen == null) return true
             val anchor = pen.target
             return allowed != null && pen.stillCurrent() && anchor.owner == now.activeNoteId &&

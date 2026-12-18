@@ -1042,4 +1042,70 @@ class SaveCancellationRegressionTest {
         assertEquals(a.id, editor.uiState.value.activeNoteId)
         assertEquals(before, stored.getBackupSnapshot())
     }
+
+    @Test
+    fun manualOcrKeepsEqualLookingAppendByIdentity() = runTest {
+        val gate = Gate()
+        val editor = editor(recognition = {
+            gate.pause()
+            Result.success("recognized")
+        })
+        val original = sampleStroke(1f, 10L)
+        val later = original.copy()
+        editor.addStroke(original)
+        val conversion = async { editor.commitHandwritingPreview(forceFreshRecognition = true) }
+        gate.entered.await()
+        editor.addStroke(later)
+        gate.release.complete(Unit)
+        assertEquals("recognized", conversion.await().getOrThrow())
+        assertTrue(editor.matchesReviewedInk(listOf(later)))
+        val saved = requireNotNull(stored.getNoteById(a.id))
+        assertEquals("original\nrecognized", saved.body)
+        assertEquals(listOf(later), StrokeJsonCodec.decode(saved.inkStrokesJson))
+    }
+
+    @Test
+    fun manualOcrRejectsReplacedOriginalEvenWithNewInk() = runTest {
+        val gate = Gate()
+        val editor = editor(recognition = {
+            gate.pause()
+            Result.success("stale")
+        })
+        val original = sampleStroke(1f, 10L)
+        val replacement = original.copy()
+        val later = sampleStroke(50f, 30L)
+        editor.addStroke(original)
+        val conversion = async { editor.commitHandwritingPreview(forceFreshRecognition = true) }
+        gate.entered.await()
+        editor.deleteSelectedStrokes(setOf(0))
+        editor.addStroke(replacement)
+        editor.addStroke(later)
+        gate.release.complete(Unit)
+        assertEquals("", conversion.await().getOrThrow())
+        assertEquals(a.body, editor.uiState.value.body)
+        assertTrue(editor.matchesReviewedInk(listOf(replacement, later)))
+    }
+
+    @Test
+    fun penConversionRejectsAppendedInkEvenWithCurrentAnchor() = runTest {
+        val gate = Gate()
+        val editor = editor(recognition = {
+            gate.pause()
+            Result.success("stale")
+        })
+        val original = sampleStroke(1f, 10L)
+        val later = sampleStroke(50f, 30L)
+        editor.addStroke(original)
+        val target = PenInsertion(a.id, a.body, 0).append(original)
+        val request = PenConversion(target) { true }
+        val conversion = async {
+            editor.commitHandwritingPreview(target.offset, forceFreshRecognition = true, pen = request)
+        }
+        gate.entered.await()
+        editor.addStroke(later)
+        gate.release.complete(Unit)
+        assertEquals("", conversion.await().getOrThrow())
+        assertEquals(a.body, editor.uiState.value.body)
+        assertTrue(editor.matchesReviewedInk(listOf(original, later)))
+    }
 }

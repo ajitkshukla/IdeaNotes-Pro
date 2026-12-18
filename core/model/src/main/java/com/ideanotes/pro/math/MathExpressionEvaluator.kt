@@ -17,7 +17,11 @@ data class MathResult(
     val normalizedExpression: String,
     val formattedResult: String,
     val numericValue: Double
-)
+) {
+    /** An unrounded literal for use in a subsequent calculation. */
+    val reusableResult: String
+        get() = MathExpressionEvaluator.reusableLiteral(numericValue)
+}
 
 /**
  * Pure-Kotlin handwritten math normalizer and recursive-descent expression evaluator
@@ -90,6 +94,13 @@ object MathExpressionEvaluator {
             .replace("Π", "pi")
 
         // Convert Unicode superscripts (e.g., 5² -> 5^2, 10⁻³ -> 10^-3)
+        // Validate before flattening so 2²3 cannot silently become 2^23.
+        for (run in UNICODE_SUPERSCRIPT_REGEX.findAll(s)) {
+            val digits = run.value.drop(if (run.value.first() in "⁺⁻") 1 else 0)
+            val next = s.getOrNull(run.range.last + 1)
+            if (digits.isEmpty() || digits.any { it in "⁺⁻" } ||
+                next == '.' || next?.isDigit() == true) return ""
+        }
         s = UNICODE_SUPERSCRIPT_REGEX.replace(s) { match ->
             val mapped = buildString(match.value.length) {
                 for (ch in match.value) {
@@ -191,20 +202,24 @@ object MathExpressionEvaluator {
     }
 
     internal fun formatNumber(value: Double): String {
+        val magnitude = abs(value)
+        if (!value.isFinite() || magnitude < 0.001 || magnitude >= 1e15) {
+            return reusableLiteral(value)
+        }
+        return BigDecimal.valueOf(value)
+            .setScale(6, RoundingMode.HALF_UP)
+            .stripTrailingZeros()
+            .toPlainString()
+    }
+
+    internal fun reusableLiteral(value: Double): String {
         if (!value.isFinite()) return value.toString()
         if (value == 0.0) return "0"
 
-        val absVal = abs(value)
-        if (absVal >= 1e15 || absVal < 1e-6) {
-            return String.format(Locale.US, "%.6g", value)
-        }
-
-        val rounded = BigDecimal.valueOf(value)
-            .setScale(6, RoundingMode.HALF_UP)
-            .stripTrailingZeros()
-
-        val plain = rounded.toPlainString()
-        return if (plain == "-0") "0" else plain
+        val decimal = BigDecimal.valueOf(value).stripTrailingZeros()
+        val magnitude = abs(value)
+        return if (magnitude >= 1e-6 && magnitude < 1e15) decimal.toPlainString()
+        else decimal.toString()
     }
 
     private enum class TokenType {
@@ -295,6 +310,9 @@ object MathExpressionEvaluator {
                     val parsed = numStr.toDoubleOrNull()
                         ?: throw IllegalArgumentException("Invalid number literal: '$numStr'")
                     require(parsed.isFinite()) { "Number is too large." }
+                    if (parsed == 0.0 && numStr.takeWhile { it != 'e' && it != 'E' }.any { it in '1'..'9' }) {
+                        throw ArithmeticException("Number is too small.")
+                    }
                     tokens.add(Token(TokenType.NUMBER, numStr, parsed))
                 }
                 ch.isLetter() -> {
@@ -364,13 +382,19 @@ object MathExpressionEvaluator {
             }
         }
 
+        private fun checkedResult(result: Double, canBeZero: Boolean): Double {
+            if (result == 0.0 && !canBeZero) throw ArithmeticException("Arithmetic underflow.")
+            return result
+        }
+
         private fun parseTerm(): Double {
             var left = parseUnary()
             while (true) {
                 when (peek()?.type) {
                     TokenType.STAR -> {
                         consume()
-                        left *= parseUnary()
+                        val right = parseUnary()
+                        left = checkedResult(left * right, left == 0.0 || right == 0.0)
                     }
                     TokenType.SLASH -> {
                         consume()
@@ -378,7 +402,7 @@ object MathExpressionEvaluator {
                         if (right == 0.0) {
                             throw ArithmeticException("Division by zero.")
                         }
-                        left /= right
+                        left = checkedResult(left / right, left == 0.0)
                     }
                     TokenType.PERCENT -> {
                         consume()
@@ -422,7 +446,7 @@ object MathExpressionEvaluator {
                 if (!powered.isFinite()) {
                     throw ArithmeticException("Power result is not finite.")
                 }
-                return powered
+                return checkedResult(powered, base == 0.0)
             }
             return base
         }
@@ -443,7 +467,7 @@ object MathExpressionEvaluator {
             }
             while (peek()?.type == TokenType.PERCENT && !isBinaryModuloFollowing()) {
                 consume()
-                value /= 100.0
+                value = checkedResult(value / 100.0, value == 0.0)
             }
             return value
         }
