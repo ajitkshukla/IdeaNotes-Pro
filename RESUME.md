@@ -1,3 +1,15 @@
+## 3.9.2 (69) · integrated repair candidate
+
+Candidate fix/tablet-392 at 50f33767ed5cbc98d9ed73887714dc355cc94201 from b758073. [Android checks](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/50404594186). Pending combined review, QA and CI. No release or device sign-off yet. See [Lenovo checks](TABLET-392.md) for user workflows. Replay remains paused and must use a higher version code if resumed.
+
+- CARET-01 · 50f3376 anchors each phrase to a pen tap or its first stroke. Checks owner, draft and ink before replacing recognized strokes. Body text flows in paragraphs. Use a floating text box for free positioning.
+- MOVE-02 and MATH-03 · eff23a4 collapses moved selections and groups numeric expressions. Twelve focused checks passed. Arbitrary symbolic math grouping remains outside this numeric heuristic.
+- BOX-04 and TABLE-07 · 02b8e7b places new boxes in the viewport, enables deliberate taps to edit, separates table dismissal and deletion. Four policy tests passed. TABLE-05 closed by Lenovo user in Pen mode.
+- PEN-06 and HIGHLIGHT-09 · ef3387c makes shortcut state explicit and increases toolbar targets. Tool strips stop flinging after release. Eight focused checks passed. Intermittent misses remain unconfirmed on hardware.
+- LASSO-08 · fb768c9 removes premature closure, dismisses selection on tap and filters jitter. Three focused tests and independent probes passed.
+- SHAPE-10 and SHAPE-11 · a7a3053 adds opt-in Pen auto shapes and single shape deletion by tapping its outline in Move. Seven focused tests passed. Review caught a zoom issue fixed in 7eff44d with new zoom coverage. Large letter-like marks may still fit when enabled.
+- SAVE-392 · 64443de protects added and moved strokes on failed saves. The partial integration passed 143 JVM tests including retry and reopen. Release metadata a11764e preserves the original pin. Test counts overlap.
+
 ## Open · combined tablet repair pass
 
 Collect remaining reports before cutting a single candidate from fix/save-01 at b758073f4589c48d4001fec0834f1c8658a0da70. No per-issue APK. Keep replay paused. Group issues by shared cause, prioritize lost edits, wrong-note writes and concurrent changes. Assign isolated fixes, record each commit and regression result here. Require independent review, QA and all Actions suites on the integrated commit before protected signing. Preserve the original certificate and data. Leave main untouched.
