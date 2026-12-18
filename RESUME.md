@@ -1,3 +1,15 @@
+## Open · combined tablet repair pass
+
+Collect remaining reports before cutting a single candidate from fix/save-01 at b758073f4589c48d4001fec0834f1c8658a0da70. No per-issue APK. Keep replay paused. Group issues by shared cause, prioritize lost edits, wrong-note writes and concurrent changes. Assign isolated fixes, record each commit and regression result here. Require independent review, QA and all Actions suites on the integrated commit before protected signing. Preserve the original certificate and data. Leave main untouched.
+
+### CARET-01 · high · wrong insertion point after Move · open
+
+- Lenovo report on the 3.9.1 baseline. Move typed text, switch to Pen with Write-to-Text enabled, then write elsewhere. The app reports insertion at the cursor. No cursor is visible or repositionable and the recognized text lands unexpectedly.
+- Source evidence at b758073 in UnifiedNoteCanvas.kt. Move retains a selection around the relocated text (1401). Idle conversion falls back to selection.end (1145). The custom drop caret draws only during dragging (3726). NotesCoordinator.kt inserts at that offset (1185). No hardware reproduction yet.
+- Proposed behavior. Detach the old Move selection. Show a high-contrast insertion marker in Write-to-Text before conversion. A pen tap places it without opening the keyboard. Without an explicit target, use the first stroke position for each new phrase. Keep that target steady through pauses within a phrase, dots and double-taps. Make blank-space placement explicit, distinguishing flowing body text from free-positioned text boxes. Never silently insert at an old offset.
+- Guard the note, draft and target during recognition. If stale, retain ink for retry. Test delayed recognition, changing notes, typing concurrently, undo, reopen, selection changes, zoom, scrolling, wrapped text, blank pages and attachments. Check ordinary ink, scratch, palm rejection, keyboard and frame stability together. Verify on Lenovo before production sign-off.
+- Fix commit and test results pending. Planning only. Add subsequent reports here before finalizing the batch.
+
 ## Latest · 3.9.1 (68) · signed Lenovo test build
 
 Resume from **fix/save-01 at b758073f4589c48d4001fec0834f1c8658a0da70**. Main remains 10368ff. Remote development only. Preserve the signing key and user data. Keep audio replay paused until the pen changes have tablet feedback.
