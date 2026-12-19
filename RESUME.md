@@ -1,6 +1,20 @@
-## Active · 3.9.4 (71) · auto shape classification
+## 3.9.4 (71) · signed Auto shapes tablet build
 
-This session owns fix/polygons-394 and signing. POLY-394 handles rectangles incorrectly turning into ovals and missing triangles reported on the Lenovo. Please avoid concurrent promotion. Replay stays paused.
+[APK ZIP](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/50439599419/artifacts/17289753784) · [Source ZIP](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/50439599419/artifacts/17290375755) · [Candidate](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/50439034596) · [Protected signing](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/50439599419)
+
+**Continue from [07ec290](https://github.com/ajitkshukla/IdeaNotes-Pro/commit/07ec290d4faf4c23799bba4104d253cb1d2dd314)** on fix/save-01 and fix/polygons-394. This supersedes older checkpoints. Main untouched. Ownership released. Use a version code above 71 next. Audio replay remains paused pending tablet feedback.
+
+- POLY-394 · Lenovo feedback showed Auto shapes enabled in Pen. A tilted box could satisfy oval scoring, and automatic fitting had no triangle branch. PolygonFit now tests three or four straight sides, corners and winding before oval fitting in Pen and Draw. Handles a start along an edge and either direction. Keeps triangle apex and tilted box orientation. No changes to storage, scroll routing or the manual shape tool.
+- QA found a noisy 12° box still became an oval in the first simulation. 07ec290 adjusts four-side tolerances with curvature and angle checks retained. Tests include two approximate triangle paths from the tablet screenshot, right triangles, tilted and rounded boxes, open strokes, retracing and ellipse controls. The first workflow failed resolving KSP before tests. Both independent reviewers passed the revised candidate. Simulations are separate from the JVM totals.
+- Tablet checks outstanding. Use Auto shapes On, draw each shape in one continuous stroke closing near its start, then lift. Try both directions and an edge start, rounded and tilted boxes, both triangles, ovals, open arcs, undo, save and reopen. Repeat at 100% and 200% in Pen and Draw. Confirm small writing remains handwriting. Multi-stroke assembly and retrospective conversion are outside this change. Preserve the 3.9.3 navigation checks.
+
+**UAT Sign-Off: PASS** for protected tablet testing. Both builds passed the same 1,244 tests across seven modules with zero failures, errors or skips. zipalign, apksigner v3 with one original signer and aapt2 verified com.ideanotes.pro 3.9.4 (71), minimum 29, target and compile 35. Room unchanged at v4.
+
+- Both unsigned APKs SHA-256 `9c8588c9cbf4a3a544bc34ab18473dcf4a5e8bf67716daae1a58ac3ca6361515`
+- Signed APK SHA-256 `87a372bec0d20d40d0e0217785595beaf97c527fe5e42555ee2bea7aab78f4b6`
+- Certificate SHA-256 `cfc6282d5801e9356a2911cf14413efa95af4f0a1431e1f86eb2467d4c1323ce`
+
+---
 
 ## 3.9.3 (70) · signed navigation and Auto shapes tablet build
 
