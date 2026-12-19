@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -74,6 +75,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.OpenWith
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
@@ -173,6 +175,8 @@ import com.ideanotes.pro.ink.PenShape
 import com.ideanotes.pro.ink.ShapeTarget
 import com.ideanotes.pro.ink.ShapeKind
 import com.ideanotes.pro.ink.ShapeDrag
+import com.ideanotes.pro.ink.ShapeResizeHandle
+import com.ideanotes.pro.ink.ShapeResizeHelper
 import com.ideanotes.pro.ink.StylusDoubleTapDetector
 import com.ideanotes.pro.ink.TapEvaluationOutcome
 import com.ideanotes.pro.ink.VariablePressureNib
@@ -264,6 +268,7 @@ fun UnifiedNoteCanvas(
     onEraseInBounds: (InkBounds) -> Unit,
     onFindStrokeGroup: (x: Float, y: Float) -> Set<Int>,
     onMoveStrokes: (indices: Set<Int>, dx: Float, dy: Float) -> Unit,
+    onResizeStrokes: (indices: Set<Int>, targetBounds: InkBounds) -> Unit = { _, _ -> },
     onUndo: () -> Unit,
     onRedo: () -> Unit,
     onClear: () -> Unit,
@@ -382,8 +387,10 @@ fun UnifiedNoteCanvas(
         )
     }
     var showShortcutsDialog by remember { mutableStateOf(false) }
-    var showExpandedTools by remember { mutableStateOf(false) }
     var showMinimalColorStrip by remember { mutableStateOf(false) }
+    var showShapePopover by remember { mutableStateOf(false) }
+    var showInsertFormatPopover by remember { mutableStateOf(false) }
+    var showStylusOptionsPopover by remember { mutableStateOf(false) }
 
     val activeWidth = if (toolMode == InkToolMode.HIGHLIGHTER) highlighterWidth else penWidth
     val isDarkCanvas = AdaptiveInkColorPolicy.resolveIsDarkPaper(
@@ -461,6 +468,12 @@ fun UnifiedNoteCanvas(
     var eraserReticle by remember { mutableStateOf<Offset?>(null) }
     var movingShape by remember(activeNoteId, toolMode) { mutableStateOf<ShapeTarget?>(null) }
     var deleteShape by remember(activeNoteId, toolMode) { mutableStateOf<ShapeTarget?>(null) }
+    var selectedShapeIndices by remember(activeNoteId) { mutableStateOf<Set<Int>>(emptySet()) }
+    var pendingSelectShapeStroke by remember(activeNoteId) { mutableStateOf<InkStroke?>(null) }
+    var activeResizeHandle by remember { mutableStateOf<ShapeResizeHandle?>(null) }
+    var resizeInitialBounds by remember { mutableStateOf<InkBounds?>(null) }
+    var resizePreviewBounds by remember { mutableStateOf<InkBounds?>(null) }
+    var resizeStartDoc by remember { mutableStateOf(Offset.Zero) }
     var draggingIndices by remember { mutableStateOf<Set<Int>>(emptySet()) }
     var dragDelta by remember { mutableStateOf(Offset.Zero) }
     var dragStartDocPos by remember { mutableStateOf(Offset.Zero) }
@@ -512,6 +525,18 @@ fun UnifiedNoteCanvas(
         if (target != null && target.ink.isNotEmpty() && target.resolve(strokes) == null &&
             target.ink.none { candidate -> strokes.any { it === candidate } }
         ) penTarget = null
+        val pendingShape = pendingSelectShapeStroke
+        if (pendingShape != null) {
+            val foundIdx = strokes.indexOfFirst { it === pendingShape }
+            if (foundIdx >= 0) {
+                selectedShapeIndices = setOf(foundIdx)
+                pendingSelectShapeStroke = null
+            }
+        }
+        if (selectedShapeIndices.isNotEmpty()) {
+            val valid = selectedShapeIndices.filter { it in strokes.indices }.toSet()
+            if (valid.size != selectedShapeIndices.size) selectedShapeIndices = valid
+        }
     }
 
     // Double-tap tracking for stylus convert gesture
@@ -732,6 +757,7 @@ fun UnifiedNoteCanvas(
     }
     val latestOnFindStrokeGroup by rememberUpdatedState(onFindStrokeGroup)
     val latestOnMoveStrokes by rememberUpdatedState(onMoveStrokes)
+    val latestOnResizeStrokes by rememberUpdatedState(onResizeStrokes)
     val latestOnDoubleTapConvert by rememberUpdatedState(onDoubleTapConvert)
     val latestOnAutoConvertHandwriting by rememberUpdatedState(onAutoConvertHandwriting)
     val latestOnFindOcrClusterAt by rememberUpdatedState(onFindOcrClusterAt)
@@ -1098,6 +1124,25 @@ fun UnifiedNoteCanvas(
         return null
     }
 
+    fun activeResizableSelection(): Pair<Set<Int>, InkBounds>? {
+        val indices = when {
+            latestToolMode == InkToolMode.LASSO && lassoSelectedIndices.isNotEmpty() -> lassoSelectedIndices
+            selectedShapeIndices.isNotEmpty() -> selectedShapeIndices
+            else -> return null
+        }
+        val bounds = LassoSelectionHelper.computeSelectionBounds(latestStrokes, indices) ?: return null
+        return indices to bounds
+    }
+
+    fun hitActiveResizeHandle(docX: Float, docY: Float): Pair<ShapeResizeHandle, InkBounds>? {
+        val (_, bounds) = activeResizableSelection() ?: return null
+        val safeZoom = latestCanvasZoom.coerceAtLeast(0.25f)
+        val padPx = if (latestToolMode == InkToolMode.LASSO) 12f else 10f
+        val hitRadiusPx = with(density) { 24.dp.toPx() } / safeZoom
+        val handle = ShapeResizeHelper.hitTestHandle(docX, docY, bounds, padPx, hitRadiusPx) ?: return null
+        return handle to bounds
+    }
+
     fun shouldInterceptMotion(ev: MotionEvent): Boolean {
         if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
             // Includes synthetic pen-down when a palm was already resting on the page.
@@ -1112,6 +1157,7 @@ fun UnifiedNoteCanvas(
             pageScrollState.value.toFloat(),
             latestCanvasZoom
         )
+        if (hitActiveResizeHandle(docX, docY) != null) return true
         if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
             editingBoxId?.let { id ->
                 if (textBoxBounds[id]?.contains(Offset(docX, docY)) != true) editingBoxId = null
@@ -1282,6 +1328,19 @@ fun UnifiedNoteCanvas(
                 if (latestSelectedImageId != null && !isOverImageControlHandle(docX, docY)) {
                     selectedImageId = null
                 }
+                val resizeHit = hitActiveResizeHandle(docX, docY)
+                if (resizeHit != null) {
+                    activeResizeHandle = resizeHit.first
+                    resizeInitialBounds = resizeHit.second
+                    resizePreviewBounds = resizeHit.second
+                    resizeStartDoc = Offset(docX, docY)
+                    return
+                }
+                if (latestToolMode != InkToolMode.LASSO && latestToolMode != InkToolMode.MOVE &&
+                    selectedShapeIndices.isNotEmpty()
+                ) {
+                    selectedShapeIndices = emptySet()
+                }
                 if (latestSelectedTableId != null && !isOverTableControlHandle(docX, docY) && !isOverTableCard(docX, docY)) {
                     selectedTableId = null
                 }
@@ -1333,6 +1392,7 @@ fun UnifiedNoteCanvas(
                 if (latestToolMode == InkToolMode.MOVE) {
                     val group = latestOnFindStrokeGroup(docX, docY)
                     if (group.isEmpty()) {
+                        selectedShapeIndices = emptySet()
                         val word = moveWordAt(ev, docX, docY) ?: return
                         directTextDragging = true
                         directTextDownDoc = Offset(docX, docY)
@@ -1394,6 +1454,19 @@ fun UnifiedNoteCanvas(
             }
 
             MotionEvent.ACTION_MOVE -> {
+                val rHandle = activeResizeHandle
+                val rInit = resizeInitialBounds
+                if (rHandle != null && rInit != null) {
+                    val safeZoom = latestCanvasZoom.coerceAtLeast(0.25f)
+                    resizePreviewBounds = ShapeResizeHelper.computeResizedBounds(
+                        initial = rInit,
+                        handle = rHandle,
+                        dx = docX - resizeStartDoc.x,
+                        dy = docY - resizeStartDoc.y,
+                        minSpanPx = 16f / safeZoom
+                    )
+                    return
+                }
                 if (directTextDragging) {
                     dragGhostPosInSurface = Offset(ev.x, ev.y)
                     val layout = latestTextLayout
@@ -1517,6 +1590,18 @@ fun UnifiedNoteCanvas(
             MotionEvent.ACTION_UP -> {
                 if (isStylusOrEraserEvent(ev)) lastInkLiftMs = ev.eventTime
                 predictedPoint = null
+                val rHandle = activeResizeHandle
+                val rPreview = resizePreviewBounds
+                if (rHandle != null && rPreview != null) {
+                    val targetIndices = activeResizableSelection()?.first ?: emptySet()
+                    activeResizeHandle = null
+                    resizeInitialBounds = null
+                    resizePreviewBounds = null
+                    if (targetIndices.isNotEmpty()) {
+                        latestOnResizeStrokes(targetIndices, rPreview)
+                    }
+                    return
+                }
                 if (directTextDragging) {
                     val movedDist = hypot(docX - directTextDownDoc.x, docY - directTextDownDoc.y)
                     val snapText = dragSnapshotText
@@ -1663,11 +1748,12 @@ fun UnifiedNoteCanvas(
                             !onInkGestureCurrent(activeNoteId, shape.ink))) {
                         latestOnShowStatus("Ink changed. Tap the shape again.")
                     } else if (shape != null && delta == Offset.Zero &&
-                        ev.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS &&
                         hypot(docX - dragStartDocPos.x, docY - dragStartDocPos.y) * zoom < 6f * density.density
                     ) {
-                        deleteShape = shape
+                        selectedShapeIndices = setOf(shape.index)
+                        latestOnShowStatus("Drag handles to resize, drag shape to move, or use the action bar.")
                     } else if (group.isNotEmpty() && hypot(delta.x, delta.y) >= 1f) {
+                        if (shape != null) selectedShapeIndices = setOf(shape.index)
                         latestOnMoveStrokes(group, delta.x, delta.y)
                     }
                     return
@@ -1685,7 +1771,10 @@ fun UnifiedNoteCanvas(
                     val result = shapeDrag?.resolve(activeNoteId, docX, docY, ev.eventTime)
                     shapeDrag = null
                     shapeCurrent = null
-                    if (result != null) latestOnStrokeCompleted(result.stroke)
+                    if (result != null) {
+                        pendingSelectShapeStroke = result.stroke
+                        latestOnStrokeCompleted(result.stroke)
+                    }
                     return
                 }
 
@@ -1777,9 +1866,9 @@ fun UnifiedNoteCanvas(
                     TapEvaluationOutcome.STROKE -> Unit
                 }
 
-                // 2. Dense Target-Gated Scribble-to-Erase (ONLY activates when directly overlapping
-                //    existing ink strokes OR actual typed characters—never deletes cursive on blank space!)
-                if (latestPenShortcuts && (latestToolMode == InkToolMode.PEN || latestToolMode == InkToolMode.MATH)) {
+                // 2. Dense Target-Gated Scribble-to-Erase (works across Pen, Draw, and Math modes;
+                //    deletes touched handwriting, drawings, shapes, table cells, text boxes, and typed words!)
+                if (latestPenShortcuts && (latestToolMode == InkToolMode.PEN || latestToolMode == InkToolMode.DRAW || latestToolMode == InkToolMode.MATH)) {
                     val strokeBox = finishedStroke.boundingBox()
                     val isOverTable = strokeBox != null && isOverTableCard(strokeBox.centerX, strokeBox.centerY)
                     if (gestureAtDown && inkGestures && latestToolMode == InkToolMode.PEN && !isOverTable) {
@@ -1795,36 +1884,62 @@ fun UnifiedNoteCanvas(
                         doubleTapDetector.reset()
                         val scx = scribbleBounds.centerX
                         val scy = scribbleBounds.centerY
-                        val hitsExistingInk = latestStrokes.any { existing ->
-                            // A highlight on top of typed text is not the deletion target.
-                            (isOverTable || latestToolMode != InkToolMode.PEN || !existing.isHighlighter) &&
-                                com.ideanotes.pro.ink.InkEngine.strokeHitsBounds(existing, scribbleBounds, padding = 4f)
-                        }
-                        if (hitsExistingInk && latestToolMode == InkToolMode.PEN && !isOverTable) {
-                            // Opt-in review is handled above. Never bypass it when the mark
-                            // was too short for a proposal or the pointer was not a stylus.
-                            val targets = PenInkGesture.directScratchTargets(scribbleBounds, latestStrokes, inkGestures)
-                            if (targets.isNotEmpty()) {
-                                if (onInkGestureCurrent(activeNoteId, latestStrokes)) {
-                                    onDeleteSelectedStrokes(targets)
-                                } else {
-                                    latestOnShowStatus("Ink changed. Repeat the gesture.")
-                                }
+                        val reviewMode = gestureAtDown && inkGestures && latestToolMode == InkToolMode.PEN && !isOverTable
+                        val includeHighlighters = isOverTable || latestToolMode == InkToolMode.DRAW
+                        val inkTargets = PenInkGesture.erasedInkTargets(
+                            bounds = scribbleBounds,
+                            ink = latestStrokes,
+                            includeDrawingsAndShapes = true,
+                            includeHighlighters = includeHighlighters,
+                            review = reviewMode
+                        )
+                        if (inkTargets.isNotEmpty()) {
+                            if (onInkGestureCurrent(activeNoteId, latestStrokes)) {
+                                selectedShapeIndices = emptySet()
+                                lassoSelectedIndices = emptySet()
+                                onDeleteSelectedStrokes(inkTargets)
+                                latestOnShowStatus("Erased scribbled ink.")
                             } else {
-                                latestOnStrokeCompleted(finishedStroke)
-                                scheduleAutoConvertIfNeeded()
+                                latestOnShowStatus("Ink changed. Repeat the gesture.")
                             }
+                            if (isOverTable) latestOnScribbleClearTableCell(scx, scy, density.density)
                             return
                         }
-                        if (hitsExistingInk) latestOnEraseInBounds(scribbleBounds)
-                        if (latestOnScribbleClearTableCell(scx, scy, density.density) || hitsExistingInk) return
+                        if (latestOnScribbleClearTableCell(scx, scy, density.density)) return
+                        val hitTextBox = latestAttachments
+                            .filter { it.type == AttachmentType.TEXT_BOX.name }
+                            .firstOrNull { att ->
+                                textBoxBounds[att.id]?.contains(Offset(scx, scy)) == true
+                            }
+                        if (hitTextBox != null && hitTextBox.uriOrUrl.isNotBlank()) {
+                            val boxRect = textBoxBounds[hitTextBox.id]
+                            if (boxRect != null && boxRect.width > 16f && boxRect.height > 16f) {
+                                val headerOffsetPx = with(density) { 32.dp.toPx() }
+                                val contentTop = (boxRect.top + headerOffsetPx).coerceAtMost(boxRect.bottom - 1f)
+                                val contentH = (boxRect.bottom - contentTop).coerceAtLeast(1f)
+                                val updatedBoxText = TextFormattingHelper.eraseScribbledTextInBox(
+                                    boxText = hitTextBox.uriOrUrl,
+                                    normMinX = (scribbleBounds.minX - boxRect.left) / boxRect.width,
+                                    normMaxX = (scribbleBounds.maxX - boxRect.left) / boxRect.width,
+                                    normCenterY = (scy - contentTop) / contentH
+                                )
+                                if (updatedBoxText != null) {
+                                    latestOnUpdateAttachment(hitTextBox.copy(uriOrUrl = updatedBoxText))
+                                    latestOnShowStatus("Erased scribbled text.")
+                                    return
+                                }
+                            }
+                        }
                         val layout = textLayoutResult
                         val body = textFieldValue.text
                         val y = scy - latestTextOriginYPx
                         if (!isOverTable && layout != null && body.isNotEmpty() &&
-                            layout.layoutInput.text.text == body && y >= 0f && y < textContentHeightPx
+                            layout.layoutInput.text.text == body && textContentHeightPx > 0f &&
+                            scribbleBounds.maxY >= latestTextOriginYPx - 8f &&
+                            scribbleBounds.minY <= latestTextOriginYPx + textContentHeightPx + 8f
                         ) {
-                            val line = layout.getLineForVerticalPosition(y)
+                            val clampedY = y.coerceIn(0f, (textContentHeightPx - 1f).coerceAtLeast(0f))
+                            val line = layout.getLineForVerticalPosition(clampedY)
                             val edited = TextFormattingHelper.eraseScribbledWord(
                                 body, layout.getLineStart(line), layout.getLineEnd(line, visibleEnd = true),
                                 scribbleBounds.minX - textPadStartPx, scribbleBounds.maxX - textPadStartPx
@@ -1949,6 +2064,9 @@ fun UnifiedNoteCanvas(
                             PenShape.recognize(finishedStroke, density.density, zoom)
                         else -> finishedStroke
                     }
+                    if (committed.isShape) {
+                        pendingSelectShapeStroke = committed
+                    }
                     latestOnStrokeCompleted(committed)
                     if (!committed.isShape) scheduleAutoConvertIfNeeded()
                 }
@@ -1964,6 +2082,9 @@ fun UnifiedNoteCanvas(
                 shapeCurrent = null
                 eraserReticle = null
                 movingShape = null
+                activeResizeHandle = null
+                resizeInitialBounds = null
+                resizePreviewBounds = null
                 draggingIndices = emptySet()
                 dragDelta = Offset.Zero
                 lassoPathPoints.clear()
@@ -2264,167 +2385,434 @@ fun UnifiedNoteCanvas(
         shape = RoundedCornerShape(12.dp)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            if (minimalistMode) {
-                // Minimalist Zen Floating Icon Dock (Goodnotes / Samsung Notes style)
+            // Single Slim Floating Icon-First Canvas Dock (Flexcil / Goodnotes style — maximizes writing space)
+            @Composable
+            fun SlimToolIcon(
+                selected: Boolean,
+                onClick: () -> Unit,
+                contentDescription: String,
+                icon: androidx.compose.ui.graphics.vector.ImageVector
+            ) {
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .background(toolbarPrimaryBg)
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(WorkspaceErgonomicsPolicy.FLOATING_DOCK_CORNER_DP.dp),
-                        color = if (eInkMode) {
-                            MaterialTheme.colorScheme.surface
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerHigh
-                        },
-                        tonalElevation = if (eInkMode) 0.dp else 3.dp,
-                        shadowElevation = if (eInkMode) 0.dp else 4.dp,
-                        border = BorderStroke(
-                            width = 1.dp,
-                            color = if (eInkMode) {
-                                MaterialTheme.colorScheme.outline
-                            } else {
-                                MaterialTheme.colorScheme.outlineVariant
+                        .size(minTouchTarget)
+                        .padding(3.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(
+                            when {
+                                selected && eInkMode -> MaterialTheme.colorScheme.onSurface
+                                selected -> MaterialTheme.colorScheme.primaryContainer
+                                else -> Color.Transparent
                             }
                         )
+                        .clickable(onClick = onClick),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = contentDescription,
+                        tint = when {
+                            selected && eInkMode -> MaterialTheme.colorScheme.surface
+                            selected -> MaterialTheme.colorScheme.onPrimaryContainer
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(toolbarPrimaryBg)
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(WorkspaceErgonomicsPolicy.FLOATING_DOCK_CORNER_DP.dp),
+                    color = if (eInkMode) {
+                        MaterialTheme.colorScheme.surface
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHigh
+                    },
+                    tonalElevation = if (eInkMode) 0.dp else 3.dp,
+                    shadowElevation = if (eInkMode) 0.dp else 4.dp,
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = if (eInkMode) {
+                            MaterialTheme.colorScheme.outline
+                        } else {
+                            MaterialTheme.colorScheme.outlineVariant
+                        }
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .horizontalScroll(rememberScrollState(), flingBehavior = ToolbarInteraction)
+                            .padding(horizontal = 6.dp, vertical = 1.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .horizontalScroll(rememberScrollState(), flingBehavior = ToolbarInteraction)
-                                .padding(horizontal = 6.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            TypingChip()
-                            // Active Color/Stroke Dot Button + anchored DropdownMenu Popover Picker
-                            Box(contentAlignment = Alignment.Center) {
+                        // Type mode toggle
+                        SlimToolIcon(
+                            selected = typing,
+                            onClick = {
+                                if (toolMode != InkToolMode.PEN) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    toolMode = InkToolMode.PEN
+                                    selectedColor = lastPenColor
+                                }
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                canvasInput.value = canvasInput.value.toggleTyping()
+                            },
+                            contentDescription = if (typing) "Done typing" else "Type",
+                            icon = Icons.Default.Keyboard
+                        )
+
+                        // Active Color/Stroke Dot Button + anchored DropdownMenu Popover Picker
+                        Box(contentAlignment = Alignment.Center) {
+                            Box(
+                                modifier = Modifier
+                                    .size(minTouchTarget)
+                                    .clip(CircleShape)
+                                    .clickable {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        showMinimalColorStrip = !showMinimalColorStrip
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(minTouchTarget)
+                                        .size(22.dp)
                                         .clip(CircleShape)
-                                        .clickable {
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            showMinimalColorStrip = !showMinimalColorStrip
-                                        },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(24.dp)
-                                            .clip(CircleShape)
-                                            .background(Color(selectedColor))
-                                            .border(
-                                                width = if (showMinimalColorStrip) 2.5.dp else 1.5.dp,
-                                                color = if (showMinimalColorStrip) {
-                                                    MaterialTheme.colorScheme.primary
-                                                } else {
-                                                    MaterialTheme.colorScheme.outline
-                                                },
-                                                shape = CircleShape
-                                            )
-                                    )
-                                }
+                                        .background(Color(selectedColor))
+                                        .border(
+                                            width = if (showMinimalColorStrip) 2.5.dp else 1.5.dp,
+                                            color = if (showMinimalColorStrip) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.outline
+                                            },
+                                            shape = CircleShape
+                                        )
+                                )
+                            }
 
-                                DropdownMenu(
-                                    expanded = showMinimalColorStrip,
-                                    onDismissRequest = { showMinimalColorStrip = false }
+                            DropdownMenu(
+                                expanded = showMinimalColorStrip,
+                                onDismissRequest = { showMinimalColorStrip = false }
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Column(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            displayedPalette.forEach { argb ->
-                                                val selected = toolMode != InkToolMode.ERASER &&
-                                                    toolMode != InkToolMode.MOVE &&
-                                                    toolMode != InkToolMode.LASSO &&
-                                                    selectedColor == argb
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(minTouchTarget)
-                                                        .clip(CircleShape)
-                                                        .clickable {
-                                                            selectPaletteColor(argb)
-                                                            showMinimalColorStrip = false
-                                                        },
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(26.dp)
-                                                            .clip(CircleShape)
-                                                            .background(Color(argb))
-                                                            .border(
-                                                                width = if (selected) 2.5.dp else 1.dp,
-                                                                color = if (selected) MaterialTheme.colorScheme.primary else Color.Gray,
-                                                                shape = CircleShape
-                                                            )
-                                                    )
-                                                }
-                                            }
-                                        }
-
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            IconButton(
-                                                onClick = {
-                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                    if (toolMode == InkToolMode.HIGHLIGHTER) {
-                                                        highlighterWidth = (highlighterWidth - 4f).coerceAtLeast(HIGHLIGHTER_MIN_WIDTH)
-                                                    } else {
-                                                        penWidth = (penWidth - 2f).coerceAtLeast(PEN_MIN_WIDTH)
-                                                    }
-                                                },
-                                                modifier = Modifier.size(minTouchTarget)
-                                            ) {
-                                                Icon(
-                                                    Icons.Default.Remove,
-                                                    contentDescription = "Decrease ink size",
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                            }
+                                        displayedPalette.forEach { argb ->
+                                            val selected = toolMode != InkToolMode.ERASER &&
+                                                toolMode != InkToolMode.MOVE &&
+                                                toolMode != InkToolMode.LASSO &&
+                                                selectedColor == argb
                                             Box(
                                                 modifier = Modifier
-                                                    .size(((activeWidth / 2f).coerceIn(4f, 16f)).dp)
+                                                    .size(minTouchTarget)
                                                     .clip(CircleShape)
-                                                    .background(Color(selectedColor))
-                                                    .border(0.5.dp, Color.Gray.copy(alpha = 0.5f), CircleShape)
-                                            )
-                                            Text(
-                                                text = "${activeWidth.roundToInt()} px",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                modifier = Modifier.padding(horizontal = 4.dp)
-                                            )
-                                            IconButton(
-                                                onClick = {
-                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                    if (toolMode == InkToolMode.HIGHLIGHTER) {
-                                                        highlighterWidth = (highlighterWidth + 4f).coerceAtMost(HIGHLIGHTER_MAX_WIDTH)
-                                                    } else {
-                                                        penWidth = (penWidth + 2f).coerceAtMost(PEN_MAX_WIDTH)
-                                                    }
-                                                },
-                                                modifier = Modifier.size(minTouchTarget)
+                                                    .clickable {
+                                                        selectPaletteColor(argb)
+                                                        showMinimalColorStrip = false
+                                                    },
+                                                contentAlignment = Alignment.Center
                                             ) {
-                                                Icon(
-                                                    Icons.Default.Add,
-                                                    contentDescription = "Increase ink size",
-                                                    modifier = Modifier.size(18.dp)
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(26.dp)
+                                                        .clip(CircleShape)
+                                                        .background(Color(argb))
+                                                        .border(
+                                                            width = if (selected) 2.5.dp else 1.dp,
+                                                            color = if (selected) MaterialTheme.colorScheme.primary else Color.Gray,
+                                                            shape = CircleShape
+                                                        )
                                                 )
                                             }
                                         }
                                     }
+
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        IconButton(
+                                            onClick = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                if (toolMode == InkToolMode.HIGHLIGHTER) {
+                                                    highlighterWidth = (highlighterWidth - 4f).coerceAtLeast(HIGHLIGHTER_MIN_WIDTH)
+                                                } else {
+                                                    penWidth = (penWidth - 2f).coerceAtLeast(PEN_MIN_WIDTH)
+                                                }
+                                            },
+                                            modifier = Modifier.size(minTouchTarget)
+                                        ) {
+                                            Icon(
+                                                Icons.Default.Remove,
+                                                contentDescription = "Decrease ink size",
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .size(((activeWidth / 2f).coerceIn(4f, 16f)).dp)
+                                                .clip(CircleShape)
+                                                .background(Color(selectedColor))
+                                                .border(0.5.dp, Color.Gray.copy(alpha = 0.5f), CircleShape)
+                                        )
+                                        Text(
+                                            text = "${activeWidth.roundToInt()} px",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            modifier = Modifier.padding(horizontal = 4.dp)
+                                        )
+                                        IconButton(
+                                            onClick = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                if (toolMode == InkToolMode.HIGHLIGHTER) {
+                                                    highlighterWidth = (highlighterWidth + 4f).coerceAtMost(HIGHLIGHTER_MAX_WIDTH)
+                                                } else {
+                                                    penWidth = (penWidth + 2f).coerceAtMost(PEN_MAX_WIDTH)
+                                                }
+                                            },
+                                            modifier = Modifier.size(minTouchTarget)
+                                        ) {
+                                            Icon(
+                                                Icons.Default.Add,
+                                                contentDescription = "Increase ink size",
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
                                 }
                             }
+                        }
 
+                        // Primary Core Tools (single slim row)
+                        SlimToolIcon(
+                            selected = !typing && toolMode == InkToolMode.PEN,
+                            onClick = {
+                                canvasInput.value = CanvasInputMode.WRITING
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                toolMode = InkToolMode.PEN
+                                selectedColor = lastPenColor
+                            },
+                            contentDescription = "Pen",
+                            icon = Icons.Default.Edit
+                        )
+                        SlimToolIcon(
+                            selected = toolMode == InkToolMode.DRAW,
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                toolMode = InkToolMode.DRAW
+                                selectedColor = lastPenColor
+                            },
+                            contentDescription = "Draw",
+                            icon = Icons.Default.Gesture
+                        )
+                        SlimToolIcon(
+                            selected = toolMode == InkToolMode.HIGHLIGHTER,
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                toolMode = InkToolMode.HIGHLIGHTER
+                                selectedColor = lastHighlighterColor
+                            },
+                            contentDescription = "Highlight",
+                            icon = Icons.Default.Brush
+                        )
+                        SlimToolIcon(
+                            selected = toolMode == InkToolMode.ERASER,
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                toolMode = InkToolMode.ERASER
+                            },
+                            contentDescription = "Eraser",
+                            icon = Icons.Default.CleaningServices
+                        )
+
+                        // Shapes button + anchored popover (never expands a 2nd toolbar row)
+                        Box {
+                            SlimToolIcon(
+                                selected = toolMode == InkToolMode.SHAPE,
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    toolMode = InkToolMode.SHAPE
+                                    selectedColor = lastPenColor
+                                    showShapePopover = true
+                                },
+                                contentDescription = "Shapes",
+                                icon = Icons.Default.Category
+                            )
+                            DropdownMenu(
+                                expanded = showShapePopover,
+                                onDismissRequest = { showShapePopover = false }
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .widthIn(min = 240.dp, max = 320.dp)
+                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text("Insert Shape", style = MaterialTheme.typography.labelLarge)
+                                    ShapePicker(selectedShape) {
+                                        selectedShape = it
+                                        showShapePopover = false
+                                    }
+                                    Row(
+                                        modifier = Modifier.horizontalScroll(rememberScrollState(), flingBehavior = ToolbarInteraction),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        AngleSnapChip()
+                                    }
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        FilterChip(
+                                            selected = autoShapes,
+                                            onClick = {
+                                                autoShapes = !autoShapes
+                                                shapePrefs.edit().putBoolean("auto_shapes", autoShapes).apply()
+                                            },
+                                            label = { Text(if (autoShapes) "Auto shapes: On" else "Auto shapes: Off") },
+                                            modifier = Modifier.sizeIn(minWidth = minTouchTarget, minHeight = minTouchTarget),
+                                            colors = chipColors
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        SlimToolIcon(
+                            selected = toolMode == InkToolMode.MOVE,
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                toolMode = InkToolMode.MOVE
+                                latestOnShowStatus("Tap a shape to resize. Drag images, text boxes, shapes, or words.")
+                            },
+                            contentDescription = "Move and resize",
+                            icon = Icons.Default.OpenWith
+                        )
+                        SlimToolIcon(
+                            selected = toolMode == InkToolMode.LASSO,
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                toolMode = InkToolMode.LASSO
+                            },
+                            contentDescription = "Lasso",
+                            icon = Icons.Default.SelectAll
+                        )
+                        SlimToolIcon(
+                            selected = toolMode == InkToolMode.MATH,
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                toolMode = InkToolMode.MATH
+                                selectedColor = lastPenColor
+                            },
+                            contentDescription = "Math",
+                            icon = Icons.Default.Calculate
+                        )
+
+                        // Insert & Text Formatting popover
+                        Box {
+                            SlimToolIcon(
+                                selected = showInsertFormatPopover,
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    showInsertFormatPopover = !showInsertFormatPopover
+                                },
+                                contentDescription = "Insert objects and format text",
+                                icon = Icons.Default.Add
+                            )
+                            DropdownMenu(
+                                expanded = showInsertFormatPopover,
+                                onDismissRequest = { showInsertFormatPopover = false }
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        AssistChip(
+                                            onClick = {
+                                                showInsertFormatPopover = false
+                                                addVisibleTextBox()
+                                            },
+                                            label = { Text("+ Text Box", style = MaterialTheme.typography.labelMedium) },
+                                            leadingIcon = { Icon(Icons.Default.TextFields, null, modifier = Modifier.size(16.dp)) }
+                                        )
+                                        AssistChip(
+                                            onClick = {
+                                                showInsertFormatPopover = false
+                                                onAddTable()
+                                            },
+                                            label = { Text("+ Table", style = MaterialTheme.typography.labelMedium) },
+                                            leadingIcon = { Icon(Icons.Default.GridOn, null, modifier = Modifier.size(16.dp)) }
+                                        )
+                                        AssistChip(
+                                            onClick = {
+                                                showInsertFormatPopover = false
+                                                calculatorNoteId = activeNoteId
+                                            },
+                                            enabled = activeNoteId != null,
+                                            label = { Text("Calculator", style = MaterialTheme.typography.labelMedium) }
+                                        )
+                                    }
+                                    HorizontalDivider()
+                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        IconButton(
+                                            onClick = {
+                                                applyTextEdit(TextFormattingHelper.outdentLines(textFieldValue.text, textFieldValue.selection.start, textFieldValue.selection.end))
+                                            },
+                                            modifier = Modifier.size(minTouchTarget)
+                                        ) {
+                                            Icon(Icons.AutoMirrored.Filled.FormatIndentDecrease, contentDescription = "Outdent", modifier = Modifier.size(18.dp))
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                applyTextEdit(TextFormattingHelper.indentLines(textFieldValue.text, textFieldValue.selection.start, textFieldValue.selection.end))
+                                            },
+                                            modifier = Modifier.size(minTouchTarget)
+                                        ) {
+                                            Icon(Icons.AutoMirrored.Filled.FormatIndentIncrease, contentDescription = "Indent", modifier = Modifier.size(18.dp))
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                applyTextEdit(TextFormattingHelper.toggleBulletList(textFieldValue.text, textFieldValue.selection.start, textFieldValue.selection.end))
+                                            },
+                                            modifier = Modifier.size(minTouchTarget)
+                                        ) {
+                                            Icon(Icons.AutoMirrored.Filled.FormatListBulleted, contentDescription = "Bullet list", modifier = Modifier.size(18.dp))
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                applyTextEdit(TextFormattingHelper.toggleNumberedList(textFieldValue.text, textFieldValue.selection.start, textFieldValue.selection.end))
+                                            },
+                                            modifier = Modifier.size(minTouchTarget)
+                                        ) {
+                                            Icon(Icons.Default.FormatListNumbered, contentDescription = "Numbered list", modifier = Modifier.size(18.dp))
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                applyTextEdit(TextFormattingHelper.toggleChecklist(textFieldValue.text, textFieldValue.selection.start, textFieldValue.selection.end))
+                                            },
+                                            modifier = Modifier.size(minTouchTarget)
+                                        ) {
+                                            Icon(Icons.Default.CheckBox, contentDescription = "Checklist", modifier = Modifier.size(18.dp))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (!minimalistMode) {
                             FilterChip(
                                 selected = osHandwritingMode,
                                 onClick = {
@@ -2436,653 +2824,111 @@ fun UnifiedNoteCanvas(
                                     Icon(
                                         imageVector = if (osHandwritingMode) Icons.Default.TextFields else Icons.Default.Gesture,
                                         contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
+                                        modifier = Modifier.size(15.dp)
                                     )
                                 },
                                 colors = chipColors,
                                 modifier = Modifier.sizeIn(minWidth = minTouchTarget, minHeight = minTouchTarget)
                             )
+                        }
 
-                            FilterChip(
-                                selected = !typing && toolMode == InkToolMode.PEN,
+                        // Stylus & Ink Options popover
+                        Box {
+                            SlimToolIcon(
+                                selected = showStylusOptionsPopover,
                                 onClick = {
-                                    canvasInput.value = CanvasInputMode.WRITING
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    toolMode = InkToolMode.PEN
-                                    selectedColor = lastPenColor
+                                    showStylusOptionsPopover = !showStylusOptionsPopover
                                 },
-                                label = { Text("Pen") },
-                                leadingIcon = { Icon(Icons.Default.Edit, null, modifier = Modifier.size(16.dp)) },
-                                colors = chipColors,
-                                modifier = Modifier.sizeIn(minWidth = minTouchTarget, minHeight = minTouchTarget)
+                                contentDescription = "Stylus and ink options",
+                                icon = Icons.Default.Settings
                             )
-
-                            FilterChip(
-                                selected = toolMode == InkToolMode.HIGHLIGHTER,
-                                onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    toolMode = InkToolMode.HIGHLIGHTER
-                                    selectedColor = lastHighlighterColor
-                                },
-                                label = { Text("Highlight") },
-                                leadingIcon = { Icon(Icons.Default.Brush, null, modifier = Modifier.size(16.dp)) },
-                                colors = chipColors,
-                                modifier = Modifier.sizeIn(minWidth = minTouchTarget, minHeight = minTouchTarget)
-                            )
-
-                            FilterChip(
-                                selected = toolMode == InkToolMode.ERASER,
-                                onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    toolMode = InkToolMode.ERASER
-                                },
-                                label = { Text("Eraser") },
-                                leadingIcon = { Icon(Icons.Default.CleaningServices, null, modifier = Modifier.size(16.dp)) },
-                                colors = chipColors,
-                                modifier = Modifier.sizeIn(minWidth = minTouchTarget, minHeight = minTouchTarget)
-                            )
-
-                            FilterChip(
-                                selected = toolMode == InkToolMode.LASSO,
-                                onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    toolMode = InkToolMode.LASSO
-                                },
-                                label = { Text("Lasso") },
-                                leadingIcon = { Icon(Icons.Default.SelectAll, null, modifier = Modifier.size(16.dp)) },
-                                colors = chipColors,
-                                modifier = Modifier.sizeIn(minWidth = minTouchTarget, minHeight = minTouchTarget)
-                            )
-
-                            IconButton(
-                                onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onUndo()
-                                },
-                                enabled = canUndo,
-                                modifier = Modifier.size(minTouchTarget)
+                            DropdownMenu(
+                                expanded = showStylusOptionsPopover,
+                                onDismissRequest = { showStylusOptionsPopover = false }
                             ) {
-                                Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo ink")
-                            }
-                            IconButton(
-                                onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onRedo()
-                                },
-                                enabled = canRedo,
-                                modifier = Modifier.size(minTouchTarget)
-                            ) {
-                                Icon(Icons.AutoMirrored.Filled.Redo, contentDescription = "Redo ink")
-                            }
-
-                            FilterChip(
-                                selected = showExpandedTools,
-                                onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    showExpandedTools = !showExpandedTools
-                                },
-                                label = { Text(if (showExpandedTools) "Less" else "More") },
-                                leadingIcon = { Icon(Icons.Default.Tune, null, modifier = Modifier.size(16.dp)) },
-                                colors = chipColors,
-                                modifier = Modifier.sizeIn(minWidth = minTouchTarget, minHeight = minTouchTarget)
-                            )
-                        }
-                    }
-                }
-
-                HorizontalDivider(thickness = toolbarDividerThickness)
-
-                // On-demand Expanded Tools (Draw, Math, Move, Shapes, Palm Rejection, Text Box, Formatting, Pen Shortcuts)
-                if (showExpandedTools) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(toolbarSecondaryBg)
-                            .horizontalScroll(rememberScrollState(), flingBehavior = ToolbarInteraction)
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        FilterChip(
-                            selected = toolMode == InkToolMode.DRAW,
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                toolMode = InkToolMode.DRAW
-                                selectedColor = lastPenColor
-                            },
-                            label = { Text("Draw") },
-                            leadingIcon = { Icon(Icons.Default.Gesture, null, modifier = Modifier.size(16.dp)) },
-                            colors = chipColors
-                        )
-                        TidyDrawingChip()
-
-                        FilterChip(
-                            selected = toolMode == InkToolMode.MATH,
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                toolMode = InkToolMode.MATH
-                                selectedColor = lastPenColor
-                            },
-                            label = { Text("Math") },
-                            leadingIcon = { Icon(Icons.Default.Calculate, null, modifier = Modifier.size(16.dp)) },
-                            colors = chipColors
-                        )
-
-                        AssistChip(
-                            onClick = { calculatorNoteId = activeNoteId },
-                            enabled = activeNoteId != null,
-                            label = { Text("Calculator") }
-                        )
-
-                        FilterChip(
-                            selected = toolMode == InkToolMode.MOVE,
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                toolMode = InkToolMode.MOVE
-                                latestOnShowStatus("Drag images and text boxes with pen or finger. Drag a word with the pen.")
-                            },
-                            label = { Text("Move") },
-                            leadingIcon = { Icon(Icons.Default.OpenWith, null, modifier = Modifier.size(16.dp)) },
-                            colors = chipColors
-                        )
-
-                        FilterChip(
-                            selected = toolMode == InkToolMode.SHAPE,
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                toolMode = InkToolMode.SHAPE
-                                selectedColor = lastPenColor
-                            },
-                            label = { Text("Shapes") },
-                            leadingIcon = { Icon(Icons.Default.Category, null, modifier = Modifier.size(16.dp)) },
-                            colors = chipColors
-                        )
-
-                        if (toolMode == InkToolMode.SHAPE) {
-                            ShapePicker(selectedShape) { selectedShape = it }
-                            AngleSnapChip()
-                        }
-
-                        FilterChip(
-                            selected = stylusOnlyPalmRejection,
-                            onClick = onTogglePalmRejection,
-                            label = { Text(if (stylusOnlyPalmRejection) "Pen only" else "Draw with Touch") },
-                            colors = chipColors
-                        )
-
-                        IconButton(onClick = { confirmClear = true }, enabled = strokes.isNotEmpty(), modifier = Modifier.size(minTouchTarget)) {
-                            Icon(Icons.Default.DeleteSweep, contentDescription = "Clear all ink in this note")
-                        }
-                    }
-
-                    HorizontalDivider(thickness = toolbarDividerThickness)
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(toolbarSecondaryBg)
-                            .horizontalScroll(rememberScrollState(), flingBehavior = ToolbarInteraction)
-                            .padding(horizontal = 10.dp, vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        IconButton(
-                            onClick = {
-                                applyTextEdit(
-                                    TextFormattingHelper.outdentLines(
-                                        textFieldValue.text,
-                                        textFieldValue.selection.start,
-                                        textFieldValue.selection.end
-                                    )
-                                )
-                            },
-                            modifier = Modifier.size(minTouchTarget)
-                        ) {
-                            Icon(Icons.AutoMirrored.Filled.FormatIndentDecrease, contentDescription = "Outdent", modifier = Modifier.size(18.dp))
-                        }
-                        IconButton(
-                            onClick = {
-                                applyTextEdit(
-                                    TextFormattingHelper.indentLines(
-                                        textFieldValue.text,
-                                        textFieldValue.selection.start,
-                                        textFieldValue.selection.end
-                                    )
-                                )
-                            },
-                            modifier = Modifier.size(minTouchTarget)
-                        ) {
-                            Icon(Icons.AutoMirrored.Filled.FormatIndentIncrease, contentDescription = "Indent", modifier = Modifier.size(18.dp))
-                        }
-                        IconButton(
-                            onClick = {
-                                applyTextEdit(
-                                    TextFormattingHelper.toggleBulletList(
-                                        textFieldValue.text,
-                                        textFieldValue.selection.start,
-                                        textFieldValue.selection.end
-                                    )
-                                )
-                            },
-                            modifier = Modifier.size(minTouchTarget)
-                        ) {
-                            Icon(Icons.AutoMirrored.Filled.FormatListBulleted, contentDescription = "Bullet list", modifier = Modifier.size(18.dp))
-                        }
-                        IconButton(
-                            onClick = {
-                                applyTextEdit(
-                                    TextFormattingHelper.toggleNumberedList(
-                                        textFieldValue.text,
-                                        textFieldValue.selection.start,
-                                        textFieldValue.selection.end
-                                    )
-                                )
-                            },
-                            modifier = Modifier.size(minTouchTarget)
-                        ) {
-                            Icon(Icons.Default.FormatListNumbered, contentDescription = "Numbered list", modifier = Modifier.size(18.dp))
-                        }
-                        IconButton(
-                            onClick = {
-                                applyTextEdit(
-                                    TextFormattingHelper.toggleChecklist(
-                                        textFieldValue.text,
-                                        textFieldValue.selection.start,
-                                        textFieldValue.selection.end
-                                    )
-                                )
-                            },
-                            modifier = Modifier.size(minTouchTarget)
-                        ) {
-                            Icon(Icons.Default.CheckBox, contentDescription = "Checklist", modifier = Modifier.size(18.dp))
-                        }
-
-                        Spacer(Modifier.width(4.dp))
-
-                        AssistChip(
-                            onClick = { addVisibleTextBox() },
-                            label = { Text("+ Text Box", style = MaterialTheme.typography.labelMedium) },
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Default.TextFields,
-                                    contentDescription = "Add floating text box",
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        )
-
-                        AssistChip(
-                            onClick = onAddTable,
-                            label = { Text("+ Table", style = MaterialTheme.typography.labelMedium) },
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Default.GridOn,
-                                    contentDescription = "Add interactive table",
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        )
-
-                        Spacer(Modifier.width(8.dp))
-
-                        PenShortcutControls()
-                    }
-
-                    HorizontalDivider(thickness = toolbarDividerThickness)
-                }
-            } else {
-                // Full 2-Row Toolbar (minimalistMode == false)
-                // Row 1: Ink colors, tools (Pen, Draw, Math, Highlight, Move, Shapes, Eraser), ink size -/+, palm rejection, undo/redo
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(toolbarPrimaryBg)
-                        .horizontalScroll(rememberScrollState(), flingBehavior = ToolbarInteraction)
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    TypingChip()
-                    displayedPalette.forEach { argb ->
-                        val selected = toolMode != InkToolMode.ERASER && toolMode != InkToolMode.MOVE && toolMode != InkToolMode.LASSO && selectedColor == argb
-                        Box(
-                            modifier = Modifier
-                                .size(minTouchTarget)
-                                .clickable { selectPaletteColor(argb) }
-                                .padding(11.dp)
-                                .clip(CircleShape)
-                                .background(Color(argb))
-                                .border(
-                                    width = if (selected) 2.5.dp else 1.dp,
-                                    color = if (selected) MaterialTheme.colorScheme.primary else Color.Gray,
-                                    shape = CircleShape
-                                )
-                        )
-                    }
-
-                    FilterChip(
-                        selected = osHandwritingMode,
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onToggleOsHandwritingMode()
-                        },
-                        label = { Text(StylusHandwritingRoutingPolicy.dockModeLabel(osHandwritingMode)) },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = if (osHandwritingMode) Icons.Default.TextFields else Icons.Default.Gesture,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        },
-                        colors = chipColors
-                    )
-
-                    FilterChip(
-                        selected = !typing && toolMode == InkToolMode.PEN,
-                        onClick = {
-                            canvasInput.value = CanvasInputMode.WRITING
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            toolMode = InkToolMode.PEN
-                            selectedColor = lastPenColor
-                        },
-                        label = { Text("Pen") },
-                        leadingIcon = { Icon(Icons.Default.Edit, null, modifier = Modifier.size(16.dp)) },
-                        colors = chipColors
-                    )
-
-                    FilterChip(
-                        selected = toolMode == InkToolMode.DRAW,
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            toolMode = InkToolMode.DRAW
-                            selectedColor = lastPenColor
-                        },
-                        label = { Text("Draw") },
-                        leadingIcon = { Icon(Icons.Default.Gesture, null, modifier = Modifier.size(16.dp)) },
-                        colors = chipColors
-                    )
-                    TidyDrawingChip()
-
-                    FilterChip(
-                        selected = toolMode == InkToolMode.MATH,
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            toolMode = InkToolMode.MATH
-                            selectedColor = lastPenColor
-                        },
-                        label = { Text("Math") },
-                        leadingIcon = { Icon(Icons.Default.Calculate, null, modifier = Modifier.size(16.dp)) },
-                        colors = chipColors
-                    )
-
-                    AssistChip(
-                        onClick = { calculatorNoteId = activeNoteId },
-                        enabled = activeNoteId != null,
-                        label = { Text("Calculator") }
-                    )
-
-                    FilterChip(
-                        selected = toolMode == InkToolMode.HIGHLIGHTER,
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            toolMode = InkToolMode.HIGHLIGHTER
-                            selectedColor = lastHighlighterColor
-                        },
-                        label = { Text("Highlight") },
-                        leadingIcon = { Icon(Icons.Default.Brush, null, modifier = Modifier.size(16.dp)) },
-                        colors = chipColors
-                    )
-
-                    FilterChip(
-                        selected = toolMode == InkToolMode.MOVE,
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            toolMode = InkToolMode.MOVE
-                            latestOnShowStatus("Drag images and text boxes with pen or finger. Drag a word with the pen.")
-                        },
-                        label = { Text("Move") },
-                        leadingIcon = { Icon(Icons.Default.OpenWith, null, modifier = Modifier.size(16.dp)) },
-                        colors = chipColors
-                    )
-
-                    FilterChip(
-                        selected = toolMode == InkToolMode.LASSO,
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            toolMode = InkToolMode.LASSO
-                        },
-                        label = { Text("Lasso") },
-                        leadingIcon = { Icon(Icons.Default.SelectAll, null, modifier = Modifier.size(16.dp)) },
-                        colors = chipColors
-                    )
-
-                    FilterChip(
-                        selected = toolMode == InkToolMode.SHAPE,
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            toolMode = InkToolMode.SHAPE
-                            selectedColor = lastPenColor
-                        },
-                        label = { Text("Shapes") },
-                        leadingIcon = { Icon(Icons.Default.Category, null, modifier = Modifier.size(16.dp)) },
-                        colors = chipColors
-                    )
-
-                    if (toolMode == InkToolMode.SHAPE) {
-                        ShapePicker(selectedShape) { selectedShape = it }
-                        AngleSnapChip()
-                    }
-
-                    FilterChip(
-                        selected = toolMode == InkToolMode.ERASER,
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            toolMode = InkToolMode.ERASER
-                        },
-                        label = { Text("Eraser") },
-                        leadingIcon = { Icon(Icons.Default.CleaningServices, null, modifier = Modifier.size(16.dp)) },
-                        colors = chipColors
-                    )
-
-                    // Adjustable Pen / Highlighter Ink Size (- / dot / +)
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        tonalElevation = if (eInkMode) 0.dp else 1.dp
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 2.dp)
-                        ) {
-                            IconButton(
-                                onClick = {
-                                    if (toolMode == InkToolMode.HIGHLIGHTER) {
-                                        highlighterWidth = (highlighterWidth - 4f).coerceAtLeast(HIGHLIGHTER_MIN_WIDTH)
-                                    } else {
-                                        penWidth = (penWidth - 2f).coerceAtLeast(PEN_MIN_WIDTH)
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        FilterChip(
+                                            selected = osHandwritingMode,
+                                            onClick = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                onToggleOsHandwritingMode()
+                                            },
+                                            label = { Text(StylusHandwritingRoutingPolicy.dockModeLabel(osHandwritingMode)) },
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = if (osHandwritingMode) Icons.Default.TextFields else Icons.Default.Gesture,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            },
+                                            colors = chipColors,
+                                            modifier = Modifier.sizeIn(minWidth = minTouchTarget, minHeight = minTouchTarget)
+                                        )
+                                        FilterChip(
+                                            selected = stylusOnlyPalmRejection,
+                                            onClick = onTogglePalmRejection,
+                                            label = { Text(if (stylusOnlyPalmRejection) "Pen only" else "Draw with Touch") },
+                                            colors = chipColors,
+                                            modifier = Modifier.sizeIn(minHeight = minTouchTarget)
+                                        )
                                     }
-                                },
-                                modifier = Modifier.size(minTouchTarget)
-                            ) {
-                                Icon(Icons.Default.Remove, contentDescription = "Decrease ink size", modifier = Modifier.size(16.dp))
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .size(((activeWidth / 2f).coerceIn(4f, 16f)).dp)
-                                    .clip(CircleShape)
-                                    .background(Color(selectedColor))
-                                    .border(0.5.dp, Color.Gray.copy(alpha = 0.5f), CircleShape)
-                            )
-                            Text(
-                                text = "${activeWidth.roundToInt()}",
-                                style = MaterialTheme.typography.labelSmall,
-                                modifier = Modifier.padding(horizontal = 4.dp)
-                            )
-                            IconButton(
-                                onClick = {
-                                    if (toolMode == InkToolMode.HIGHLIGHTER) {
-                                        highlighterWidth = (highlighterWidth + 4f).coerceAtMost(HIGHLIGHTER_MAX_WIDTH)
-                                    } else {
-                                        penWidth = (penWidth + 2f).coerceAtMost(PEN_MAX_WIDTH)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        TidyDrawingChip()
+                                        PenShortcutControls()
                                     }
-                                },
-                                modifier = Modifier.size(minTouchTarget)
-                            ) {
-                                Icon(Icons.Default.Add, contentDescription = "Increase ink size", modifier = Modifier.size(16.dp))
+                                    if (strokes.isNotEmpty()) {
+                                        HorizontalDivider()
+                                        TextButton(
+                                            onClick = {
+                                                showStylusOptionsPopover = false
+                                                confirmClear = true
+                                            }
+                                        ) {
+                                            Icon(Icons.Default.DeleteSweep, null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("Clear all ink", color = MaterialTheme.colorScheme.error)
+                                        }
+                                    }
+                                }
                             }
                         }
-                    }
 
-                    FilterChip(
-                        selected = stylusOnlyPalmRejection,
-                        onClick = onTogglePalmRejection,
-                        label = { Text(if (stylusOnlyPalmRejection) "Pen only" else "Draw with Touch") },
-                        colors = chipColors
-                    )
-
-                    IconButton(
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onUndo()
-                        },
-                        enabled = canUndo,
-                        modifier = Modifier.size(WorkspaceErgonomicsPolicy.MIN_TOUCH_TARGET_DP.dp)
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo ink")
-                    }
-                    IconButton(
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onRedo()
-                        },
-                        enabled = canRedo,
-                        modifier = Modifier.size(WorkspaceErgonomicsPolicy.MIN_TOUCH_TARGET_DP.dp)
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.Redo, contentDescription = "Redo ink")
-                    }
-                    IconButton(onClick = { confirmClear = true }, enabled = strokes.isNotEmpty(), modifier = Modifier.size(minTouchTarget)) {
-                        Icon(Icons.Default.DeleteSweep, contentDescription = "Clear all ink in this note")
-                    }
-                }
-
-                HorizontalDivider(thickness = toolbarDividerThickness)
-
-                // Row 2: Text formatting (Indent, Outdent, Bullets, Numbering, Checklist) + Shape picker + Pen Shortcuts
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(toolbarSecondaryBg)
-                        .horizontalScroll(rememberScrollState(), flingBehavior = ToolbarInteraction)
-                        .padding(horizontal = 10.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    IconButton(
-                        onClick = {
-                            applyTextEdit(
-                                TextFormattingHelper.outdentLines(
-                                    textFieldValue.text,
-                                    textFieldValue.selection.start,
-                                    textFieldValue.selection.end
-                                )
-                            )
-                        },
-                        modifier = Modifier.size(minTouchTarget)
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.FormatIndentDecrease, contentDescription = "Outdent", modifier = Modifier.size(18.dp))
-                    }
-                    IconButton(
-                        onClick = {
-                            applyTextEdit(
-                                TextFormattingHelper.indentLines(
-                                    textFieldValue.text,
-                                    textFieldValue.selection.start,
-                                    textFieldValue.selection.end
-                                )
-                            )
-                        },
-                        modifier = Modifier.size(minTouchTarget)
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.FormatIndentIncrease, contentDescription = "Indent", modifier = Modifier.size(18.dp))
-                    }
-                    IconButton(
-                        onClick = {
-                            applyTextEdit(
-                                TextFormattingHelper.toggleBulletList(
-                                    textFieldValue.text,
-                                    textFieldValue.selection.start,
-                                    textFieldValue.selection.end
-                                )
-                            )
-                        },
-                        modifier = Modifier.size(minTouchTarget)
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.FormatListBulleted, contentDescription = "Bullet list", modifier = Modifier.size(18.dp))
-                    }
-                    IconButton(
-                        onClick = {
-                            applyTextEdit(
-                                TextFormattingHelper.toggleNumberedList(
-                                    textFieldValue.text,
-                                    textFieldValue.selection.start,
-                                    textFieldValue.selection.end
-                                )
-                            )
-                        },
-                        modifier = Modifier.size(minTouchTarget)
-                    ) {
-                        Icon(Icons.Default.FormatListNumbered, contentDescription = "Numbered list", modifier = Modifier.size(18.dp))
-                    }
-                    IconButton(
-                        onClick = {
-                            applyTextEdit(
-                                TextFormattingHelper.toggleChecklist(
-                                    textFieldValue.text,
-                                    textFieldValue.selection.start,
-                                    textFieldValue.selection.end
-                                )
-                            )
-                        },
-                        modifier = Modifier.size(minTouchTarget)
-                    ) {
-                        Icon(Icons.Default.CheckBox, contentDescription = "Checklist", modifier = Modifier.size(18.dp))
-                    }
-
-                    Spacer(Modifier.width(4.dp))
-
-                    AssistChip(
-                        onClick = { addVisibleTextBox() },
-                        label = { Text("+ Text Box", style = MaterialTheme.typography.labelMedium) },
-                        leadingIcon = {
-                            Icon(
-                                Icons.Default.TextFields,
-                                contentDescription = "Add floating text box",
-                                modifier = Modifier.size(16.dp)
-                            )
+                        IconButton(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onUndo()
+                            },
+                            enabled = canUndo,
+                            modifier = Modifier.size(minTouchTarget)
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo ink", modifier = Modifier.size(20.dp))
                         }
-                    )
-
-                    AssistChip(
-                        onClick = onAddTable,
-                        label = { Text("+ Table", style = MaterialTheme.typography.labelMedium) },
-                        leadingIcon = {
-                            Icon(
-                                Icons.Default.GridOn,
-                                contentDescription = "Add interactive table",
-                                modifier = Modifier.size(16.dp)
-                            )
+                        IconButton(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onRedo()
+                            },
+                            enabled = canRedo,
+                            modifier = Modifier.size(minTouchTarget)
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.Redo, contentDescription = "Redo ink", modifier = Modifier.size(20.dp))
                         }
-                    )
-
-                    Spacer(Modifier.width(8.dp))
-
-                    PenShortcutControls()
-                }
-
-                if (eInkMode) {
-                    HorizontalDivider(thickness = toolbarDividerThickness)
+                    }
                 }
             }
+
+            HorizontalDivider(thickness = toolbarDividerThickness)
 
             // Unified Infinitely Scrollable Paper Surface wrapped in native StylusInterceptFrameLayout
             val outerPaperBg = when {
@@ -3757,11 +3603,13 @@ fun UnifiedNoteCanvas(
                                             var dragMaxY = Float.NEGATIVE_INFINITY
 
                                             val activeLassoDragIndices = if (lassoDragging) lassoSelectedIndices else emptySet()
-                                            val excludedIndices: Set<Int> = when {
-                                                draggingIndices.isEmpty() && activeLassoDragIndices.isEmpty() -> emptySet()
-                                                draggingIndices.isEmpty() -> activeLassoDragIndices
-                                                activeLassoDragIndices.isEmpty() -> draggingIndices
-                                                else -> draggingIndices + activeLassoDragIndices
+                                            val activeResizingIndices = if (activeResizeHandle != null && resizePreviewBounds != null) {
+                                                activeResizableSelection()?.first ?: emptySet()
+                                            } else emptySet()
+                                            val excludedIndices: Set<Int> = buildSet {
+                                                addAll(draggingIndices)
+                                                addAll(activeLassoDragIndices)
+                                                addAll(activeResizingIndices)
                                             }
 
                                             val canvasW = size.width.toInt()
@@ -3803,9 +3651,14 @@ fun UnifiedNoteCanvas(
                                             }
 
                                             if (excludedIndices.isNotEmpty()) {
+                                                val rInit = resizeInitialBounds
+                                                val rPrev = resizePreviewBounds
                                                 for (idx in excludedIndices) {
                                                     val stroke = latestStrokes.getOrNull(idx) ?: continue
                                                     val rendered = when {
+                                                        activeResizeHandle != null && rInit != null && rPrev != null && idx in activeResizingIndices -> {
+                                                            stroke.scaledToBounds(rInit, rPrev)
+                                                        }
                                                         idx in draggingIndices -> {
                                                             stroke.translated(dragDelta.x, dragDelta.y).also { moved ->
                                                                 moved.boundingBox()?.let { b ->
@@ -3862,14 +3715,19 @@ fun UnifiedNoteCanvas(
                                             }
 
                                             if (lassoSelectedIndices.isNotEmpty()) {
-                                                LassoSelectionHelper.computeSelectionBounds(latestStrokes, lassoSelectedIndices)?.let { b ->
+                                                val selBounds = if (activeResizeHandle != null && resizePreviewBounds != null &&
+                                                    latestToolMode == InkToolMode.LASSO
+                                                ) resizePreviewBounds
+                                                else LassoSelectionHelper.computeSelectionBounds(latestStrokes, lassoSelectedIndices)
+                                                selBounds?.let { b ->
                                                     val ox = if (lassoDragging) lassoDragDelta.x else 0f
                                                     val oy = if (lassoDragging) lassoDragDelta.y else 0f
+                                                    val shifted = InkBounds(b.minX + ox, b.minY + oy, b.maxX + ox, b.maxY + oy)
                                                     val pad = 12f
-                                                    val topLeft = Offset(b.minX + ox - pad, b.minY + oy - pad)
+                                                    val topLeft = Offset(shifted.minX - pad, shifted.minY - pad)
                                                     val boxSize = Size(
-                                                        (b.maxX - b.minX) + pad * 2f,
-                                                        (b.maxY - b.minY) + pad * 2f
+                                                        (shifted.maxX - shifted.minX) + pad * 2f,
+                                                        (shifted.maxY - shifted.minY) + pad * 2f
                                                     )
                                                     drawRect(
                                                         color = Color(0x166750A4),
@@ -3881,10 +3739,47 @@ fun UnifiedNoteCanvas(
                                                         topLeft = topLeft,
                                                         size = boxSize,
                                                         style = Stroke(
-                                                            width = 2.5f,
+                                                            width = 2.5f / latestCanvasZoom.coerceAtLeast(0.25f),
                                                             pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f)
                                                         )
                                                     )
+                                                    val handleRadius = 6.dp.toPx() / latestCanvasZoom.coerceAtLeast(0.25f)
+                                                    val handleStroke = 2.dp.toPx() / latestCanvasZoom.coerceAtLeast(0.25f)
+                                                    ShapeResizeHelper.handlePositions(shifted, pad).values.forEach { (hx, hy) ->
+                                                        drawCircle(color = Color.White, radius = handleRadius, center = Offset(hx, hy))
+                                                        drawCircle(color = Color(0xFF6750A4), radius = handleRadius, center = Offset(hx, hy), style = Stroke(width = handleStroke))
+                                                    }
+                                                }
+                                            }
+
+                                            if (selectedShapeIndices.isNotEmpty() && latestToolMode != InkToolMode.LASSO) {
+                                                val shapeBounds = if (activeResizeHandle != null && resizePreviewBounds != null) {
+                                                    resizePreviewBounds
+                                                } else {
+                                                    LassoSelectionHelper.computeSelectionBounds(latestStrokes, selectedShapeIndices)
+                                                }
+                                                shapeBounds?.let { b ->
+                                                    val ox = if (draggingIndices.isNotEmpty() && selectedShapeIndices.any { it in draggingIndices }) dragDelta.x else 0f
+                                                    val oy = if (draggingIndices.isNotEmpty() && selectedShapeIndices.any { it in draggingIndices }) dragDelta.y else 0f
+                                                    val shifted = InkBounds(b.minX + ox, b.minY + oy, b.maxX + ox, b.maxY + oy)
+                                                    val pad = 10f
+                                                    val safeZ = latestCanvasZoom.coerceAtLeast(0.25f)
+                                                    val accent = if (latestEInkMode) Color.Black else Color(0xFF3F51B5)
+                                                    drawRect(
+                                                        color = accent,
+                                                        topLeft = Offset(shifted.minX - pad, shifted.minY - pad),
+                                                        size = Size((shifted.maxX - shifted.minX) + pad * 2f, (shifted.maxY - shifted.minY) + pad * 2f),
+                                                        style = Stroke(
+                                                            width = 2f / safeZ,
+                                                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 6f), 0f)
+                                                        )
+                                                    )
+                                                    val handleRadius = 6.5.dp.toPx() / safeZ
+                                                    val handleStroke = 2.dp.toPx() / safeZ
+                                                    ShapeResizeHelper.handlePositions(shifted, pad).values.forEach { (hx, hy) ->
+                                                        drawCircle(color = Color.White, radius = handleRadius, center = Offset(hx, hy))
+                                                        drawCircle(color = accent, radius = handleRadius, center = Offset(hx, hy), style = Stroke(width = handleStroke))
+                                                    }
                                                 }
                                             }
 
@@ -4010,10 +3905,11 @@ fun UnifiedNoteCanvas(
                                 ev.x, ev.y, pageHorizontalScrollState.value.toFloat(),
                                 pageScrollState.value.toFloat(), latestCanvasZoom
                             )
-                            when (latestToolMode) {
+                            if (hitActiveResizeHandle(x, y) != null) true else when (latestToolMode) {
                                 InkToolMode.MOVE -> isOverTextBox(x, y, margin = 0f) ||
                                     (!isOverAudioCard(x, y) && (isOverTableCard(x, y) ||
-                                        isOverTableControlHandle(x, y) || isOverImageCard(x, y)))
+                                        isOverTableControlHandle(x, y) || isOverImageCard(x, y))) ||
+                                    latestOnFindStrokeGroup(x, y).isNotEmpty()
                                 InkToolMode.PEN -> {
                                     val point = Offset(x, y)
                                     val box = latestAttachments.asSequence()
@@ -4051,6 +3947,9 @@ fun UnifiedNoteCanvas(
                             predictedPoint = null
                             shapeDrag = null
                             shapeCurrent = null
+                            activeResizeHandle = null
+                            resizeInitialBounds = null
+                            resizePreviewBounds = null
                             lassoPathPoints.clear()
                             if (activeGestureIsErasing) {
                                 latestOnEndEraseTransaction()
@@ -4638,6 +4537,93 @@ fun UnifiedNoteCanvas(
                     }
                 }
 
+                // Floating Shape Action Bar (Recolor, Duplicate, Delete, Done) when a shape is selected outside Lasso
+                val showShapeActionBar = !showLassoActionBar && selectedShapeIndices.isNotEmpty()
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = showShapeActionBar,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        shadowElevation = 6.dp
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .horizontalScroll(rememberScrollState(), flingBehavior = ToolbarInteraction)
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "Shape · drag handles",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                            inkPalette.take(5).forEach { argb ->
+                                Box(
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(argb))
+                                        .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                                        .clickable {
+                                            onRecolorSelectedStrokes(selectedShapeIndices, argb)
+                                        }
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    onDuplicateSelectedStrokes(selectedShapeIndices) { newIndices ->
+                                        if (newIndices.isNotEmpty()) {
+                                            selectedShapeIndices = newIndices
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.ContentCopy,
+                                    contentDescription = "Duplicate selected shape",
+                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    val targets = selectedShapeIndices
+                                    selectedShapeIndices = emptySet()
+                                    onDeleteSelectedStrokes(targets)
+                                },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Delete,
+                                    contentDescription = "Delete selected shape",
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = { selectedShapeIndices = emptySet() },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Close,
+                                    contentDescription = "Done resizing shape",
+                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
                 // Floating Live Handwriting / Math Preview Bar (Double-tap to convert or solve)
                 // The recognizer clears its result at every pen-up. Keep the controls
                 // mounted during the next recognition pass without retaining stale text.
@@ -4645,7 +4631,7 @@ fun UnifiedNoteCanvas(
                 LaunchedEffect(hasMeaningfulPreview, hasHandwritingStrokes) {
                     if (hasHandwritingStrokes && hasMeaningfulPreview) previewShown = true
                 }
-                val showLivePreviewBanner = !showLassoActionBar && (
+                val showLivePreviewBanner = !showLassoActionBar && !showShapeActionBar && (
                     (hasHandwritingStrokes && (hasMeaningfulPreview || toolMode == InkToolMode.MATH ||
                         (previewShown && toolMode == InkToolMode.PEN) || isConverting || isPolishingHandwriting)) ||
                         detectedTableLabel != null
@@ -4858,7 +4844,7 @@ fun UnifiedNoteCanvas(
                 }
 
                 // Floating Zoom Control Pill (visible whenever zoom != 100%, positioned BottomStart to stay clear of bottom-right AI button)
-                val hasOtherBottomBanner = showLassoActionBar
+                val hasOtherBottomBanner = showLassoActionBar || showShapeActionBar
                 val zoomPillBottomPadding by animateDpAsState(
                     targetValue = CanvasZoomHelper.zoomPillBottomPaddingDp(
                         hasLivePreviewBanner = showLivePreviewBanner,

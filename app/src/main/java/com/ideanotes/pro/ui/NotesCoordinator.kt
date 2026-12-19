@@ -861,6 +861,14 @@ class NotesCoordinator(
         return moved
     }
 
+    suspend fun resizeStrokes(indices: Set<Int>, targetBounds: InkBounds): Boolean {
+        val resized = inkEngine.resizeStrokes(indices, targetBounds)
+        if (resized) {
+            trySaveInkEdit()
+        }
+        return resized
+    }
+
     suspend fun deleteSelectedStrokes(indices: Set<Int>) {
         val removed = inkEngine.deleteStrokes(indices)
         if (removed > 0 && trySaveInkEdit()) {

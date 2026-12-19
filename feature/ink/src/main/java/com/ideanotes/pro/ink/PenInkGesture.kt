@@ -22,6 +22,22 @@ class PenInkGesture private constructor(
             }
         }
 
+        fun erasedInkTargets(
+            bounds: InkBounds,
+            ink: List<InkStroke>,
+            includeDrawingsAndShapes: Boolean = true,
+            includeHighlighters: Boolean = false,
+            review: Boolean = false
+        ): Set<Int> {
+            if (review) return emptySet()
+            return ink.indices.filterTo(linkedSetOf()) { index ->
+                val stroke = ink[index]
+                (!stroke.isHighlighter || includeHighlighters) &&
+                    (includeDrawingsAndShapes || (!stroke.isShape && !stroke.isDrawing)) &&
+                    InkEngine.strokeHitsBounds(stroke, bounds, padding = 4f)
+            }
+        }
+
         fun propose(stroke: InkStroke, ink: List<InkStroke>): PenInkGesture? {
             if (ink.isEmpty() || stroke.isDrawing || stroke.isHighlighter || stroke.isShape ||
                 stroke.points.size !in 8..8192 || stroke.points.any { !it.x.isFinite() || !it.y.isFinite() }

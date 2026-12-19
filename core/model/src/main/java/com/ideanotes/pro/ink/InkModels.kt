@@ -67,6 +67,27 @@ data class InkStroke(
             points = points.map { it.copy(x = it.x + dx, y = it.y + dy) }
         )
     }
+
+    fun scaledToBounds(oldBounds: InkBounds, newBounds: InkBounds): InkStroke {
+        val oldW = oldBounds.width
+        val oldH = oldBounds.height
+        val newW = newBounds.width
+        val newH = newBounds.height
+        val mapped = points.map { pt ->
+            val nx = if (oldW >= 1e-3f) {
+                newBounds.minX + ((pt.x - oldBounds.minX) / oldW) * newW
+            } else {
+                newBounds.centerX
+            }
+            val ny = if (oldH >= 1e-3f) {
+                newBounds.minY + ((pt.y - oldBounds.minY) / oldH) * newH
+            } else {
+                newBounds.centerY
+            }
+            pt.copy(x = nx, y = ny)
+        }
+        return copy(points = mapped)
+    }
 }
 
 object StrokeJsonCodec {
@@ -501,6 +522,61 @@ class InkEngine(
         pushUndoSnapshot()
         for (idx in validIndices) {
             _strokes[idx] = _strokes[idx].translated(dx, dy)
+        }
+        redoStack.clear()
+        return true
+    }
+
+    fun resizeStrokes(indices: Set<Int>, targetBounds: InkBounds, minSpanPx: Float = 12f): Boolean {
+        clearEraseTransaction()
+        if (indices.isEmpty()) return false
+        if (!targetBounds.minX.isFinite() || !targetBounds.minY.isFinite() ||
+            !targetBounds.maxX.isFinite() || !targetBounds.maxY.isFinite() ||
+            !minSpanPx.isFinite() || minSpanPx <= 0f
+        ) return false
+        val validIndices = indices.filter { it in _strokes.indices }
+        if (validIndices.isEmpty()) return false
+
+        var oldMinX = Float.POSITIVE_INFINITY
+        var oldMinY = Float.POSITIVE_INFINITY
+        var oldMaxX = Float.NEGATIVE_INFINITY
+        var oldMaxY = Float.NEGATIVE_INFINITY
+        for (idx in validIndices) {
+            val b = _strokes[idx].boundingBox() ?: continue
+            if (b.minX < oldMinX) oldMinX = b.minX
+            if (b.minY < oldMinY) oldMinY = b.minY
+            if (b.maxX > oldMaxX) oldMaxX = b.maxX
+            if (b.maxY > oldMaxY) oldMaxY = b.maxY
+        }
+        if (!oldMinX.isFinite()) return false
+        val oldBounds = InkBounds(oldMinX, oldMinY, oldMaxX, oldMaxY)
+        val normTarget = InkBounds(
+            minX = minOf(targetBounds.minX, targetBounds.maxX),
+            minY = minOf(targetBounds.minY, targetBounds.maxY),
+            maxX = maxOf(targetBounds.minX, targetBounds.maxX),
+            maxY = maxOf(targetBounds.minY, targetBounds.maxY)
+        )
+        if (maxOf(normTarget.width, normTarget.height) < minSpanPx) return false
+        if (oldBounds.width >= 1f && normTarget.width < minSpanPx) return false
+        if (oldBounds.height >= 1f && normTarget.height < minSpanPx) return false
+
+        val noOp = kotlin.math.abs(normTarget.minX - oldBounds.minX) < 0.5f &&
+            kotlin.math.abs(normTarget.minY - oldBounds.minY) < 0.5f &&
+            kotlin.math.abs(normTarget.maxX - oldBounds.maxX) < 0.5f &&
+            kotlin.math.abs(normTarget.maxY - oldBounds.maxY) < 0.5f
+        if (noOp) return false
+
+        val replacements = validIndices.map { idx ->
+            idx to _strokes[idx].scaledToBounds(oldBounds, normTarget)
+        }
+        val hasInvalid = replacements.any { (_, stroke) ->
+            stroke.points.any { !it.x.isFinite() || !it.y.isFinite() }
+        }
+        if (hasInvalid) return false
+
+        pushUndoSnapshot()
+        for ((idx, stroke) in replacements) {
+            _strokes[idx] = stroke
         }
         redoStack.clear()
         return true

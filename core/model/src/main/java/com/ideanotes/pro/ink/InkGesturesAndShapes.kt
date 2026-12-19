@@ -242,11 +242,12 @@ object PenGestureDetector {
         if (majorSpan < minSpanThreshold) return null
 
         val densityRatio = totalPathLength / majorSpan.coerceAtLeast(1f)
-        val minDensityThreshold = 3.2f
-        if (densityRatio < minDensityThreshold) return null
+        if (densityRatio < 2.0f) return null
 
-        val minSweepX = if (compactMode) maxOf(6f, width * 0.25f) else maxOf(8f, width * 0.28f)
-        val minSweepY = if (compactMode) maxOf(6f, height * 0.25f) else maxOf(8f, height * 0.28f)
+        // Cap per-sweep thresholds so wide 3.5K tablet scratch-outs (200..800px) register naturally
+        // without requiring 28% of the full stroke span on every reversal, while keeping <150px unchanged.
+        val minSweepX = if (compactMode) minOf(maxOf(6f, width * 0.25f), 32f) else minOf(maxOf(8f, width * 0.26f), 42f)
+        val minSweepY = if (compactMode) minOf(maxOf(6f, height * 0.25f), 32f) else minOf(maxOf(8f, height * 0.26f), 42f)
         val deltaThreshold = 1.5f
 
         var validSweepsX = 0
@@ -317,30 +318,59 @@ object PenGestureDetector {
             totalVerticalTravel >= totalHorizontalTravel * 2.8f && width <= height * 1.15f &&
                 !isMonotonicLeftToRight
         val isHorizontallyDominant =
-            totalHorizontalTravel >= totalVerticalTravel * 2.1f
+            totalHorizontalTravel >= totalVerticalTravel * (if (xReversals >= 3) 1.35f else 2.1f)
+        val isWideThreePassHorizontalScratch =
+            width >= (if (compactMode) 40f else 48f) &&
+                width >= height * 2.2f &&
+                xReversals >= 2 &&
+                horizontalTravelRatio >= 2.55f &&
+                totalHorizontalTravel >= totalVerticalTravel * 2.2f &&
+                !isMonotonicLeftToRight
+        val isAdvancingHorizontalScratch =
+            width >= (if (compactMode) 80f else 120f) &&
+                width >= height * 3.5f &&
+                xReversals >= 4 &&
+                horizontalTravelRatio >= 2.0f &&
+                totalHorizontalTravel >= totalVerticalTravel * 5.0f
+        // Vertical zig-zag (/\/\/\/\) advancing across a horizontal word is monotonic left-to-right;
+        // gate strictly on high density, 6+ vertical sweeps, and vertical dominance over cursive.
+        val isWideVerticalZigZag =
+            majorSpan >= minSpanThreshold &&
+                densityRatio >= 3.5f &&
+                yReversals >= 5 &&
+                verticalTravelRatio >= 4.5f &&
+                totalVerticalTravel >= totalHorizontalTravel * 1.85f
 
         val isScribble = if (compactMode) {
             val isHorizontalScribble =
-                width >= 24f && horizontalTravelRatio >= 3.4f && xReversals >= 3 &&
+                densityRatio >= 3.2f &&
+                    width >= 24f && horizontalTravelRatio >= 3.4f && xReversals >= 3 &&
                     (width >= height * 1.25f || xReversals >= 4) && isHorizontallyDominant
             val isVerticalScribble =
-                height >= 24f && verticalTravelRatio >= 3.5f && isVerticallyDominant && yReversals >= 4
+                densityRatio >= 3.2f &&
+                    height >= 24f && verticalTravelRatio >= 3.5f && isVerticallyDominant && yReversals >= 4
             val isDiagonalScribble =
-                majorSpan >= 24f && densityRatio >= 3.4f &&
+                densityRatio >= 3.4f &&
+                    majorSpan >= 24f &&
                     horizontalTravelRatio >= 3.0f && verticalTravelRatio >= 3.0f &&
                     xReversals >= 3 && yReversals >= 3
-            isHorizontalScribble || isVerticalScribble || isDiagonalScribble
+            isHorizontalScribble || isVerticalScribble || isDiagonalScribble ||
+                isWideThreePassHorizontalScratch || isAdvancingHorizontalScratch || isWideVerticalZigZag
         } else {
             val isHorizontalScribble =
-                width >= 28f && horizontalTravelRatio >= 3.5f && xReversals >= 3 &&
+                densityRatio >= 3.2f &&
+                    width >= 28f && horizontalTravelRatio >= 3.5f && xReversals >= 3 &&
                     (width >= height * 1.25f || xReversals >= 4) && isHorizontallyDominant
             val isVerticalScribble =
-                height >= 28f && verticalTravelRatio >= 3.6f && isVerticallyDominant && yReversals >= 4
+                densityRatio >= 3.2f &&
+                    height >= 28f && verticalTravelRatio >= 3.6f && isVerticallyDominant && yReversals >= 4
             val isDiagonalScribble =
-                majorSpan >= 28f && densityRatio >= 3.4f &&
+                densityRatio >= 3.4f &&
+                    majorSpan >= 28f &&
                     horizontalTravelRatio >= 3.2f && verticalTravelRatio >= 3.2f &&
                     xReversals >= 3 && yReversals >= 3
-            isHorizontalScribble || isVerticalScribble || isDiagonalScribble
+            isHorizontalScribble || isVerticalScribble || isDiagonalScribble ||
+                isWideThreePassHorizontalScratch || isAdvancingHorizontalScratch || isWideVerticalZigZag
         }
 
         return if (isScribble) InkBounds(minX, minY, maxX, maxY) else null

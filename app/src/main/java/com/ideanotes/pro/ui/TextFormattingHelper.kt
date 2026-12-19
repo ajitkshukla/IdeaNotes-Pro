@@ -143,6 +143,7 @@ object TextFormattingHelper {
 
     // Cursor offsets in whitespace can expand to both neighbouring words.
     // Score visible glyphs instead, in visual X coordinates (also valid for RTL).
+    // If two or more words are heavily scribbled across, delete the full span of those words.
     fun eraseScribbledWord(
         text: String, lineStart: Int, lineEnd: Int, left: Float, right: Float,
         glyph: (Int) -> Pair<Float, Float>
@@ -150,25 +151,93 @@ object TextFormattingHelper {
         if (lineStart !in 0..text.length || lineEnd !in lineStart..text.length ||
             !left.isFinite() || !right.isFinite() || right < left
         ) return null
+
+        val heavyWords = ArrayList<IntRange>()
         var best = 0f
         var target = -1
-        var overlap = 0f
-        for (index in lineStart until lineEnd) {
-            if (text[index].isWhitespace()) {
-                overlap = 0f
-                continue
+        var cursor = lineStart
+        while (cursor < lineEnd) {
+            while (cursor < lineEnd && text[cursor].isWhitespace()) cursor++
+            if (cursor >= lineEnd) break
+            val tokenStart = cursor
+            var tokenOverlap = 0f
+            var tokenWidth = 0f
+            var tokenFirstHit = -1
+            while (cursor < lineEnd && !text[cursor].isWhitespace()) {
+                val (x0, x1) = glyph(cursor)
+                if (x1 > x0) {
+                    tokenWidth += (x1 - x0)
+                    val charOverlap = if (left == right && left >= x0 && left < x1) 1f
+                        else (minOf(x1, right) - maxOf(x0, left)).coerceAtLeast(0f)
+                    if (charOverlap > 0f && tokenFirstHit == -1) {
+                        tokenFirstHit = cursor
+                    }
+                    tokenOverlap += charOverlap
+                }
+                cursor++
             }
-            val (x0, x1) = glyph(index)
-            if (x1 <= x0) continue
-            overlap += if (left == right && left >= x0 && left < x1) 1f
-                else (minOf(x1, right) - maxOf(x0, left)).coerceAtLeast(0f)
-            if (overlap > best) {
-                best = overlap
-                target = index
+            if (tokenOverlap > best) {
+                best = tokenOverlap
+                target = if (tokenFirstHit != -1) tokenFirstHit else tokenStart
             }
+            if (left != right && tokenWidth > 0f) {
+                val coverage = tokenOverlap / tokenWidth
+                if (coverage >= 0.55f || (tokenOverlap >= 18f && coverage >= 0.5f)) {
+                    val wordRange = TextDragReorderHelper.wordAt(
+                        text,
+                        if (tokenFirstHit != -1) tokenFirstHit else tokenStart,
+                        lineStart,
+                        lineEnd
+                    )
+                    if (wordRange != null) heavyWords.add(wordRange)
+                }
+            }
+        }
+
+        if (heavyWords.size >= 2) {
+            val first = heavyWords.minOf { it.first }
+            val last = heavyWords.maxOf { it.last }
+            return eraseWordRange(text, first, last + 1)
         }
         val word = TextDragReorderHelper.wordAt(text, target, lineStart, lineEnd) ?: return null
         return eraseWordRange(text, word.first, word.last + 1)
+    }
+
+    /**
+     * Erases scribbled word(s) inside a floating text box using normalized [0..1] card coordinates.
+     * Returns updated box text, or null if no word overlapped the scribble.
+     */
+    fun eraseScribbledTextInBox(
+        boxText: String,
+        normMinX: Float,
+        normMaxX: Float,
+        normCenterY: Float
+    ): String? {
+        if (boxText.isBlank() || !normMinX.isFinite() || !normMaxX.isFinite() || !normCenterY.isFinite()) {
+            return null
+        }
+        val left = minOf(normMinX, normMaxX).coerceIn(0f, 1f)
+        val right = maxOf(normMinX, normMaxX).coerceIn(0f, 1f)
+        val centerY = normCenterY.coerceIn(0f, 1f)
+
+        val lines = boxText.split('\n')
+        if (lines.isEmpty()) return null
+        val lineIdx = (centerY * lines.size).toInt().coerceIn(0, lines.lastIndex)
+
+        var lineStart = 0
+        for (i in 0 until lineIdx) {
+            lineStart += lines[i].length + 1
+        }
+        val line = lines[lineIdx]
+        if (line.isBlank()) return null
+        val lineEnd = lineStart + line.length
+        val charStep = 1f / maxOf(line.length, 1).toFloat()
+
+        val edited = eraseScribbledWord(boxText, lineStart, lineEnd, left, right) { idx ->
+            val rel = (idx - lineStart).coerceAtLeast(0)
+            (rel * charStep) to ((rel + 1) * charStep)
+        } ?: return null
+        return edited.text.takeIf { it != boxText }
     }
 
     private fun stripListPrefix(trimmed: String): String {

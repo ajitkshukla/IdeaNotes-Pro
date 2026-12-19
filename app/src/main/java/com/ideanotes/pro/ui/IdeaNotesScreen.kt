@@ -73,6 +73,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.StopCircle
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material.icons.filled.Tag
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Today
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.VerticalSplit
@@ -121,6 +122,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -128,6 +130,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ideanotes.pro.ai.LocalLlmCatalog
 import com.ideanotes.pro.ai.WebAiService
+import com.ideanotes.pro.ai.WebAiSideSheetLauncher
+import com.ideanotes.pro.ai.WebAiSideSheetPolicy
 import com.ideanotes.pro.cloud.AiBackendMode
 import com.ideanotes.pro.cloud.AppSettings
 import com.ideanotes.pro.cloud.AppSettingsStore
@@ -248,7 +252,7 @@ fun IdeaNotesScreen(
     }
     var accountQuestion by remember(state.activeNoteId, isLockScreenMode) { mutableStateOf("") }
     var includeNote by remember(state.activeNoteId, selectedWebAi, isLockScreenMode) { mutableStateOf(false) }
-    var showSidebar by remember { mutableStateOf(!minimalistMode && !isLockScreenMode) }
+    var showSidebar by rememberSaveable { mutableStateOf(false) }
     var renameTarget by remember(state.activeNoteId, isLockScreenMode) { mutableStateOf<RenameTarget?>(null) }
     val ambiguousTitle by viewModel.ambiguousWikiTitle.collectAsState()
     LaunchedEffect(ambiguousTitle, isLockScreenMode) {
@@ -266,16 +270,19 @@ fun IdeaNotesScreen(
     var templateMenuExpanded by remember { mutableStateOf(false) }
     var exportMenuExpanded by remember { mutableStateOf(false) }
     var moreMenuExpanded by remember { mutableStateOf(false) }
+    var insertMenuExpanded by remember { mutableStateOf(false) }
+    var pomodoroMenuExpanded by remember { mutableStateOf(false) }
     var pendingDelete by remember(state.activeNoteId, state.isSyncingDrive) { mutableStateOf<Long?>(null) }
     var pendingPdfRemoval by remember(state.activeNoteId) { mutableStateOf<Long?>(null) }
     var showReplaceAiReplyConfirm by remember(state.activeNoteId, pendingAiReply) { mutableStateOf(false) }
     var showBackupPrompt by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val haptic = LocalHapticFeedback.current
+    val context = LocalContext.current
 
-    LaunchedEffect(minimalistMode, isLockScreenMode) {
-        showSidebar = !minimalistMode && !isLockScreenMode
+    LaunchedEffect(isLockScreenMode) {
         if (isLockScreenMode) {
+            showSidebar = false
             showAiPanel = false
         }
     }
@@ -640,36 +647,29 @@ fun IdeaNotesScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(
-                            horizontal = when {
-                                isFullScreen -> 0.dp
-                                minimalistMode -> 8.dp
-                                else -> 16.dp
-                            },
-                            vertical = when {
-                                isFullScreen -> 0.dp
-                                minimalistMode -> 4.dp
-                                else -> 12.dp
-                            }
+                            horizontal = if (isFullScreen) 0.dp else 4.dp,
+                            vertical = if (isFullScreen) 0.dp else 2.dp
                         )
                 ) {
                     if (!isFullScreen) {
-                    if (minimalistMode) {
-                        // Ultra-clean Minimalist Zen Top Strip
+                        // Unified Slim Flexcil-Style Single-Row Header (~40dp) — maximizes writing space
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                                .heightIn(min = 40.dp)
+                                .padding(horizontal = 4.dp, vertical = 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             if (!isLockScreenMode) {
                                 IconButton(
                                     onClick = { showSidebar = !showSidebar },
-                                    modifier = Modifier.size(36.dp)
+                                    modifier = Modifier.size(34.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Menu,
-                                        contentDescription = "Toggle notes sidebar"
+                                        contentDescription = "Toggle notes sidebar",
+                                        modifier = Modifier.size(20.dp)
                                     )
                                 }
                             }
@@ -705,6 +705,246 @@ fun IdeaNotesScreen(
                                 )
                             }
 
+                            // Compact Folder chip
+                            Box {
+                                Surface(
+                                    onClick = { folderMenuExpanded = true },
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Folder,
+                                            contentDescription = "Folder",
+                                            modifier = Modifier.size(13.dp),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            text = state.folder,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                DropdownMenu(
+                                    expanded = folderMenuExpanded,
+                                    onDismissRequest = { folderMenuExpanded = false }
+                                ) {
+                                    availableFolders.filter { it != "All" }.forEach { folderName ->
+                                        DropdownMenuItem(
+                                            text = { Text(folderName) },
+                                            leadingIcon = { Icon(Icons.Default.Folder, null, Modifier.size(18.dp)) },
+                                            onClick = {
+                                                folderMenuExpanded = false
+                                                viewModel.updateNoteFolder(folderName)
+                                            }
+                                        )
+                                    }
+                                    HorizontalDivider()
+                                    DropdownMenuItem(
+                                        text = { Text("New folder...") },
+                                        leadingIcon = { Icon(Icons.Default.CreateNewFolder, null, Modifier.size(18.dp)) },
+                                        onClick = {
+                                            folderMenuExpanded = false
+                                            showNewFolderDialog = true
+                                        }
+                                    )
+                                }
+                            }
+
+                            // + Insert dropdown (media, PDF, voice memo, links, templates, screenshot)
+                            Box {
+                                IconButton(
+                                    onClick = { insertMenuExpanded = true },
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Add,
+                                        contentDescription = "Insert media or attachment",
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = insertMenuExpanded,
+                                    onDismissRequest = { insertMenuExpanded = false }
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("Insert Image") },
+                                        leadingIcon = { Icon(Icons.Default.Image, null, Modifier.size(18.dp)) },
+                                        onClick = {
+                                            insertMenuExpanded = false
+                                            onPickImage()
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Insert Video") },
+                                        leadingIcon = { Icon(Icons.Default.Videocam, null, Modifier.size(18.dp)) },
+                                        onClick = {
+                                            insertMenuExpanded = false
+                                            onPickVideo()
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Attach Audio") },
+                                        leadingIcon = { Icon(Icons.Default.Audiotrack, null, Modifier.size(18.dp)) },
+                                        onClick = {
+                                            insertMenuExpanded = false
+                                            onPickAudio()
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(if (state.isRecordingAudio) "Stop Voice Memo" else "Record Voice Memo")
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = if (state.isRecordingAudio) Icons.Default.StopCircle else Icons.Default.Mic,
+                                                contentDescription = null,
+                                                tint = if (state.isRecordingAudio) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        },
+                                        onClick = {
+                                            insertMenuExpanded = false
+                                            onToggleRecordAudio()
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Import PDF") },
+                                        leadingIcon = { Icon(Icons.Default.UploadFile, null, Modifier.size(18.dp)) },
+                                        onClick = {
+                                            insertMenuExpanded = false
+                                            onImportPdf()
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Add Link") },
+                                        leadingIcon = { Icon(Icons.Default.Link, null, Modifier.size(18.dp)) },
+                                        onClick = {
+                                            insertMenuExpanded = false
+                                            showLinkDialog = true
+                                        }
+                                    )
+                                    if (templatesEnabled) {
+                                        DropdownMenuItem(
+                                            text = { Text("Smart Templates") },
+                                            leadingIcon = { Icon(Icons.Default.Description, null, Modifier.size(18.dp)) },
+                                            onClick = {
+                                                insertMenuExpanded = false
+                                                showTemplatePicker = true
+                                            }
+                                        )
+                                    }
+                                    HorizontalDivider()
+                                    DropdownMenuItem(
+                                        text = { Text("Capture Screen to Note") },
+                                        leadingIcon = { Icon(Icons.Default.Image, null, Modifier.size(18.dp)) },
+                                        onClick = {
+                                            insertMenuExpanded = false
+                                            onCaptureScreenForNote()
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Paste Screenshot") },
+                                        leadingIcon = { Icon(Icons.Default.ContentPaste, null, Modifier.size(18.dp)) },
+                                        onClick = {
+                                            insertMenuExpanded = false
+                                            onPasteClipboardImage()
+                                        }
+                                    )
+                                }
+                            }
+
+                            IconButton(
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onStartDictation()
+                                },
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (isDictating) Icons.Default.StopCircle else Icons.Default.Mic,
+                                    contentDescription = if (isDictating) "Stop dictation" else "Speech to text",
+                                    tint = if (isDictating) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+
+                            IconButton(
+                                onClick = { viewModel.toggleSplitView() },
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.VerticalSplit,
+                                    contentDescription = if (state.isSplitView) "Close split view" else "Split view",
+                                    tint = if (state.isSplitView) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+
+                            // Compact Pomodoro Study Timer dropdown trigger
+                            if (pomodoroEnabled) {
+                                Box {
+                                    if (pomodoroState.isRunning) {
+                                        Surface(
+                                            onClick = { pomodoroMenuExpanded = true },
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = MaterialTheme.colorScheme.primaryContainer
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Timer,
+                                                    contentDescription = "Focus timer",
+                                                    modifier = Modifier.size(14.dp),
+                                                    tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                                )
+                                                Text(
+                                                    text = formatCountdown(pomodoroState.remainingSeconds),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                                )
+                                            }
+                                        }
+                                    } else {
+                                        IconButton(
+                                            onClick = { pomodoroMenuExpanded = true },
+                                            modifier = Modifier.size(34.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Timer,
+                                                contentDescription = "Focus timer",
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(19.dp)
+                                            )
+                                        }
+                                    }
+                                    DropdownMenu(
+                                        expanded = pomodoroMenuExpanded,
+                                        onDismissRequest = { pomodoroMenuExpanded = false }
+                                    ) {
+                                        Box(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+                                            PomodoroTimerPill(
+                                                onPhaseFinished = { msg -> viewModel.showStatus(msg) },
+                                                state = pomodoroState,
+                                                onToggleRunning = { viewModel.togglePomodoroRunning() },
+                                                onToggleMode = { viewModel.togglePomodoroMode() },
+                                                onReset = { viewModel.resetPomodoro() }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
                             Surface(
                                 onClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -714,13 +954,13 @@ fun IdeaNotesScreen(
                                 color = if (eInkMode) {
                                     MaterialTheme.colorScheme.primaryContainer
                                 } else {
-                                    MaterialTheme.colorScheme.surfaceVariant
+                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
                                 }
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Filled.MenuBook,
@@ -730,11 +970,11 @@ fun IdeaNotesScreen(
                                         } else {
                                             MaterialTheme.colorScheme.onSurfaceVariant
                                         },
-                                        modifier = Modifier.size(15.dp)
+                                        modifier = Modifier.size(14.dp)
                                     )
                                     Text(
                                         text = "E-Ink",
-                                        style = MaterialTheme.typography.labelMedium,
+                                        style = MaterialTheme.typography.labelSmall,
                                         color = if (eInkMode) {
                                             MaterialTheme.colorScheme.onPrimaryContainer
                                         } else {
@@ -752,82 +992,102 @@ fun IdeaNotesScreen(
                                 ) {
                                     Text(
                                         text = eInkTone.label,
-                                        style = MaterialTheme.typography.labelMedium,
+                                        style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
                                     )
                                 }
                             }
 
                             IconButton(
-                                onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onLaunchWebAiSideSheet(selectedWebAi, true)
-                                },
-                                modifier = Modifier.size(36.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.AutoAwesome,
-                                    contentDescription = "Open Web AI Side Sheet",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-
-                            IconButton(
                                 onClick = onToggleDarkMode,
-                                modifier = Modifier.size(36.dp)
+                                modifier = Modifier.size(34.dp)
                             ) {
                                 Icon(
                                     imageVector = if (darkMode) Icons.Default.LightMode else Icons.Default.DarkMode,
                                     contentDescription = if (darkMode) "Switch to light mode" else "Switch to dark mode",
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-
-                            IconButton(
-                                onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onStartDictation()
-                                },
-                                modifier = Modifier.size(36.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (isDictating) Icons.Default.StopCircle else Icons.Default.Mic,
-                                    contentDescription = if (isDictating) "Stop dictation" else "Speech to text",
-                                    tint = if (isDictating) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                                    modifier = Modifier.size(19.dp)
                                 )
                             }
 
                             IconButton(
                                 onClick = onToggleFullScreen,
-                                modifier = Modifier.size(36.dp)
+                                modifier = Modifier.size(34.dp)
                             ) {
                                 Icon(
                                     imageVector = if (isFullScreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
-                                    contentDescription = if (isFullScreen) "Exit full screen" else "Full screen"
+                                    contentDescription = if (isFullScreen) "Exit full screen" else "Full screen",
+                                    modifier = Modifier.size(19.dp)
                                 )
                             }
 
-                            IconButton(
-                                onClick = onToggleMinimalistMode,
-                                modifier = Modifier.size(36.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.OpenInFull,
-                                    contentDescription = "Switch between minimalist and full toolbar"
-                                )
+                            // Flexcil-style Embedded Gemini Side Panel toggle pill
+                            if (!isLockScreenMode) {
+                                Surface(
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        showAiPanel = !showAiPanel
+                                    },
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (showAiPanel) {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f)
+                                    }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.AutoAwesome,
+                                            contentDescription = "Toggle ${selectedWebAi.displayName} panel",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Text(
+                                            text = selectedWebAi.shortLabel,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Medium,
+                                            color = if (showAiPanel) {
+                                                MaterialTheme.colorScheme.onPrimaryContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurface
+                                            },
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (!minimalistMode) {
+                                IconButton(
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onLaunchWebAiSideSheet(selectedWebAi, true)
+                                    },
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.OpenInFull,
+                                        contentDescription = "Open Web AI Side Sheet",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
 
                             Box {
                                 IconButton(
                                     onClick = { moreMenuExpanded = true },
-                                    modifier = Modifier.size(36.dp)
+                                    modifier = Modifier.size(34.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.MoreVert,
-                                        contentDescription = "More note options"
+                                        contentDescription = "More note options",
+                                        modifier = Modifier.size(20.dp)
                                     )
                                 }
 
@@ -835,6 +1095,107 @@ fun IdeaNotesScreen(
                                     expanded = moreMenuExpanded,
                                     onDismissRequest = { moreMenuExpanded = false }
                                 ) {
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                "$wordCount words · $charCount chars",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        },
+                                        enabled = false,
+                                        onClick = {}
+                                    )
+                                    HorizontalDivider()
+                                    DropdownMenuItem(
+                                        text = { Text("Open Web AI Side Sheet") },
+                                        leadingIcon = { Icon(Icons.Default.AutoAwesome, contentDescription = "Open Web AI Side Sheet", modifier = Modifier.size(18.dp)) },
+                                        onClick = {
+                                            moreMenuExpanded = false
+                                            onLaunchWebAiSideSheet(selectedWebAi, true)
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Paper: ${state.paperTemplate.label}") },
+                                        leadingIcon = { Icon(Icons.Default.GridOn, null, Modifier.size(18.dp)) },
+                                        onClick = {
+                                            moreMenuExpanded = false
+                                            templateMenuExpanded = true
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(if (state.isPaged) "Switch to Infinite Scroll" else "Switch to Paged Mode")
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = if (state.isPaged) Icons.Default.ViewDay else Icons.Default.AutoStories,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        },
+                                        onClick = {
+                                            moreMenuExpanded = false
+                                            viewModel.togglePagedMode()
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(if (state.isMarkdownPreview) "Edit Note" else "Markdown Preview")
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = if (state.isMarkdownPreview) Icons.Default.EditNote else Icons.Default.Visibility,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        },
+                                        onClick = {
+                                            moreMenuExpanded = false
+                                            viewModel.toggleMarkdownPreview()
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(if (state.isPinned) "Unpin Note" else "Pin Note") },
+                                        leadingIcon = { Icon(Icons.Default.PushPin, null, Modifier.size(18.dp)) },
+                                        onClick = {
+                                            moreMenuExpanded = false
+                                            viewModel.togglePinActiveNote()
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Write-to-Text (Pen): ${if (osHandwritingMode) "On" else "Off"}") },
+                                        leadingIcon = { Icon(Icons.Default.EditNote, null, Modifier.size(18.dp)) },
+                                        onClick = {
+                                            moreMenuExpanded = false
+                                            onToggleOsHandwritingMode()
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Material You Dynamic Color: ${if (dynamicColor) "On" else "Off"}") },
+                                        leadingIcon = { Icon(Icons.Default.Style, null, Modifier.size(18.dp)) },
+                                        onClick = {
+                                            moreMenuExpanded = false
+                                            onToggleDynamicColor()
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(if (minimalistMode) "Show Pen Mode Chip in Dock" else "Ultra-Minimal Dock") },
+                                        leadingIcon = { Icon(Icons.Default.ViewCompact, null, Modifier.size(18.dp)) },
+                                        onClick = {
+                                            moreMenuExpanded = false
+                                            onToggleMinimalistMode()
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Open in New Window") },
+                                        leadingIcon = { Icon(Icons.Default.OpenInFull, null, Modifier.size(18.dp)) },
+                                        onClick = {
+                                            moreMenuExpanded = false
+                                            onOpenInNewWindow()
+                                        }
+                                    )
+                                    HorizontalDivider()
                                     DropdownMenuItem(
                                         text = { Text("Import text or Markdown") },
                                         leadingIcon = { Icon(Icons.Default.UploadFile, null, Modifier.size(18.dp)) },
@@ -860,14 +1221,6 @@ fun IdeaNotesScreen(
                                         onClick = {
                                             moreMenuExpanded = false
                                             onExportText()
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Import PDF") },
-                                        leadingIcon = { Icon(Icons.Default.UploadFile, null, Modifier.size(18.dp)) },
-                                        onClick = {
-                                            moreMenuExpanded = false
-                                            onImportPdf()
                                         }
                                     )
                                     DropdownMenuItem(
@@ -916,185 +1269,6 @@ fun IdeaNotesScreen(
                                     }
                                     HorizontalDivider()
                                     DropdownMenuItem(
-                                        text = { Text("Paper: ${state.paperTemplate.label}") },
-                                        leadingIcon = { Icon(Icons.Default.GridOn, null, Modifier.size(18.dp)) },
-                                        onClick = {
-                                            moreMenuExpanded = false
-                                            templateMenuExpanded = true
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Notebook: ${state.folder}") },
-                                        leadingIcon = { Icon(Icons.Default.Folder, null, Modifier.size(18.dp)) },
-                                        onClick = {
-                                            moreMenuExpanded = false
-                                            folderMenuExpanded = true
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                if (state.isPaged) "Switch to Infinite Scroll" else "Switch to Paged Mode"
-                                            )
-                                        },
-                                        leadingIcon = {
-                                            Icon(
-                                                imageVector = if (state.isPaged) Icons.Default.ViewDay else Icons.Default.AutoStories,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        },
-                                        onClick = {
-                                            moreMenuExpanded = false
-                                            viewModel.togglePagedMode()
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                if (state.isSplitView) "Close Split View" else "Side-by-Side Split View"
-                                            )
-                                        },
-                                        leadingIcon = { Icon(Icons.Default.VerticalSplit, null, Modifier.size(18.dp)) },
-                                        onClick = {
-                                            moreMenuExpanded = false
-                                            viewModel.toggleSplitView()
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                if (state.isMarkdownPreview) "Edit Note" else "Markdown Preview"
-                                            )
-                                        },
-                                        leadingIcon = {
-                                            Icon(
-                                                imageVector = if (state.isMarkdownPreview) Icons.Default.EditNote else Icons.Default.Visibility,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        },
-                                        onClick = {
-                                            moreMenuExpanded = false
-                                            viewModel.toggleMarkdownPreview()
-                                        }
-                                    )
-                                    HorizontalDivider()
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text("Write-to-Text (Pen): ${if (osHandwritingMode) "On" else "Off"}")
-                                        },
-                                        leadingIcon = { Icon(Icons.Default.EditNote, null, Modifier.size(18.dp)) },
-                                        onClick = {
-                                            moreMenuExpanded = false
-                                            onToggleOsHandwritingMode()
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text("Material You Dynamic Color: ${if (dynamicColor) "On" else "Off"}")
-                                        },
-                                        leadingIcon = { Icon(Icons.Default.Style, null, Modifier.size(18.dp)) },
-                                        onClick = {
-                                            moreMenuExpanded = false
-                                            onToggleDynamicColor()
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Open in New Window") },
-                                        leadingIcon = { Icon(Icons.Default.OpenInFull, null, Modifier.size(18.dp)) },
-                                        onClick = {
-                                            moreMenuExpanded = false
-                                            onOpenInNewWindow()
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Capture Screen to Note") },
-                                        leadingIcon = { Icon(Icons.Default.Image, null, Modifier.size(18.dp)) },
-                                        onClick = {
-                                            moreMenuExpanded = false
-                                            onCaptureScreenForNote()
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Paste Screenshot") },
-                                        leadingIcon = { Icon(Icons.Default.ContentPaste, null, Modifier.size(18.dp)) },
-                                        onClick = {
-                                            moreMenuExpanded = false
-                                            onPasteClipboardImage()
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Insert Image") },
-                                        leadingIcon = { Icon(Icons.Default.Image, null, Modifier.size(18.dp)) },
-                                        onClick = {
-                                            moreMenuExpanded = false
-                                            onPickImage()
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Insert Video") },
-                                        leadingIcon = { Icon(Icons.Default.Videocam, null, Modifier.size(18.dp)) },
-                                        onClick = {
-                                            moreMenuExpanded = false
-                                            onPickVideo()
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Attach Audio") },
-                                        leadingIcon = { Icon(Icons.Default.Audiotrack, null, Modifier.size(18.dp)) },
-                                        onClick = {
-                                            moreMenuExpanded = false
-                                            onPickAudio()
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                if (state.isRecordingAudio) "Stop Voice Memo" else "Record Voice Memo"
-                                            )
-                                        },
-                                        leadingIcon = {
-                                            Icon(
-                                                imageVector = if (state.isRecordingAudio) Icons.Default.StopCircle else Icons.Default.Mic,
-                                                contentDescription = null,
-                                                tint = if (state.isRecordingAudio) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        },
-                                        onClick = {
-                                            moreMenuExpanded = false
-                                            onToggleRecordAudio()
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Add Link") },
-                                        leadingIcon = { Icon(Icons.Default.Link, null, Modifier.size(18.dp)) },
-                                        onClick = {
-                                            moreMenuExpanded = false
-                                            showLinkDialog = true
-                                        }
-                                    )
-                                    HorizontalDivider()
-                                    if (templatesEnabled) {
-                                        DropdownMenuItem(
-                                            text = { Text("Smart Templates") },
-                                            leadingIcon = { Icon(Icons.Default.Description, null, Modifier.size(18.dp)) },
-                                            onClick = {
-                                                moreMenuExpanded = false
-                                                showTemplatePicker = true
-                                            }
-                                        )
-                                    }
-                                    DropdownMenuItem(
-                                        text = { Text(if (state.isPinned) "Unpin Note" else "Pin Note") },
-                                        leadingIcon = { Icon(Icons.Default.PushPin, null, Modifier.size(18.dp)) },
-                                        onClick = {
-                                            moreMenuExpanded = false
-                                            viewModel.togglePinActiveNote()
-                                        }
-                                    )
-                                    DropdownMenuItem(
                                         text = { Text("Extensions Hub") },
                                         leadingIcon = { Icon(Icons.Default.Extension, null, Modifier.size(18.dp)) },
                                         onClick = {
@@ -1102,258 +1276,16 @@ fun IdeaNotesScreen(
                                             showExtensionsHub = true
                                         }
                                     )
-                                }
-
-                                // Paper Template Picker Dropdown anchored to overflow menu
-                                DropdownMenu(
-                                    expanded = templateMenuExpanded,
-                                    onDismissRequest = { templateMenuExpanded = false }
-                                ) {
-                                    PaperTemplate.entries.forEach { template ->
-                                        DropdownMenuItem(
-                                            text = {
-                                                Text(
-                                                    text = template.label,
-                                                    fontWeight = if (template == state.paperTemplate) FontWeight.Bold else FontWeight.Normal
-                                                )
-                                            },
-                                            onClick = {
-                                                templateMenuExpanded = false
-                                                viewModel.updatePaperTemplate(template)
-                                            }
-                                        )
-                                    }
-                                }
-
-                                // Folder Picker Dropdown anchored to overflow menu
-                                DropdownMenu(
-                                    expanded = folderMenuExpanded,
-                                    onDismissRequest = { folderMenuExpanded = false }
-                                ) {
-                                    availableFolders.filter { it != "All" }.forEach { folderName ->
-                                        DropdownMenuItem(
-                                            text = { Text(folderName) },
-                                            leadingIcon = { Icon(Icons.Default.Folder, null, Modifier.size(18.dp)) },
-                                            onClick = {
-                                                folderMenuExpanded = false
-                                                viewModel.updateNoteFolder(folderName)
-                                            }
-                                        )
-                                    }
-                                    HorizontalDivider()
                                     DropdownMenuItem(
-                                        text = { Text("New folder...") },
-                                        leadingIcon = { Icon(Icons.Default.CreateNewFolder, null, Modifier.size(18.dp)) },
+                                        text = { Text("AI & App Settings") },
+                                        leadingIcon = { Icon(Icons.Default.Settings, null, Modifier.size(18.dp)) },
                                         onClick = {
-                                            folderMenuExpanded = false
-                                            showNewFolderDialog = true
+                                            moreMenuExpanded = false
+                                            showSettingsDialog = true
                                         }
                                     )
                                 }
-                            }
-                        }
-                    } else {
-                        // Classic Full Header — Row 1: Sidebar toggle, Note Title + Pin, Voice, Media, Links, E-Ink, Minimal
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            if (!isLockScreenMode) {
-                                IconButton(onClick = { showSidebar = !showSidebar }) {
-                                    Icon(Icons.Default.Menu, contentDescription = "Toggle notes sidebar")
-                                }
-                            }
 
-                            OutlinedTextField(
-                                value = state.title,
-                                    enabled = canType,
-                                onValueChange = { viewModel.updateTitle(it) },
-                                placeholder = { Text(if (canType) "Note Title" else "Choose Type to add a title") },
-                                textStyle = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-                                singleLine = true,
-                                modifier = Modifier.weight(1f)
-                            )
-
-                            Spacer(Modifier.width(4.dp))
-
-                            IconButton(onClick = { viewModel.togglePinActiveNote() }) {
-                                Icon(
-                                    imageVector = Icons.Default.PushPin,
-                                    contentDescription = if (state.isPinned) "Unpin note" else "Pin note",
-                                    tint = if (state.isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            IconButton(
-                                onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onStartDictation()
-                                }
-                            ) {
-                                Icon(
-                                    imageVector = if (isDictating) Icons.Default.StopCircle else Icons.Default.RecordVoiceOver,
-                                    contentDescription = if (isDictating) "Stop dictation" else "Speech to text",
-                                    tint = if (isDictating) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                            IconButton(onClick = onToggleRecordAudio) {
-                                Icon(
-                                    imageVector = if (state.isRecordingAudio) Icons.Default.StopCircle else Icons.Default.Mic,
-                                    contentDescription = "Record voice memo",
-                                    tint = if (state.isRecordingAudio) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                            IconButton(onClick = onPickImage) {
-                                Icon(Icons.Default.Image, contentDescription = "Attach image")
-                            }
-                            IconButton(onClick = onPickVideo) {
-                                Icon(Icons.Default.Videocam, contentDescription = "Attach video")
-                            }
-                            IconButton(onClick = onPickAudio) {
-                                Icon(Icons.Default.Audiotrack, contentDescription = "Attach audio")
-                            }
-                            IconButton(onClick = { showLinkDialog = true }) {
-                                Icon(Icons.Default.Link, contentDescription = "Attach link")
-                            }
-                            Surface(
-                                onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onToggleEInkMode()
-                                },
-                                shape = RoundedCornerShape(8.dp),
-                                color = if (eInkMode) {
-                                    MaterialTheme.colorScheme.primaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceVariant
-                                }
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.MenuBook,
-                                        contentDescription = null,
-                                        tint = if (eInkMode) {
-                                            MaterialTheme.colorScheme.onPrimaryContainer
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                    Text(
-                                        text = "E-Ink",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = if (eInkMode) {
-                                            MaterialTheme.colorScheme.onPrimaryContainer
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        }
-                                    )
-                                }
-                            }
-                            if (eInkMode) {
-                                Surface(
-                                    onClick = onCycleEInkTone,
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = MaterialTheme.colorScheme.surfaceVariant
-                                ) {
-                                    Text(
-                                        text = eInkTone.label,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
-                                    )
-                                }
-                            }
-                            IconButton(
-                                onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onLaunchWebAiSideSheet(selectedWebAi, true)
-                                }
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.AutoAwesome,
-                                    contentDescription = "Open Web AI Side Sheet",
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                            IconButton(onClick = onToggleDarkMode) {
-                                Icon(
-                                    imageVector = if (darkMode) Icons.Default.LightMode else Icons.Default.DarkMode,
-                                    contentDescription = if (darkMode) "Switch to light mode" else "Switch to dark mode",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            IconButton(onClick = onToggleFullScreen) {
-                                Icon(
-                                    imageVector = if (isFullScreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
-                                    contentDescription = if (isFullScreen) "Exit full screen" else "Full screen"
-                                )
-                            }
-                            IconButton(onClick = onToggleMinimalistMode) {
-                                Icon(
-                                    imageVector = Icons.Default.ViewCompact,
-                                    contentDescription = "Switch between minimalist and full toolbar"
-                                )
-                            }
-                        }
-
-                        Spacer(Modifier.height(6.dp))
-
-                        // Classic Full Header — Row 2: Folder picker, Paper Template picker, Paged, Split, Preview, Templates, PDF/Export, Pomodoro
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState(), flingBehavior = ToolbarInteraction),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            // Folder Picker Dropdown
-                            Box {
-                                AssistChip(
-                                    onClick = { folderMenuExpanded = true },
-                                    label = { Text(state.folder) },
-                                    leadingIcon = {
-                                        Icon(Icons.Default.Folder, contentDescription = "Folder", modifier = Modifier.size(16.dp))
-                                    }
-                                )
-                                DropdownMenu(
-                                    expanded = folderMenuExpanded,
-                                    onDismissRequest = { folderMenuExpanded = false }
-                                ) {
-                                    availableFolders.filter { it != "All" }.forEach { folderName ->
-                                        DropdownMenuItem(
-                                            text = { Text(folderName) },
-                                            leadingIcon = { Icon(Icons.Default.Folder, null, Modifier.size(18.dp)) },
-                                            onClick = {
-                                                folderMenuExpanded = false
-                                                viewModel.updateNoteFolder(folderName)
-                                            }
-                                        )
-                                    }
-                                    HorizontalDivider()
-                                    DropdownMenuItem(
-                                        text = { Text("New folder...") },
-                                        leadingIcon = { Icon(Icons.Default.CreateNewFolder, null, Modifier.size(18.dp)) },
-                                        onClick = {
-                                            folderMenuExpanded = false
-                                            showNewFolderDialog = true
-                                        }
-                                    )
-                                }
-                            }
-
-                            // Paper Template Picker Dropdown
-                            Box {
-                                AssistChip(
-                                    onClick = { templateMenuExpanded = true },
-                                    label = { Text("Paper: ${state.paperTemplate.label}") },
-                                    leadingIcon = {
-                                        Icon(Icons.Default.GridOn, contentDescription = "Paper template", modifier = Modifier.size(16.dp))
-                                    }
-                                )
                                 DropdownMenu(
                                     expanded = templateMenuExpanded,
                                     onDismissRequest = { templateMenuExpanded = false }
@@ -1374,173 +1306,9 @@ fun IdeaNotesScreen(
                                     }
                                 }
                             }
-
-                            // Paged / Infinite Notebook Mode Toggle
-                            FilterChip(
-                                selected = state.isPaged,
-                                onClick = { viewModel.togglePagedMode() },
-                                label = { Text(if (state.isPaged) "Paged" else "Infinite") },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = if (state.isPaged) Icons.Default.AutoStories else Icons.Default.ViewDay,
-                                        contentDescription = "Toggle paged mode",
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                            )
-
-                            // Side-by-Side Split View Toggle
-                            FilterChip(
-                                selected = state.isSplitView,
-                                onClick = { viewModel.toggleSplitView() },
-                                label = { Text("Split") },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Default.VerticalSplit,
-                                        contentDescription = "Toggle split view",
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                            )
-
-                            // Markdown Preview / Edit Toggle
-                            FilterChip(
-                                selected = state.isMarkdownPreview,
-                                onClick = { viewModel.toggleMarkdownPreview() },
-                                label = { Text(if (state.isMarkdownPreview) "Edit" else "Preview") },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = if (state.isMarkdownPreview) Icons.Default.EditNote else Icons.Default.Visibility,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                            )
-
-                            // Smart Templates Chip (when TEMPLATES extension is enabled)
-                            if (templatesEnabled) {
-                                AssistChip(
-                                    onClick = { showTemplatePicker = true },
-                                    label = { Text("Templates") },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Default.Description,
-                                            contentDescription = "Insert template",
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                )
-                            }
-
-                            // Export / PDF Action Menu
-                            Box {
-                                AssistChip(
-                                    onClick = { exportMenuExpanded = true },
-                                    label = { Text("PDF / Export") },
-                                    leadingIcon = {
-                                        Icon(Icons.Default.PictureAsPdf, contentDescription = "PDF and Export", modifier = Modifier.size(16.dp))
-                                    }
-                                )
-                                DropdownMenu(
-                                    expanded = exportMenuExpanded,
-                                    onDismissRequest = { exportMenuExpanded = false }
-                                ) {
-                                    DropdownMenuItem(
-                                        text = { Text("Import text or Markdown") },
-                                        leadingIcon = { Icon(Icons.Default.UploadFile, null, Modifier.size(18.dp)) },
-                                        onClick = {
-                                            exportMenuExpanded = false
-                                            onImportText()
-                                        }
-                                    )
-                                    if (!isLockScreenMode) {
-                                        DropdownMenuItem(
-                                            text = { Text("Import text folder…") },
-                                            leadingIcon = { Icon(Icons.Default.Folder, null, Modifier.size(18.dp)) },
-                                            enabled = !state.isSyncingDrive && !state.isRecordingAudio,
-                                            onClick = {
-                                                exportMenuExpanded = false
-                                                onImportFolder()
-                                            }
-                                        )
-                                    }
-                                    DropdownMenuItem(
-                                        text = { Text("Export plain text (.txt)") },
-                                        leadingIcon = { Icon(Icons.Default.Description, null, Modifier.size(18.dp)) },
-                                        onClick = {
-                                            exportMenuExpanded = false
-                                            onExportText()
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Import PDF") },
-                                        leadingIcon = { Icon(Icons.Default.UploadFile, null, Modifier.size(18.dp)) },
-                                        onClick = {
-                                            exportMenuExpanded = false
-                                            onImportPdf()
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Export PDF") },
-                                        leadingIcon = { Icon(Icons.Default.PictureAsPdf, null, Modifier.size(18.dp)) },
-                                        onClick = {
-                                            exportMenuExpanded = false
-                                            onExportPdf()
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Export .md") },
-                                        leadingIcon = { Icon(Icons.Default.Description, null, Modifier.size(18.dp)) },
-                                        onClick = {
-                                            exportMenuExpanded = false
-                                            onExportMarkdown()
-                                        }
-                                    )
-                                    if (!isLockScreenMode) {
-                                        DropdownMenuItem(
-                                            text = { Text("Export all note text (.zip)") },
-                                            leadingIcon = { Icon(Icons.Default.Folder, null, Modifier.size(18.dp)) },
-                                            onClick = {
-                                                exportMenuExpanded = false
-                                                onExportMarkdownArchive()
-                                            }
-                                        )
-                                        DropdownMenuItem(
-                                            text = { Text("Unlinked mentions") },
-                                            enabled = state.activeNoteId != null && state.title.isNotBlank(),
-                                            leadingIcon = { Icon(Icons.Default.Search, null, Modifier.size(18.dp)) },
-                                            onClick = {
-                                                exportMenuExpanded = false
-                                                showMentions = true
-                                            }
-                                        )
-                                        DropdownMenuItem(
-                                            text = { Text("Rename and update links") },
-                                            enabled = state.activeNoteId != null && state.title.isNotBlank(),
-                                            leadingIcon = { Icon(Icons.Default.EditNote, null, Modifier.size(18.dp)) },
-                                            onClick = {
-                                                exportMenuExpanded = false
-                                                state.activeNoteId?.let { renameTarget = RenameTarget(it, state.title) }
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-
-                            // Pomodoro Study Timer Pill (when POMODORO_TIMER extension is enabled)
-                            if (pomodoroEnabled) {
-                                PomodoroTimerPill(
-                                    onPhaseFinished = { msg -> viewModel.showStatus(msg) },
-                                    state = pomodoroState,
-                                    onToggleRunning = { viewModel.togglePomodoroRunning() },
-                                    onToggleMode = { viewModel.togglePomodoroMode() },
-                                    onReset = { viewModel.resetPomodoro() }
-                                )
-                            }
                         }
-                    }
 
-                    Spacer(Modifier.height(if (minimalistMode) 4.dp else 6.dp))
+                        Spacer(Modifier.height(2.dp))
                     }
 
                     // Main Editor Pane: Single or Side-by-Side Split View
@@ -1560,7 +1328,25 @@ fun IdeaNotesScreen(
                                 onSnipRegionToNote = onSnipPdfRegionToNote,
                                 onInsertTextToNote = onInsertPdfTextToNote,
                                 selectedWebAi = selectedWebAi,
-                                onAskWebAiWithPage = onAskWebAiWithPdfPage,
+                                onAskWebAiWithPage = { pdfName, pageNumber, pageText ->
+                                    val payload = WebAiSideSheetPolicy.buildPdfPromptClipboardPayload(
+                                        pdfName = pdfName,
+                                        pageNumber = pageNumber,
+                                        pageText = pageText
+                                    )
+                                    if (payload.isNotBlank()) {
+                                        WebAiSideSheetLauncher.copyPromptToClipboard(
+                                            context,
+                                            "IdeaNotes PDF Page",
+                                            payload
+                                        )
+                                        viewModel.showStatus("Page $pageNumber copied — paste into ${selectedWebAi.shortLabel}.")
+                                    } else {
+                                        viewModel.showStatus("Opened ${selectedWebAi.shortLabel} (Page $pageNumber had no embedded text).")
+                                    }
+                                    useAccount = true
+                                    showAiPanel = true
+                                },
                                 pendingClipboardAiReply = pendingAiReply,
                                 onConsumeClipboardAiReplyAsPdfNote = onDismissAiReply,
                                 modifier = paneModifier
@@ -1703,6 +1489,7 @@ fun IdeaNotesScreen(
                                 onEraseInBounds = { bounds -> viewModel.eraseInBounds(bounds) },
                                 onFindStrokeGroup = { x, y -> viewModel.findStrokeGroupAt(x, y) },
                                 onMoveStrokes = { indices, dx, dy -> viewModel.moveStrokes(indices, dx, dy) },
+                                onResizeStrokes = viewModel::resizeStrokes,
                                 onUndo = { viewModel.undoStroke() },
                                 onRedo = { viewModel.redoStroke() },
                                 onClear = { viewModel.clearStrokes() },
@@ -1971,7 +1758,7 @@ fun IdeaNotesScreen(
 
                     }
 
-                    if (!isFullScreen && (!minimalistMode || outgoingWikiLinks.isNotEmpty() || incomingBacklinks.isNotEmpty())) {
+                    if (!isFullScreen && (outgoingWikiLinks.isNotEmpty() || incomingBacklinks.isNotEmpty())) {
                         Spacer(Modifier.height(6.dp))
 
                         // Editor Footer: Outgoing [[WikiLinks]], Incoming Backlinks, and Live Word/Char Count
@@ -2523,7 +2310,7 @@ The /* suffix includes subfolders. Tasks match open Markdown checkboxes. Links m
     }
     Surface(
         modifier = Modifier
-            .width(292.dp)
+            .width(256.dp)
             .fillMaxHeight(),
         tonalElevation = 1.dp
     ) {

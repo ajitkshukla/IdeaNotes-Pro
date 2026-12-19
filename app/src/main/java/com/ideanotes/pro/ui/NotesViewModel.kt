@@ -1051,6 +1051,12 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun resizeStrokes(indices: Set<Int>, targetBounds: InkBounds) {
+        viewModelScope.launch {
+            coordinator.resizeStrokes(indices, targetBounds)
+        }
+    }
+
     fun deleteSelectedStrokes(indices: Set<Int>) {
         viewModelScope.launch {
             coordinator.deleteSelectedStrokes(indices)
