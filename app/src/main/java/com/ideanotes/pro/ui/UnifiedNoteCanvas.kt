@@ -353,8 +353,9 @@ fun UnifiedNoteCanvas(
     // The AndroidView child composition outlives note and tool changes.
     val latestInputMode by rememberUpdatedState(canvasInput.value)
     val typing = canvasInput.value == CanvasInputMode.TYPING
-    var tidyPen by remember { mutableStateOf(false) }
-    var tidyDrawings by remember { mutableStateOf(false) }
+    val shapeContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    val shapePrefs = remember(shapeContext) { shapeContext.getSharedPreferences("canvas_tools", 0) }
+    var autoShapes by remember(shapePrefs) { mutableStateOf(shapePrefs.getBoolean("auto_shapes", false)) }
     var tidyThisStroke by remember { mutableStateOf(false) }
     var showRuler by remember { mutableStateOf(false) }
     var showProtractor by remember { mutableStateOf(false) }
@@ -1371,8 +1372,8 @@ fun UnifiedNoteCanvas(
 
                 // Pen, Draw, Math, or Highlighter stroke start
                 tidyThisStroke = when (latestToolMode) {
-                    InkToolMode.DRAW -> tidyDrawings
-                    InkToolMode.PEN -> tidyPen && ev.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS &&
+                    InkToolMode.DRAW -> autoShapes
+                    InkToolMode.PEN -> autoShapes && ev.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS &&
                         !isOverTableCard(docX, docY)
                     else -> false
                 }
@@ -1943,7 +1944,7 @@ fun UnifiedNoteCanvas(
                 }
                 if (!isOrphanTapDot) {
                     val committed = when {
-                        isDrawMode && tidyThisStroke -> FreehandShape.tidy(finishedStroke)
+                        isDrawMode && tidyThisStroke -> FreehandShape.tidy(finishedStroke, zoom)
                         latestToolMode == InkToolMode.PEN && tidyThisStroke ->
                             PenShape.recognize(finishedStroke, density.density, zoom)
                         else -> finishedStroke
@@ -2126,10 +2127,13 @@ fun UnifiedNoteCanvas(
     fun TidyDrawingChip() {
         val pen = toolMode == InkToolMode.PEN
         if (!pen && toolMode != InkToolMode.DRAW) return
-        val enabled = if (pen) tidyPen else tidyDrawings
+        val enabled = autoShapes
         FilterChip(
             selected = enabled,
-            onClick = { if (pen) tidyPen = !tidyPen else tidyDrawings = !tidyDrawings },
+            onClick = {
+                autoShapes = !autoShapes
+                shapePrefs.edit().putBoolean("auto_shapes", autoShapes).apply()
+            },
             label = { Text(if (enabled) "Auto shapes: On" else "Auto shapes: Off") },
             modifier = Modifier.sizeIn(minHeight = 48.dp),
             colors = chipColors
@@ -5190,12 +5194,12 @@ private fun PenShortcutsHelpDialog(onDismiss: () -> Unit) {
         title = { Text("Stylus Gestures & Shortcuts") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("• Pen only: use two fingers to pan or zoom. Choose Type to tap text and cards. The next pen contact locks touch again.")
+                Text("• Pen only: swipe with one finger to scroll, or use two fingers to pan or zoom. Choose Type to tap text and cards. The next pen contact locks touch again.")
                 Text("• Double-tap ink or preview bar: Convert handwriting to text (or solve equation in Math mode).")
                 Text("• Draw mode: Freehand sketches preserved separately from handwriting-to-text OCR.")
                 Text("• Pen → Ink gestures: circle ink to select or scratch across ink to erase whole strokes. Choose Keep mark to write instead.")
                 Text("• Pen Shortcuts: scratch back and forth over handwriting to erase it. Undo restores the strokes. Enable Ink gestures for confirmation. Scratch a typed word to erase it directly. In tables a scribble clears both ink and cell text.")
-                Text("• Pen or Draw → Auto shapes: sketch a line or close a rectangle, oval or diamond in one stroke. Pen only fits large stylus marks. Undo removes the result.")
+                Text("• Auto shapes is shared by Pen and Draw. Sketch a line or close a rectangle, oval or diamond in one stroke. Pen only fits large stylus marks. Undo removes the result.")
                 Text("• Move: tap the outline with the pen to delete one shape. Drag to reposition it.")
                 Text("• Shapes: Line and Arrow support a ruler in page dp and a protractor measured counterclockwise from the right. Snap length every 10 dp or angle every 15°.")
                 Text("• Move: drag an image or text box by its body with a pen or finger. Drag handwriting or a typed word with the pen. Choose Type to edit text.")

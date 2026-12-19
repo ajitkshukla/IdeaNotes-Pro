@@ -17,7 +17,7 @@ import kotlin.math.hypot
  * Jetpack Compose's BasicTextField attaches an internal StylusHandwriting modifier that listens
  * with requireUnconsumed = false and triggers Gboard's system stylus-to-text IME, cancelling
  * Compose pointerInput gestures after 1 dot. Intercepting at ViewGroup.onInterceptTouchEvent
- * keeps pen events away from BasicTextField. Pen-only writing reserves touch for two-finger
+ * keeps pen events away from BasicTextField. Pen-only writing reserves touch for page
  * navigation. Typing and touch exploration still use the child view's native touch handling.
  */
 class StylusInterceptFrameLayout(context: Context) : FrameLayout(context) {
@@ -183,6 +183,42 @@ class StylusInterceptFrameLayout(context: Context) : FrameLayout(context) {
         onPinchStateChanged(false)
     }
 
+    private val navigationSlop = android.view.ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+    private var navigationPointer = MotionEvent.INVALID_POINTER_ID
+    private var navigationDragging = false
+    private var navigationX = 0f
+    private var navigationY = 0f
+
+    private fun trackReservedFinger(ev: MotionEvent) {
+        val eligible = navigationOnly && ev.pointerCount == 1 &&
+            ev.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER &&
+            ev.touchMajor <= 30f * resources.displayMetrics.density &&
+            ev.x.isFinite() && ev.y.isFinite()
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN && eligible) {
+            navigationPointer = ev.getPointerId(0)
+            navigationDragging = false
+            navigationX = ev.x
+            navigationY = ev.y
+            return
+        }
+        // Never resume from a resting palm after the pen or second finger lifts.
+        if (ev.actionMasked != MotionEvent.ACTION_MOVE || !eligible ||
+            navigationPointer == MotionEvent.INVALID_POINTER_ID ||
+            ev.getPointerId(0) != navigationPointer || capturing || pinching
+        ) {
+            navigationPointer = MotionEvent.INVALID_POINTER_ID
+            navigationDragging = false
+            return
+        }
+        if (!navigationDragging) {
+            if (hypot(ev.x - navigationX, ev.y - navigationY) <= navigationSlop) return
+            navigationDragging = true
+        }
+        onPinchPan(1f, navigationX, navigationY, ev.x, ev.y)
+        navigationX = ev.x
+        navigationY = ev.y
+    }
+
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (ev.actionMasked == MotionEvent.ACTION_DOWN || ev.actionMasked == MotionEvent.ACTION_POINTER_DOWN) {
             val tool = ev.getToolType(ev.actionIndex)
@@ -200,6 +236,7 @@ class StylusInterceptFrameLayout(context: Context) : FrameLayout(context) {
                     !(tool == MotionEvent.TOOL_TYPE_FINGER && allowCardTouch(ev))
             }
         }
+        trackReservedFinger(ev)
         return super.dispatchTouchEvent(ev)
     }
 

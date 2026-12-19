@@ -12,7 +12,7 @@ object PenShape {
         ) return stroke
         val bounds = stroke.boundingBox() ?: return stroke
         if (maxOf(bounds.width, bounds.height) < 48f * pixelsPerDp) return stroke
-        val fit = FreehandShape.tidy(stroke.copy(isDrawing = true))
+        val fit = FreehandShape.tidy(stroke.copy(isDrawing = true), zoom)
         if (!fit.isShape) return stroke
         if (fit.points.size == 2) {
             if (hypot(bounds.width, bounds.height) < 72f * pixelsPerDp) return stroke

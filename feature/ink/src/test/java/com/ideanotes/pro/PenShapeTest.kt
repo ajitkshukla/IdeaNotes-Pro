@@ -72,4 +72,36 @@ class PenShapeTest {
         assertTrue(engine.undo())
         assertEquals(listOf(shape, inner), engine.strokes)
     }
+
+    private fun unevenOval(steps: Int, zoom: Float = 1f) =
+        InkStroke(0xff112233L, 4f, points = (0..steps).map { i ->
+            val a = 2 * PI * i / 100
+            val r = (1 + 0.04 * sin(3 * a)).toFloat() / zoom
+            InkPoint(200f + 72f * r * cos(a).toFloat(),
+                200f + 46f * r * sin(a).toFloat(), i.toLong())
+        })
+
+    @Test fun overlappingOvalFitsInDrawAndPenAcrossZoomLevels() {
+        for (zoom in listOf(0.5f, 1f, 2f, 3f)) {
+            val pen = unevenOval(112, zoom)
+            val draw = pen.copy(isDrawing = true)
+            for (fit in listOf(PenShape.recognize(pen, 2f, zoom),
+                FreehandShape.tidy(draw, zoom = zoom))) {
+                assertTrue("Expected oval at zoom $zoom", fit.isShape)
+                assertTrue(fit.points.size > 2)
+                assertEquals(pen.colorArgb, fit.colorArgb)
+                assertEquals(pen.strokeWidth, fit.strokeWidth, 0f)
+            }
+        }
+    }
+
+    @Test fun openArcAndRetracedLoopRemainFreehand() {
+        val loop = unevenOval(100)
+        val retrace = loop.copy(points = loop.points + loop.points.reversed())
+        for (pen in listOf(unevenOval(80), retrace)) {
+            val draw = pen.copy(isDrawing = true)
+            assertSame(pen, PenShape.recognize(pen, 2f))
+            assertSame(draw, FreehandShape.tidy(draw, zoom = 1f))
+        }
+    }
 }

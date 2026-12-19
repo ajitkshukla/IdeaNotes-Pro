@@ -33,7 +33,7 @@ class StylusTakeoverTest {
     }
 
     // ID 7 is the stylus. The other IDs represent resting fingers.
-    private fun send(action: Int, index: Int, vararg ids: Int, intercept: Boolean = false) {
+    private fun send(action: Int, index: Int, vararg ids: Int, intercept: Boolean = false, vertical: Float? = null, major: Float = 0f) {
         time += 10L
         val props = Array(ids.size) { i ->
             MotionEvent.PointerProperties().apply {
@@ -43,8 +43,9 @@ class StylusTakeoverTest {
         }
         val coords = Array(ids.size) { i ->
             MotionEvent.PointerCoords().apply {
-                x = ids[i] * 40f + time.toFloat()
-                y = 50f
+                x = if (vertical == null) ids[i] * 40f + time.toFloat() else 120f
+                y = vertical ?: 50f
+                touchMajor = major
                 pressure = 0.5f
             }
         }
@@ -176,5 +177,66 @@ class StylusTakeoverTest {
         send(MotionEvent.ACTION_UP, 0, 1)
         assertTrue(delivered.isEmpty())
         assertEquals(listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP), pen.map { it.first })
+    }
+
+    @Test fun reservedVerticalDragPansWithoutInkZoomOrChildEvents() {
+        attachChild()
+        val moves = mutableListOf<Float>()
+        view.onPinchPan = { scale, oldX, oldY, x, y ->
+            assertEquals(1f, scale, 0f)
+            assertEquals(oldX, x, 0f)
+            moves.add(y - oldY)
+        }
+        fun finger(action: Int, y: Float, major: Float = 0f) =
+            send(action, 0, 1, vertical = y, major = major)
+
+        finger(MotionEvent.ACTION_DOWN, 250f)
+        finger(MotionEvent.ACTION_MOVE, 249f)
+        assertTrue(moves.isEmpty())
+        finger(MotionEvent.ACTION_MOVE, 125f)
+        finger(MotionEvent.ACTION_MOVE, 75f)
+        finger(MotionEvent.ACTION_UP, 75f)
+        assertTrue(moves.isNotEmpty())
+        assertEquals(-50f, moves.last(), 0.01f)
+        moves.clear()
+        val palm = 80f * view.resources.displayMetrics.density
+        finger(MotionEvent.ACTION_DOWN, 240f, palm)
+        finger(MotionEvent.ACTION_MOVE, 120f, palm)
+        finger(MotionEvent.ACTION_MOVE, 50f, palm)
+        finger(MotionEvent.ACTION_UP, 50f, palm)
+        assertTrue(moves.isEmpty())
+        assertTrue(pinch.isEmpty())
+        assertTrue(delivered.isEmpty())
+        assertTrue(pen.isEmpty())
+        assertEquals(0, flings)
+    }
+
+    @Test fun reservedDragCannotResumeOnRemainingPalmAfterPenOrPinch() {
+        attachChild()
+        var pans = 0
+        view.onPinchPan = { _, _, _, _, _ -> pans++ }
+        for (second in listOf(7, 2)) {
+            val before = pans
+            send(MotionEvent.ACTION_DOWN, 0, 1)
+            time += 100L
+            send(MotionEvent.ACTION_MOVE, 0, 1)
+            send(MotionEvent.ACTION_MOVE, 0, 1)
+            assertTrue(pans > before)
+            send(MotionEvent.ACTION_POINTER_DOWN, 1, 1, second)
+            send(MotionEvent.ACTION_MOVE, 0, 1, second)
+            send(MotionEvent.ACTION_POINTER_UP, 1, 1, second)
+            val afterLift = pans
+            time += 100L
+            send(MotionEvent.ACTION_MOVE, 0, 1)
+            send(MotionEvent.ACTION_MOVE, 0, 1)
+            send(MotionEvent.ACTION_UP, 0, 1)
+            assertEquals(afterLift, pans)
+        }
+        assertEquals(listOf(true, false), pinch)
+        assertEquals(
+            listOf(MotionEvent.ACTION_DOWN to 7, MotionEvent.ACTION_MOVE to 7, MotionEvent.ACTION_UP to 7),
+            pen
+        )
+        assertTrue(delivered.isEmpty())
     }
 }
