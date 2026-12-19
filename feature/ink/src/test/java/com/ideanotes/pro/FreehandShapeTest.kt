@@ -59,7 +59,7 @@ class FreehandShapeTest {
         )) assertSame(stroke, FreehandShape.tidy(stroke))
     }
 
-    private fun tiltedBox(degrees: Double): InkStroke {
+    private fun tiltedBox(degrees: Double, noise: Float = 1f): InkStroke {
         val a = Math.toRadians(degrees)
         val c = cos(a).toFloat()
         val s = sin(a).toFloat()
@@ -69,8 +69,8 @@ class FreehandShapeTest {
             val (x, y) = corners[i / 20]
             val (u, v) = corners[(i / 20 + 1) % 4]
             val t = (i % 20) / 20f
-            val px = x + t * (u - x) + sin(i * 1.7f)
-            val py = y + t * (v - y) + cos(i * 1.3f)
+            val px = x + t * (u - x) + noise * sin(i * 1.7f)
+            val py = y + t * (v - y) + noise * cos(i * 1.3f)
             (px * c - py * s) to (px * s + py * c)
         })
     }
@@ -132,6 +132,42 @@ class FreehandShapeTest {
                     assertEquals(raw.colorArgb, fit.colorArgb)
                     assertEquals(raw.strokeWidth, fit.strokeWidth, 0f)
                 }
+            }
+        }
+    }
+
+    private fun roundedTiltedBox(): InkStroke {
+        val a = Math.toRadians(8.0)
+        val c = cos(a).toFloat()
+        val s = sin(a).toFloat()
+        val centers = listOf(170f to 30f, 170f to 110f, 30f to 110f, 30f to 30f)
+        val rim = mutableListOf<Pair<Float, Float>>()
+        for ((i, center) in centers.withIndex()) {
+            val (cx, cy) = center
+            val (nx, ny) = centers[(i + 1) % 4]
+            for (j in 0..10) {
+                val theta = (i - 1 + j / 10.0) * PI / 2
+                rim.add((cx + 30f * cos(theta).toFloat()) to
+                    (cy + 30f * sin(theta).toFloat()))
+            }
+            val (x, y) = rim.last()
+            for (j in 1..15) {
+                rim.add((x + (nx - cx) * j / 16f) to (y + (ny - cy) * j / 16f))
+            }
+        }
+        return draw((rim + rim.first()).map { (x, y) ->
+            (x * c - y * s) to (x * s + y * c)
+        })
+    }
+
+    @Test fun noisyAndRoundedBoxesRetainFourCorners() {
+        for (box in listOf(tiltedBox(12.0, 4f), roundedTiltedBox())) {
+            for (points in listOf(box.points, box.points.reversed())) {
+                val fit = FreehandShape.tidy(box.copy(points = points))
+                assertTrue(fit.isShape)
+                assertEquals(5, fit.points.size)
+                assertEquals(fit.points.first().x, fit.points.last().x, .01f)
+                assertEquals(fit.points.first().y, fit.points.last().y, .01f)
             }
         }
     }

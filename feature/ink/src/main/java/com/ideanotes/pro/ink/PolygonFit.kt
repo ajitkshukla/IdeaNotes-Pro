@@ -51,8 +51,9 @@ internal object PolygonFit {
                 }
                 // Distance weighting prevents pauses at a corner from hiding a curved edge.
                 val scale = minOf(chord, short * 1.4f)
-                val meanLimit = if (corners.size == 3) .085f else .059f
-                if (length > chord * 1.17f || peak > scale * .125f ||
+                val meanLimit = if (corners.size == 3) .085f else .080f
+                val detourLimit = if (corners.size == 4) 1.25f else 1.17f
+                if (length > chord * detourLimit || peak > scale * .125f ||
                     integral > length * scale * meanLimit) straight = false
             }
             if (corners.size >= 3 && straight) break
