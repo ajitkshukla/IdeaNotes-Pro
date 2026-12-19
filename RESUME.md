@@ -1,3 +1,7 @@
+## Active · 3.9.3 (70) · tablet navigation and Auto shapes
+
+This session owns fix/navigation-393 from 47fddb1 and signing coordination. SCROLL-393 restores one-finger navigation in Pen only while keeping stylus and pinch isolation. SHAPE-393 unifies the Auto shapes setting and targets overlapped ovals. Please avoid concurrent promotion. Replay remains paused.
+
 ## 3.9.2 (69) · signed tablet test build
 
 [APK ZIP](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/50410983681/artifacts/17276718229) · [Source ZIP](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/50410983681/artifacts/17277064850) · [Candidate](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/50410142097) · [Protected signing](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/50410983681)
