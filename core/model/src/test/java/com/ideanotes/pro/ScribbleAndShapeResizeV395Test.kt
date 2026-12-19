@@ -93,16 +93,27 @@ class ScribbleAndShapeResizeV395Test {
         }
         assertNotNull(PenGestureDetector.detectScribble(makeStroke(angled), compactMode = false))
 
-        // Vertical zig-zag advancing across a word
+        // Vertical zig-zag scratching right then back left across a word (never monotonic cursive)
         val zigzag = mutableListOf<InkPoint>()
         t = 4000L
-        for (pass in 0 until 8) {
+        for (pass in 0 until 6) {
             val y0 = if (pass % 2 == 0) 100f else 155f
             val y1 = if (pass % 2 == 0) 155f else 100f
-            val x0 = 100f + pass * 16f
-            val x1 = x0 + 16f
+            val x0 = 100f + pass * 18f
+            val x1 = x0 + 18f
             for (s in 0..6) {
                 if (pass > 0 && s == 0) continue
+                val f = s / 6f
+                zigzag.add(InkPoint(x0 + (x1 - x0) * f, y0 + (y1 - y0) * f, t))
+                t += 7L
+            }
+        }
+        for (pass in 0 until 4) {
+            val y0 = if (pass % 2 == 0) 100f else 155f
+            val y1 = if (pass % 2 == 0) 155f else 100f
+            val x0 = 208f - pass * 22f
+            val x1 = x0 - 22f
+            for (s in 1..6) {
                 val f = s / 6f
                 zigzag.add(InkPoint(x0 + (x1 - x0) * f, y0 + (y1 - y0) * f, t))
                 t += 7L

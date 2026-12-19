@@ -332,14 +332,16 @@ object PenGestureDetector {
                 xReversals >= 4 &&
                 horizontalTravelRatio >= 2.0f &&
                 totalHorizontalTravel >= totalVerticalTravel * 5.0f
-        // Vertical zig-zag (/\/\/\/\) advancing across a horizontal word is monotonic left-to-right;
-        // gate strictly on high density, 6+ vertical sweeps, and vertical dominance over cursive.
+        // Vertical zig-zag (/\/\/\/\) requires horizontal backtracking/overlap so monotonic
+        // left-to-right cursive words ("minimum", "www", "mmm", "this") never false-trigger.
         val isWideVerticalZigZag =
             majorSpan >= minSpanThreshold &&
                 densityRatio >= 3.5f &&
                 yReversals >= 5 &&
                 verticalTravelRatio >= 4.5f &&
-                totalVerticalTravel >= totalHorizontalTravel * 1.85f
+                totalVerticalTravel >= totalHorizontalTravel * 1.85f &&
+                !isMonotonicLeftToRight &&
+                (xReversals >= 1 || horizontalTravelRatio >= 1.45f)
 
         val isScribble = if (compactMode) {
             val isHorizontalScribble =
