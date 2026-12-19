@@ -3,7 +3,7 @@ package com.ideanotes.pro.ink
 import kotlin.math.abs
 import kotlin.math.hypot
 
-/** Conservative one-pass fitting for the optional Draw tool. Uncertain sketches stay intact. */
+/** Bounded single-stroke fitting for Pen and Draw. Uncertain sketches stay intact. */
 object FreehandShape {
     fun tidy(stroke: InkStroke, zoom: Float = 1f): InkStroke {
         if (!zoom.isFinite() || zoom <= 0f) return stroke
@@ -52,8 +52,8 @@ object FreehandShape {
                         2f * (pts[i].y - bounds.minY) / bounds.height - 1f
                     ) !in .67f..1.30f
                 }) continue
-            val oval = fit(core, zoom, ovalOnly = true)
-            if (oval.isShape) return oval
+            val fitted = fit(core, zoom, ovalOnly = true)
+            if (fitted.isShape) return fitted
         }
         return stroke
     }
@@ -86,7 +86,12 @@ object FreehandShape {
             }
             return if (distance <= chord * 1.1f) generate(ShapeKind.LINE, a.x, a.y, b.x, b.y) else stroke
         }
-        if (size * zoom < 36f || chord > size * .23f || pts.size < 9) return stroke
+        if (size * zoom < 36f || chord > size * .23f) return stroke
+
+        // A tilted rectangle can have the same area and perimeter as an ellipse.
+        // Check straight sides before either oval pass, including an overlap-trimmed loop.
+        PolygonFit.recognize(stroke)?.let { return it }
+        if (pts.size < 9) return stroke
 
         // Normalize to [-1,1] on each axis. Weight errors by segment length so that
         // pauses at corners cannot bias classification. Signed area rejects retracing.

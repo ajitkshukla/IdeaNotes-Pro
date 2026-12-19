@@ -5199,7 +5199,7 @@ private fun PenShortcutsHelpDialog(onDismiss: () -> Unit) {
                 Text("• Draw mode: Freehand sketches preserved separately from handwriting-to-text OCR.")
                 Text("• Pen → Ink gestures: circle ink to select or scratch across ink to erase whole strokes. Choose Keep mark to write instead.")
                 Text("• Pen Shortcuts: scratch back and forth over handwriting to erase it. Undo restores the strokes. Enable Ink gestures for confirmation. Scratch a typed word to erase it directly. In tables a scribble clears both ink and cell text.")
-                Text("• Auto shapes is shared by Pen and Draw. Sketch a line or close a rectangle, oval or diamond in one stroke. Pen only fits large stylus marks. Undo removes the result.")
+                Text("• Auto shapes is shared by Pen and Draw. Draw a line or close a triangle, rectangle, oval or diamond in one stroke. Lift the pen near the starting point. Pen only fits large stylus marks. Undo removes the result.")
                 Text("• Move: tap the outline with the pen to delete one shape. Drag to reposition it.")
                 Text("• Shapes: Line and Arrow support a ruler in page dp and a protractor measured counterclockwise from the right. Snap length every 10 dp or angle every 15°.")
                 Text("• Move: drag an image or text box by its body with a pen or finger. Drag handwriting or a typed word with the pen. Choose Type to edit text.")

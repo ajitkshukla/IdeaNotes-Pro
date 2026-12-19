@@ -58,4 +58,81 @@ class FreehandShapeTest {
             ellipse.copy(points = ellipse.points + ellipse.points)
         )) assertSame(stroke, FreehandShape.tidy(stroke))
     }
+
+    private fun tiltedBox(degrees: Double): InkStroke {
+        val a = Math.toRadians(degrees)
+        val c = cos(a).toFloat()
+        val s = sin(a).toFloat()
+        val corners = listOf(0f to 0f, 200f to 0f, 200f to 140f, 0f to 140f)
+        return draw((0..80).map { step ->
+            val i = (step + 10) % 80 // Start halfway along the top edge.
+            val (x, y) = corners[i / 20]
+            val (u, v) = corners[(i / 20 + 1) % 4]
+            val t = (i % 20) / 20f
+            val px = x + t * (u - x) + sin(i * 1.7f)
+            val py = y + t * (v - y) + cos(i * 1.3f)
+            (px * c - py * s) to (px * s + py * c)
+        })
+    }
+
+    @Test fun noisyTiltedRectanglesNeverBecomeOvals() {
+        for (degrees in listOf(8.0, 25.0)) {
+            val box = tiltedBox(degrees)
+            for (points in listOf(box.points, box.points.reversed())) {
+                val fit = FreehandShape.tidy(box.copy(points = points))
+                assertTrue("angle $degrees", fit.isShape)
+                assertEquals("angle $degrees", 5, fit.points.size)
+                assertEquals(fit.points.first().x, fit.points.last().x, .01f)
+                assertEquals(fit.points.first().y, fit.points.last().y, .01f)
+            }
+        }
+        assertEquals(37, FreehandShape.tidy(ellipse).points.size)
+    }
+
+    @Test fun rightTriangleKeepsItsUpperRightCornerInBothDirections() {
+        val vertices = listOf(0f to 0f, 180f to 0f, 180f to 120f)
+        val triangle = draw(vertices + vertices.first())
+        for (points in listOf(triangle.points, triangle.points.reversed())) {
+            val fit = FreehandShape.tidy(triangle.copy(points = points))
+            assertTrue(fit.isShape)
+            assertEquals(4, fit.points.size)
+            for ((x, y) in vertices) {
+                assertTrue(fit.points.any { hypot(it.x - x, it.y - y) < 2f })
+            }
+        }
+    }
+
+    @Test fun openAndRetracedBoxesStayFreehand() {
+        val box = tiltedBox(8.0)
+        for (pts in listOf(box.points.take(61), box.points + box.points.reversed())) {
+            val raw = box.copy(points = pts)
+            assertSame(raw, FreehandShape.tidy(raw))
+        }
+    }
+
+    @Test fun unevenTriangleOutlinesInPenAndDraw() {
+        // Approximate single-stroke traces from the tablet report, including the gap at the apex.
+        val outlines = listOf(
+            listOf(324 to 110, 306 to 137, 282 to 173, 256 to 208, 231 to 241,
+                248 to 228, 281 to 222, 318 to 221, 361 to 221, 394 to 216, 425 to 207,
+                408 to 201, 387 to 185, 365 to 171, 346 to 150, 319 to 124, 318 to 115),
+            listOf(423 to 395, 409 to 423, 380 to 464, 352 to 496, 329 to 525,
+                307 to 550, 323 to 543, 360 to 535, 395 to 530, 432 to 524, 465 to 518,
+                480 to 516, 470 to 504, 463 to 463, 458 to 441, 441 to 413, 428 to 386)
+        )
+        for (outline in outlines) {
+            val sketch = draw(outline.map { it.first.toFloat() to it.second.toFloat() })
+            for (pts in listOf(sketch.points, sketch.points.reversed())) {
+                val raw = sketch.copy(points = pts)
+                for (fit in listOf(FreehandShape.tidy(raw),
+                    PenShape.recognize(raw.copy(isDrawing = false), 2f))) {
+                    assertTrue(fit.isShape)
+                    assertEquals(4, fit.points.size)
+                    assertEquals(3, fit.points.map { it.x to it.y }.distinct().size)
+                    assertEquals(raw.colorArgb, fit.colorArgb)
+                    assertEquals(raw.strokeWidth, fit.strokeWidth, 0f)
+                }
+            }
+        }
+    }
 }
