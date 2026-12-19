@@ -1,6 +1,22 @@
-## Active · 3.9.3 (70) · tablet navigation and Auto shapes
+## 3.9.3 (70) · signed navigation and Auto shapes tablet build
 
-This session owns fix/navigation-393 from 47fddb1 and signing coordination. SCROLL-393 restores one-finger navigation in Pen only while keeping stylus and pinch isolation. SHAPE-393 unifies the Auto shapes setting and targets overlapped ovals. Please avoid concurrent promotion. Replay remains paused.
+[APK ZIP](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/50433323978/artifacts/17286814256) · [Source ZIP](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/50433323978/artifacts/17286858068) · [Candidate](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/50432546750) · [Protected signing](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/50433323978)
+
+**Resume from [8693e30](https://github.com/ajitkshukla/IdeaNotes-Pro/commit/8693e306b35d0ce60dc410d2383a060883574b47)** on fix/save-01 and fix/navigation-393. Supersedes all previous checkpoints below. Includes 3.9.2 OCR and calculator repairs. Main untouched. Ownership released. Keep replay paused for tablet feedback. The next release needs a version code above 70.
+
+- SCROLL-393 · In Pen only, one finger on paper pans after touch slop using the existing zoom-aware scroll path. A wide contact is ignored. Pen takeover or a second pointer ends the one-finger gesture until a new touch. Two-finger pan and zoom remain. In Draw with Touch one finger still draws. Type and eligible card controls retain their own input.
+- SHAPE-393 · Pen and Draw previously had separate temporary switches. One preference now persists across tool switches and restarts, initially off. Enable Auto shapes once. Draw a new single-stroke closed loop, overlapping the start slightly. Zoom-aware fitting can trim an overlap at either end. Existing marks are unchanged. Open arcs, retracing, deep tails and small handwriting may stay freehand. No promise of recognizing every outline.
+- Independent feature, integration and E2E source reviews passed. New tests exercise Android touch dispatch under Robolectric, wide contacts, remaining fingers after pen and pinch, and uneven, open and retraced strokes across zoom. A source-level approximation of three screenshot shapes fitted two and left an inward tail freehand. No physical Lenovo testing yet.
+
+**Lenovo acceptance** · Use a disposable long note at 100% and 200%. Swipe up and back with a finger over blank paper in Pen only. Confirm no ink, keyboard or zoom change. Try palm-first writing, leave the palm down after lift, then pinch. Enable Auto shapes in Pen and switch to Draw. Reopen and confirm On. Try overlapping ovals, open arcs, handwriting, undo and save. Carry forward [previous tablet checks](TABLET-392.md).
+
+**UAT Sign-Off: PASS** for protected tablet testing. Both builds passed the same 1,239 tests across seven modules with zero failures, errors or skips. zipalign, apksigner v3 with one original signer and aapt2 verified com.ideanotes.pro 3.9.3 (70), minimum 29, target and compile 35. Room unchanged at v4.
+
+- Both unsigned APKs SHA-256 `cf231643eac873aa81204f87d41e52f68b3e387b6581f415667e8cd5aaf33adf`
+- Signed APK SHA-256 `cbd11af4af0985bd17e856e4676e8291faad6f2d11d7cc369306256b035dc38e`
+- Certificate SHA-256 `cfc6282d5801e9356a2911cf14413efa95af4f0a1431e1f86eb2467d4c1323ce`
+
+---
 
 ## 3.9.2 (69) · signed tablet test build
 
