@@ -1,3 +1,7 @@
+## Active · 3.9.4 (71) · auto shape classification
+
+This session owns fix/polygons-394 and signing. POLY-394 handles rectangles incorrectly turning into ovals and missing triangles reported on the Lenovo. Please avoid concurrent promotion. Replay stays paused.
+
 ## 3.9.3 (70) · signed navigation and Auto shapes tablet build
 
 [APK ZIP](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/50433323978/artifacts/17286814256) · [Source ZIP](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/50433323978/artifacts/17286858068) · [Candidate](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/50432546750) · [Protected signing](https://github.com/ajitkshukla/IdeaNotes-Pro/actions/runs/50433323978)
