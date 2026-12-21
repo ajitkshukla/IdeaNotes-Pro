@@ -1508,6 +1508,7 @@ fun IdeaNotesScreen(
                                 onFindStrokeGroup = { x, y -> viewModel.findStrokeGroupAt(x, y) },
                                 onMoveStrokes = { indices, dx, dy -> viewModel.moveStrokes(indices, dx, dy) },
                                 onResizeStrokes = viewModel::resizeStrokes,
+                                 onRotateShapes = viewModel::rotateShapes,
                                 onUndo = { viewModel.undoStroke() },
                                 onRedo = { viewModel.redoStroke() },
                                 onClear = { viewModel.clearStrokes() },

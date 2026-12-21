@@ -874,6 +874,12 @@ class NotesCoordinator(
         return moved
     }
 
+    suspend fun rotateShapes(indices: Set<Int>, degrees: Float): Boolean {
+        val rotated = inkEngine.rotateShapes(indices, degrees)
+        if (rotated) trySaveInkEdit()
+        return rotated
+    }
+
     suspend fun resizeStrokes(indices: Set<Int>, targetBounds: InkBounds): Boolean {
         val resized = inkEngine.resizeStrokes(indices, targetBounds)
         if (resized) {

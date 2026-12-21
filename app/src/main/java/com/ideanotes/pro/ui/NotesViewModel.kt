@@ -1055,6 +1055,12 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun rotateShapes(indices: Set<Int>, degrees: Float) {
+        viewModelScope.launch {
+            coordinator.rotateShapes(indices, degrees)
+        }
+    }
+
     fun resizeStrokes(indices: Set<Int>, targetBounds: InkBounds) {
         viewModelScope.launch {
             coordinator.resizeStrokes(indices, targetBounds)

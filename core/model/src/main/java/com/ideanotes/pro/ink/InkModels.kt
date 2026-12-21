@@ -549,6 +549,36 @@ class InkEngine(
         return true
     }
 
+    /** Rotate selected shapes as one undoable edit around their combined center. */
+    fun rotateShapes(indices: Set<Int>, degrees: Float): Boolean {
+        if (!degrees.isFinite() || indices.isEmpty() ||
+            indices.any { it !in _strokes.indices || !_strokes[it].isShape }) return false
+        val angle = degrees % 360f
+        if (kotlin.math.abs(angle) < 0.001f) return false
+        val bounds = indices.mapNotNull { _strokes[it].boundingBox() }
+        if (bounds.size != indices.size) return false
+        val cx = (bounds.minOf { it.minX }.toDouble() + bounds.maxOf { it.maxX }) / 2.0
+        val cy = (bounds.minOf { it.minY }.toDouble() + bounds.maxOf { it.maxY }) / 2.0
+        val radians = Math.toRadians(angle.toDouble())
+        val cos = kotlin.math.cos(radians)
+        val sin = kotlin.math.sin(radians)
+        val rotated = indices.map { index ->
+            val stroke = _strokes[index]
+            index to stroke.copy(points = stroke.points.map { p ->
+                val dx = p.x - cx
+                val dy = p.y - cy
+                p.copy(x = (cx + dx * cos - dy * sin).toFloat(),
+                    y = (cy + dx * sin + dy * cos).toFloat())
+            })
+        }
+        if (rotated.any { (_, stroke) -> stroke.points.any { !it.x.isFinite() || !it.y.isFinite() } }) return false
+        clearEraseTransaction()
+        pushUndoSnapshot()
+        rotated.forEach { (index, stroke) -> _strokes[index] = stroke }
+        redoStack.clear()
+        return true
+    }
+
     fun resizeStrokes(indices: Set<Int>, targetBounds: InkBounds, minSpanPx: Float = 12f): Boolean {
         clearEraseTransaction()
         if (indices.isEmpty()) return false

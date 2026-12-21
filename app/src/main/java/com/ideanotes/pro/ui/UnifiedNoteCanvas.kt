@@ -271,6 +271,7 @@ fun UnifiedNoteCanvas(
     onFindStrokeGroup: (x: Float, y: Float) -> Set<Int>,
     onMoveStrokes: (indices: Set<Int>, dx: Float, dy: Float) -> Unit,
     onResizeStrokes: (indices: Set<Int>, targetBounds: InkBounds) -> Unit = { _, _ -> },
+    onRotateShapes: (Set<Int>, Float) -> Unit = { _, _ -> },
     onUndo: () -> Unit,
     onRedo: () -> Unit,
     onClear: () -> Unit,
@@ -4524,6 +4525,16 @@ fun UnifiedNoteCanvas(
                                         }
                                 )
                             }
+                            if (lassoSelectedIndices.isNotEmpty() && lassoSelectedIndices.all {
+                                    it in strokes.indices && strokes[it].isShape
+                                }) {
+                                listOf(-15f, 15f, 90f).forEach { degrees ->
+                                    TextButton(onClick = { onRotateShapes(lassoSelectedIndices, degrees) },
+                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)) {
+                                        Text(if (degrees < 0f) "↶ 15°" else "↷ ${degrees.toInt()}°")
+                                    }
+                                }
+                            }
                             IconButton(
                                 onClick = {
                                     onDuplicateSelectedStrokes(lassoSelectedIndices) { newIndices ->
@@ -4626,7 +4637,7 @@ fun UnifiedNoteCanvas(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
-                                text = "Shape · drag handles",
+                                text = "Shape · resize or rotate",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer
@@ -4642,6 +4653,12 @@ fun UnifiedNoteCanvas(
                                             onRecolorSelectedStrokes(selectedShapeIndices, argb)
                                         }
                                 )
+                            }
+                            listOf(-15f, 15f, 90f).forEach { degrees ->
+                                TextButton(onClick = { onRotateShapes(selectedShapeIndices, degrees) },
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)) {
+                                    Text(if (degrees < 0f) "↶ 15°" else "↷ ${degrees.toInt()}°")
+                                }
                             }
                             IconButton(
                                 onClick = {
