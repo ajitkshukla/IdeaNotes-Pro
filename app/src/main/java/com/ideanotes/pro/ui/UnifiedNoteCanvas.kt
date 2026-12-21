@@ -3974,10 +3974,17 @@ fun UnifiedNoteCanvas(
                                 flingJob = null
                             }
                         }
-                        container.onPinchPan = { scaleFactor, prevFx, prevFy, currFx, currFy ->
+                        container.onPinchPan = pan@{ scaleFactor, prevFx, prevFy, currFx, currFy ->
                             flingJob?.cancel()
                             flingJob = null
-                            val oldZoom = latestCanvasZoom
+                            // Use immediate relative scroll for pure translation. Launching
+                            // an absolute scroll coroutine per event can lose successive deltas.
+                            if (scaleFactor == 1f) {
+                                pageHorizontalScrollState.dispatchRawDelta(prevFx - currFx)
+                                pageScrollState.dispatchRawDelta(prevFy - currFy)
+                                return@pan
+                            }
+                            val oldZoom = canvasZoom
                             val projectedZoom = CanvasZoomHelper.clampZoom(oldZoom * scaleFactor)
                             val maxScrollX = maxOf(
                                 pageHorizontalScrollState.maxValue.toFloat(),

@@ -33,7 +33,7 @@ class StylusTakeoverTest {
     }
 
     // ID 7 is the stylus. The other IDs represent resting fingers.
-    private fun send(action: Int, index: Int, vararg ids: Int, intercept: Boolean = false, vertical: Float? = null, major: Float = 0f) {
+    private fun send(action: Int, index: Int, vararg ids: Int, intercept: Boolean = false, vertical: Float? = null, major: Float = 0f, spread: Float = 40f) {
         time += 10L
         val props = Array(ids.size) { i ->
             MotionEvent.PointerProperties().apply {
@@ -43,7 +43,7 @@ class StylusTakeoverTest {
         }
         val coords = Array(ids.size) { i ->
             MotionEvent.PointerCoords().apply {
-                x = if (vertical == null) ids[i] * 40f + time.toFloat() else 120f
+                x = if (vertical == null) ids[i] * spread + time.toFloat() else 120f
                 y = vertical ?: 50f
                 touchMajor = major
                 pressure = 0.5f
@@ -239,4 +239,26 @@ class StylusTakeoverTest {
         )
         assertTrue(delivered.isEmpty())
     }
+
+    @Test fun twoFingerTranslationIgnoresSmallSpanJitterButAllowsIntentionalPinch() {
+        attachChild()
+        val scales = mutableListOf<Float>()
+        val pans = mutableListOf<Float>()
+        view.onPinchPan = { scale, oldX, _, x, _ ->
+            scales.add(scale)
+            pans.add(x - oldX)
+        }
+        send(MotionEvent.ACTION_DOWN, 0, 1)
+        send(MotionEvent.ACTION_POINTER_DOWN, 1, 1, 2)
+        send(MotionEvent.ACTION_MOVE, 0, 1, 2, spread = 41f)
+        send(MotionEvent.ACTION_MOVE, 0, 1, 2, spread = 39f)
+        assertEquals(listOf(1f, 1f), scales)
+        assertTrue(pans.all { it > 0f })
+        send(MotionEvent.ACTION_MOVE, 0, 1, 2, spread = 65f)
+        assertTrue(scales.last() > 1f)
+        send(MotionEvent.ACTION_POINTER_UP, 1, 1, 2)
+        send(MotionEvent.ACTION_UP, 0, 1)
+        assertTrue(pen.isEmpty())
+    }
+
 }

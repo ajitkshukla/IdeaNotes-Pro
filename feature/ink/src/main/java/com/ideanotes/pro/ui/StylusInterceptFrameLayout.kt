@@ -54,6 +54,8 @@ class StylusInterceptFrameLayout(context: Context) : FrameLayout(context) {
 
     private var pinching = false
     private var prevPinchSpan = 0f
+    private var pinchStartSpan = 0f
+    private var pinchScaleStarted = false
     private var prevFocusX = 0f
     private var prevFocusY = 0f
     private var lastPinchTimeMs = 0L
@@ -158,6 +160,8 @@ class StylusInterceptFrameLayout(context: Context) : FrameLayout(context) {
     private fun startPinchPan(ev: MotionEvent) {
         pinching = true
         prevPinchSpan = computeSpan(ev).coerceAtLeast(1f)
+        pinchStartSpan = prevPinchSpan
+        pinchScaleStarted = false
         prevFocusX = (ev.getX(0) + ev.getX(1)) * 0.5f
         prevFocusY = (ev.getY(0) + ev.getY(1)) * 0.5f
         lastPinchTimeMs = ev.eventTime
@@ -172,6 +176,8 @@ class StylusInterceptFrameLayout(context: Context) : FrameLayout(context) {
         val vy = flingVy
         pinching = false
         prevPinchSpan = 0f
+        pinchStartSpan = 0f
+        pinchScaleStarted = false
         prevFocusX = 0f
         prevFocusY = 0f
         lastPinchTimeMs = 0L
@@ -191,7 +197,8 @@ class StylusInterceptFrameLayout(context: Context) : FrameLayout(context) {
 
     private fun trackReservedFinger(ev: MotionEvent) {
         val eligible = navigationOnly && ev.pointerCount == 1 &&
-            ev.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER &&
+            (ev.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER ||
+                ev.getToolType(0) == MotionEvent.TOOL_TYPE_UNKNOWN) &&
             ev.touchMajor <= 30f * resources.displayMetrics.density &&
             ev.x.isFinite() && ev.y.isFinite()
         if (ev.actionMasked == MotionEvent.ACTION_DOWN && eligible) {
@@ -382,10 +389,17 @@ class StylusInterceptFrameLayout(context: Context) : FrameLayout(context) {
                         val currFocusX = (event.getX(0) + event.getX(1)) * 0.5f
                         val currFocusY = (event.getY(0) + event.getY(1)) * 0.5f
                         val span = computeSpan(event)
-                        val scaleFactor = if (prevPinchSpan >= 10f && span >= 10f) {
-                            (span / prevPinchSpan).coerceIn(0.85f, 1.18f)
-                        } else {
-                            1f
+                        // A translation-only gesture must not turn into zoom from
+                        // small spacing fluctuations between two moving fingers.
+                        val scaleFactor = when {
+                            span < 10f || prevPinchSpan < 10f -> 1f
+                            pinchScaleStarted -> (span / prevPinchSpan).coerceIn(0.85f, 1.18f)
+                            kotlin.math.abs(span - pinchStartSpan) >=
+                                maxOf(pinchStartSpan * 0.06f, navigationSlop) -> {
+                                pinchScaleStarted = true
+                                (span / pinchStartSpan.coerceAtLeast(10f)).coerceIn(0.85f, 1.18f)
+                            }
+                            else -> 1f
                         }
                         onPinchPan(scaleFactor, prevFocusX, prevFocusY, currFocusX, currFocusY)
                         onPinchZoom(scaleFactor, currFocusX, currFocusY)
