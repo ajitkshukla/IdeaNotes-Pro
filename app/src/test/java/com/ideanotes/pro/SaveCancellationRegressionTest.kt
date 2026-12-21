@@ -1108,4 +1108,67 @@ class SaveCancellationRegressionTest {
         assertEquals(a.body, editor.uiState.value.body)
         assertTrue(editor.matchesReviewedInk(listOf(original, later)))
     }
+
+    @Test
+    fun previewConversionUndoRedoRestoresInkAndBodyTogether() = runTest {
+        val editor = editor(recognition = { Result.success("recognized") })
+        val ink = sampleStroke(1f, 10L)
+        val later = sampleStroke(50f, 30L)
+        editor.addStroke(ink)
+        editor.refreshHandwritingPreview().getOrThrow()
+        editor.commitHandwritingPreview().getOrThrow()
+        assertEquals("original\nrecognized", editor.uiState.value.body)
+        assertTrue(editor.uiState.value.strokes.isEmpty())
+        editor.addStroke(later)
+        editor.undoStroke()
+        assertEquals("original\nrecognized", editor.uiState.value.body)
+        editor.undoStroke()
+        assertEquals(a.body, editor.uiState.value.body)
+        assertEquals(listOf(ink), editor.uiState.value.strokes)
+        val undone = requireNotNull(stored.getNoteById(a.id))
+        assertEquals(a.body, undone.body)
+        assertEquals(listOf(ink), StrokeJsonCodec.decode(undone.inkStrokesJson))
+        editor.redoStroke()
+        assertEquals("original\nrecognized", editor.uiState.value.body)
+        assertTrue(editor.uiState.value.strokes.isEmpty())
+        editor.redoStroke()
+        assertEquals(listOf(later), editor.uiState.value.strokes)
+        val redone = requireNotNull(stored.getNoteById(a.id))
+        assertEquals("original\nrecognized", redone.body)
+        assertEquals(listOf(later), StrokeJsonCodec.decode(redone.inkStrokesJson))
+    }
+
+    @Test
+    fun conversionUndoPreservesAppendedTextAndRejectsConflictingEdit() = runTest {
+        val editor = editor(recognition = { Result.success("recognized") })
+        val ink = sampleStroke(1f, 10L)
+        editor.addStroke(ink)
+        editor.commitHandwritingPreview().getOrThrow()
+        editor.updateBody("original\nrecognized\nlater")
+        editor.undoStroke()
+        assertEquals("original\nlater", editor.uiState.value.body)
+        assertEquals(listOf(ink), editor.uiState.value.strokes)
+        editor.redoStroke()
+        assertEquals("original\nrecognized\nlater", editor.uiState.value.body)
+        editor.updateBody("edited converted text")
+        editor.undoStroke()
+        assertEquals("edited converted text", editor.uiState.value.body)
+        assertTrue(editor.uiState.value.strokes.isEmpty())
+        assertTrue(editor.uiState.value.canUndo)
+    }
+
+    @Test
+    fun directConversionUndoRestoresOriginalInkAndRemovesText() = runTest {
+        val editor = editor(recognition = { Result.success("recognized") })
+        val ink = sampleStroke(1f, 10L)
+        editor.addStroke(ink)
+        editor.convertHandwritingToText(clearCanvasAfter = true).getOrThrow()
+        editor.undoStroke()
+        assertEquals(a.body, editor.uiState.value.body)
+        assertEquals(listOf(ink), editor.uiState.value.strokes)
+        editor.redoStroke()
+        assertEquals("original\nrecognized", editor.uiState.value.body)
+        assertTrue(editor.uiState.value.strokes.isEmpty())
+    }
+
 }

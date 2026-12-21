@@ -18,6 +18,7 @@ import com.ideanotes.pro.ink.DetectedTable
 import com.ideanotes.pro.ink.HandDrawnTableDetector
 import com.ideanotes.pro.ink.HandwritingRecognitionService
 import com.ideanotes.pro.ink.InkBounds
+import com.ideanotes.pro.ink.InkBodyEdit
 import com.ideanotes.pro.ink.InkEngine
 import com.ideanotes.pro.ink.InkStroke
 import com.ideanotes.pro.ink.ShapeStrokeGenerator
@@ -933,10 +934,16 @@ class NotesCoordinator(
             if (trimmed.isBlank()) {
                 showStatus("No text detected in selected strokes.")
             } else {
-                appendToBody(trimmed)
-                inkEngine.deleteStrokeReferences(selected)
-                syncInkStateAndPersist()
-                showStatus("Converted selected strokes to text.")
+                val body = _uiState.value.body
+                val separator = if (body.isBlank() || body.endsWith("\n")) "" else "\n"
+                val replacement = body + separator + trimmed
+                if (selected.any { target -> inkEngine.strokes.none { it === target } }) return Result.success("")
+                if (inkEngine.deleteStrokeReferences(selected, InkBodyEdit(body, replacement)) == 0) {
+                    return Result.success("")
+                }
+                publishInkChange(replacement)
+                persistActiveNote(expectedNoteId = originNoteId)
+                if (_uiState.value.activeNoteId == originNoteId) showStatus("Converted selected strokes to text.")
             }
         }.onFailure { err ->
             showStatus("Handwriting error: ${err.message}")
@@ -951,12 +958,24 @@ class NotesCoordinator(
             syncInkStateAndPersist()
         }
 
-    suspend fun undoStroke() {
-        if (inkEngine.undo()) trySaveInkEdit()
-    }
+    suspend fun undoStroke() = applyInkHistory(undo = true)
 
-    suspend fun redoStroke() {
-        if (inkEngine.redo()) trySaveInkEdit()
+    suspend fun redoStroke() = applyInkHistory(undo = false)
+
+    private suspend fun applyInkHistory(undo: Boolean) {
+        val state = _uiState.value
+        val edit = if (undo) inkEngine.nextUndoBodyEdit else inkEngine.nextRedoBodyEdit
+        val body = edit?.applyTo(state.body, undo)
+        if (edit != null && body == null) {
+            showStatus("Converted text has changed. Undo the text edit first to protect your note.")
+            return
+        }
+        val changed = if (undo) inkEngine.undo() else inkEngine.redo()
+        if (!changed) return
+        publishInkChange(body)
+        tryEditorOperation("Save failed. Keep this note open and retry.") {
+            persistActiveNote(expectedNoteId = state.activeNoteId)
+        }
     }
 
     suspend fun clearStrokes() {
@@ -1096,7 +1115,9 @@ class NotesCoordinator(
                 val separator = if (body.isBlank() || body.endsWith("\n")) "" else "\n"
                 body + separator + textToCommit.trim()
             }
-            inkEngine.deleteStrokeReferences(converted)
+            if (inkEngine.deleteStrokeReferences(converted, InkBodyEdit(body, replacement)) == 0) {
+                return false
+            }
             publishInkChange(replacement)
             return tryEditorOperation("Save failed. Keep this note open and retry.") {
                 persistActiveNote(expectedNoteId = source.activeNoteId)
@@ -1856,11 +1877,17 @@ class NotesCoordinator(
                     // remove strokes submitted to OCR, not strokes drawn meanwhile.
                     val current = _uiState.value.body
                     val separator = if (current.isBlank() || current.endsWith("\n")) "" else "\n"
-                    if (clearCanvasAfter) inkEngine.deleteStrokeReferences(strokes)
+                    val replacement = current + separator + recognized.trim()
+                    if (clearCanvasAfter) {
+                        if (strokes.any { target -> inkEngine.strokes.none { it === target } }) return Result.success("")
+                        if (inkEngine.deleteStrokeReferences(strokes, InkBodyEdit(current, replacement)) == 0) {
+                            return Result.success("")
+                        }
+                    }
                     previewVersion.incrementAndGet()
                     _uiState.update {
                         it.copy(
-                            body = current + separator + recognized.trim(),
+                            body = replacement,
                             isPreviewLoading = false,
                             strokes = inkEngine.strokes,
                             canUndo = inkEngine.canUndo,

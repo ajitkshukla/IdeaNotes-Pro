@@ -208,12 +208,30 @@ object StrokeJsonCodec {
     }
 }
 
+/** Body mutation associated with a single ink-history transition. */
+data class InkBodyEdit(val before: String, val after: String) {
+    // Preserve text appended since conversion. Other edits may have changed the
+    // converted span itself; refuse rather than silently overwrite the note.
+    fun applyTo(current: String, undo: Boolean): String? {
+        val expected = if (undo) after else before
+        val replacement = if (undo) before else after
+        if (current == expected) return replacement
+        if (expected.isNotEmpty() && current.startsWith(expected)) {
+            return replacement + current.substring(expected.length)
+        }
+        return null
+    }
+}
+
 class InkEngine(
     private val maxHistorySize: Int = 50
 ) {
     private val _strokes = mutableListOf<InkStroke>()
-    private val undoStack = ArrayDeque<List<InkStroke>>()
-    private val redoStack = ArrayDeque<List<InkStroke>>()
+    private data class HistorySnapshot(val strokes: List<InkStroke>, val bodyEdit: InkBodyEdit? = null)
+    private val undoStack = ArrayDeque<HistorySnapshot>()
+    private val redoStack = ArrayDeque<HistorySnapshot>()
+    val nextUndoBodyEdit: InkBodyEdit? get() = undoStack.lastOrNull()?.bodyEdit
+    val nextRedoBodyEdit: InkBodyEdit? get() = redoStack.lastOrNull()?.bodyEdit
     private var eraseTransactionSnapshot: List<InkStroke>? = null
     private var eraseTransactionDirty: Boolean = false
 
@@ -246,20 +264,20 @@ class InkEngine(
     fun undo(): Boolean {
         clearEraseTransaction()
         if (undoStack.isEmpty()) return false
-        redoStack.addLast(_strokes.toList())
         val previous = undoStack.removeLast()
+        redoStack.addLast(HistorySnapshot(_strokes.toList(), previous.bodyEdit))
         _strokes.clear()
-        _strokes.addAll(previous)
+        _strokes.addAll(previous.strokes)
         return true
     }
 
     fun redo(): Boolean {
         clearEraseTransaction()
         if (redoStack.isEmpty()) return false
-        pushUndoSnapshot()
         val next = redoStack.removeLast()
+        pushUndoSnapshot(next.bodyEdit)
         _strokes.clear()
-        _strokes.addAll(next)
+        _strokes.addAll(next.strokes)
         return true
     }
 
@@ -409,7 +427,7 @@ class InkEngine(
         eraseTransactionSnapshot = null
         eraseTransactionDirty = false
         if (snap != null && dirty) {
-            undoStack.addLast(snap)
+            undoStack.addLast(HistorySnapshot(snap))
             while (undoStack.size > maxHistorySize) {
                 undoStack.removeFirst()
             }
@@ -596,7 +614,7 @@ class InkEngine(
         return validIndices.size
     }
 
-    fun deleteStrokeReferences(targets: List<InkStroke>): Int {
+    fun deleteStrokeReferences(targets: List<InkStroke>, bodyEdit: InkBodyEdit? = null): Int {
         if (targets.isEmpty() || _strokes.isEmpty()) return 0
         clearEraseTransaction()
         val identitySet = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<InkStroke, Boolean>())
@@ -604,7 +622,7 @@ class InkEngine(
         val toKeep = _strokes.filterNot { it in identitySet }
         val removed = _strokes.size - toKeep.size
         if (removed == 0) return 0
-        pushUndoSnapshot()
+        pushUndoSnapshot(bodyEdit)
         _strokes.clear()
         _strokes.addAll(toKeep)
         redoStack.clear()
@@ -683,8 +701,8 @@ class InkEngine(
     fun ocrStrokesWithIndices(allowedIndices: Set<Int>? = null): List<Pair<Int, InkStroke>> =
         filterForOcrWithIndices(_strokes, allowedIndices)
 
-    private fun pushUndoSnapshot() {
-        undoStack.addLast(_strokes.toList())
+    private fun pushUndoSnapshot(bodyEdit: InkBodyEdit? = null) {
+        undoStack.addLast(HistorySnapshot(_strokes.toList(), bodyEdit))
         while (undoStack.size > maxHistorySize) {
             undoStack.removeFirst()
         }
