@@ -1455,6 +1455,7 @@ fun IdeaNotesScreen(
                                 UnifiedNoteCanvas(
                                     canvasInput = canvasInput,
                                 bodyText = state.body,
+                                 dictationCaretOffset = state.dictationCaretOffset.takeIf { isDictating },
                                 onBodyChange = { viewModel.updateBody(it) },
                                 onEditBodyIfCurrent = viewModel::editBodyIfCurrent,
                                 onAppendReviewedCopy = viewModel::appendReviewedCopy,
@@ -1501,7 +1502,7 @@ fun IdeaNotesScreen(
                                 onEraseAt = { x, y, r -> viewModel.eraseAt(x, y, r) },
                                 onBeginEraseTransaction = viewModel::beginEraseTransaction,
                                 onEraseAtInTransaction = viewModel::eraseAtInTransaction,
-                        onPartialEraseAtInTransaction = viewModel::erasePartiallyInTransaction,
+                                 onPartialEraseAtInTransaction = viewModel::erasePartiallyInTransaction,
                                 onEndEraseTransaction = viewModel::endEraseTransaction,
                                 onEraseInBounds = { bounds -> viewModel.eraseInBounds(bounds) },
                                 onFindStrokeGroup = { x, y -> viewModel.findStrokeGroupAt(x, y) },

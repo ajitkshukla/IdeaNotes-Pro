@@ -233,6 +233,7 @@ private val inkPalette = listOf(
 fun UnifiedNoteCanvas(
     bodyText: String,
     onBodyChange: (String) -> Unit,
+    dictationCaretOffset: Int? = null,
     onEditBodyIfCurrent: (Long?, String, String) -> Boolean = { _, before, after ->
         if (before == bodyText) { onBodyChange(after); true } else false
     },
@@ -363,6 +364,7 @@ fun UnifiedNoteCanvas(
     val latestEraserRadiusDp by rememberUpdatedState(eraserRadiusDp)
     // The AndroidView child composition outlives note and tool changes.
     val latestInputMode by rememberUpdatedState(canvasInput.value)
+    val latestDictationCaretOffset by rememberUpdatedState(dictationCaretOffset)
     val typing = canvasInput.value == CanvasInputMode.TYPING
     val shapeContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
     val shapePrefs = remember(shapeContext) { shapeContext.getSharedPreferences("canvas_tools", 0) }
@@ -3886,6 +3888,7 @@ fun UnifiedNoteCanvas(
                                                 penTarget?.inTable != true
                                             val dropOffset = when {
                                                 isDraggingSelectedText -> textDropOffset
+                                                latestDictationCaretOffset != null -> latestDictationCaretOffset
                                                 showPenCaret -> pendingInsertOffset ?: penTarget?.offset ?: textFieldValue.selection.end
                                                 else -> null
                                             }

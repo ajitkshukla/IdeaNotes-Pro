@@ -48,9 +48,11 @@ class LiveDictationSessionTest {
 
         // Place caret immediately after "Hello" (offset 5)
         coordinator.beginDictationAt(5)
+        assertEquals(5, coordinator.uiState.value.dictationCaretOffset)
 
         coordinator.updateDictationPartial("big")
         assertEquals("Hello big world", coordinator.uiState.value.body)
+        assertEquals(9, coordinator.uiState.value.dictationCaretOffset)
 
         coordinator.updateDictationPartial("big green")
         assertEquals("Hello big green world", coordinator.uiState.value.body)
@@ -111,6 +113,7 @@ class LiveDictationSessionTest {
 
         // Ending the session persists the live partial span and resets anchor state
         coordinator.endDictationSession()
+        assertEquals(null, coordinator.uiState.value.dictationCaretOffset)
         assertEquals("Alpha gamma beta", coordinator.uiState.value.body)
         assertEquals("Alpha gamma beta", repository.getNoteById(note.id)!!.body)
 
@@ -151,6 +154,7 @@ class LiveDictationSessionTest {
         editor.updateDictationPartial("green", old)
 
         editor.selectNoteByIdAsync(b.id)
+        assertEquals(null, editor.uiState.value.dictationCaretOffset)
         editor.updateDictationPartial("late", old)
         editor.commitDictationSegment("green", old) // stop() replays the last partial
         editor.endDictationSession(old)

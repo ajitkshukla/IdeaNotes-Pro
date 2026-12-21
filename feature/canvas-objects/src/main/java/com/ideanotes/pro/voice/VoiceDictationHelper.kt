@@ -241,7 +241,7 @@ class ContinuousDictationController(
             val partial = VoiceDictationHelper.selectBestTranscript(
                 partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
             )
-            if (!partial.isNullOrBlank()) {
+            if (!partial.isNullOrBlank() && partial != latestPartialText) {
                 consecutiveErrorCount = 0
                 consecutiveZeroSpeechCycles = 0
                 consecutivePostSpeechSilenceCycles = 0
@@ -262,6 +262,8 @@ class ContinuousDictationController(
                 onError(SpeechRecognizer.ERROR_NO_MATCH)
                 return
             }
+            // Invalidate terminal-session callbacks before scheduling another segment.
+            sessionGeneration += 1
             consecutiveErrorCount = 0
             latestPartialText = ""
             onPartialTranscript("")
@@ -270,12 +272,13 @@ class ContinuousDictationController(
             hasDeliveredSpeech = true
             onFinalSegment(VoiceDictationHelper.formatSpokenText(segment))
             if (isActive) {
-                scheduleRestart(250L, recreateRecognizer = false)
+                scheduleRestart(150L, recreateRecognizer = false)
             }
         }
 
         override fun onError(error: Int) {
             if (!isActive || generation != sessionGeneration) return
+            sessionGeneration += 1
             val pending = latestPartialText.trim()
             latestPartialText = ""
             if (pending.isNotBlank()) {
@@ -405,13 +408,19 @@ class ContinuousDictationController(
                     } else {
                         SpeechRecognizer.createSpeechRecognizer(context.applicationContext)
                     }
-                    recognizer.setRecognitionListener(createListener(sessionGeneration))
                     speechRecognizer = recognizer
                 }
+                sessionGeneration += 1
+                speechRecognizer?.setRecognitionListener(createListener(sessionGeneration))
                 readyForSpeechReceived = false
                 sessionStartElapsedMs = android.os.SystemClock.elapsedRealtime()
                 speechRecognizer?.startListening(
-                    VoiceDictationHelper.buildDictationIntent(callingPackage = context.packageName)
+                    VoiceDictationHelper.buildDictationIntent(
+                        callingPackage = context.packageName,
+                        maxResults = 1,
+                        preferOffline = useOnDeviceRecognizer,
+                        enableFormatting = true
+                    )
                 )
             }.onFailure { err ->
                 val delivered = hasDeliveredSpeech

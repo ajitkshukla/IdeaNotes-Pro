@@ -68,6 +68,7 @@ data class EditorUiState(
     val selectedTag: String? = null,
     val showKnowledgeGraph: Boolean = false,
     val isRecordingAudio: Boolean = false,
+    val dictationCaretOffset: Int? = null,
     val playingAudioUri: String? = null,
     val isAiPanelOpen: Boolean = true,
     val aiLoading: Boolean = false,
@@ -241,6 +242,7 @@ class NotesCoordinator(
         _activeNoteId.value = note.id
         _uiState.value = _uiState.value.copy(
             activeNoteId = note.id,
+            dictationCaretOffset = null,
             title = note.title,
             body = note.body,
             folder = note.folder.ifBlank { "General" },
@@ -340,7 +342,7 @@ class NotesCoordinator(
             if (_uiState.value.activeNoteId != note.id) return
             // No later flush may write back a deleted note.
             _activeNoteId.value = null
-            _uiState.value = _uiState.value.copy(activeNoteId = null)
+            _uiState.value = _uiState.value.copy(activeNoteId = null, dictationCaretOffset = null)
             pendingEdit.set(null)
             liveSession = null
             dictationAnchorOffset = null
@@ -372,7 +374,7 @@ class NotesCoordinator(
             dictationAnchorOffset = null
             dictationLiveSpanLength = 0
         }
-        _uiState.value = _uiState.value.copy(body = newBody)
+        _uiState.value = _uiState.value.copy(body = newBody, dictationCaretOffset = null)
         pendingEdit.set(Any())
     }
 
@@ -421,6 +423,7 @@ class NotesCoordinator(
         val len = _uiState.value.body.length
         dictationAnchorOffset = (cursorOffset ?: len).coerceIn(0, len)
         dictationLiveSpanLength = 0
+        _uiState.update { it.copy(dictationCaretOffset = dictationAnchorOffset.takeIf { liveSession != null }) }
         return liveSession
     }
 
@@ -436,21 +439,28 @@ class NotesCoordinator(
         val inserted = prepareDictationInsertion(currentBody, anchor, spanEnd, partial)
         val newBody = currentBody.substring(0, anchor) + inserted + currentBody.substring(spanEnd)
         dictationLiveSpanLength = inserted.length
-        _uiState.value = _uiState.value.copy(body = newBody)
-        pendingEdit.set(Any())
+        _uiState.value = _uiState.value.copy(body = newBody, dictationCaretOffset = anchor + inserted.length)
+        if (newBody != currentBody) pendingEdit.set(Any())
     }
 
-    suspend fun commitDictationSegment(segment: String, session: DictationSession? = liveSession) = dictationMutex.withLock {
-        if (!ownsEditor(session)) return@withLock
-        if (segment.isEmpty()) return@withLock
-        val currentBody = _uiState.value.body
-        val anchor = (dictationAnchorOffset ?: currentBody.length).coerceIn(0, currentBody.length)
-        val spanEnd = (anchor + dictationLiveSpanLength).coerceIn(anchor, currentBody.length)
-        val inserted = prepareDictationInsertion(currentBody, anchor, spanEnd, segment)
-        val newBody = currentBody.substring(0, anchor) + inserted + currentBody.substring(spanEnd)
-        dictationAnchorOffset = anchor + inserted.length
-        dictationLiveSpanLength = 0
-        updateBody(newBody)
+    suspend fun commitDictationSegment(segment: String, session: DictationSession? = liveSession) {
+        val owner = dictationMutex.withLock {
+            if (!ownsEditor(session) || segment.isEmpty()) return@withLock null
+            val currentBody = _uiState.value.body
+            val anchor = (dictationAnchorOffset ?: currentBody.length).coerceIn(0, currentBody.length)
+            val spanEnd = (anchor + dictationLiveSpanLength).coerceIn(anchor, currentBody.length)
+            val inserted = prepareDictationInsertion(currentBody, anchor, spanEnd, segment)
+            val newBody = currentBody.substring(0, anchor) + inserted + currentBody.substring(spanEnd)
+            dictationAnchorOffset = anchor + inserted.length
+            dictationLiveSpanLength = 0
+            _uiState.update { it.copy(body = newBody, dictationCaretOffset = anchor + inserted.length) }
+            pendingEdit.set(Any())
+            session?.noteId
+        } ?: return
+        // Do not hold the speech-state lock across database I/O.
+        persistenceMutex.withLock {
+            if (_uiState.value.activeNoteId == owner) savePendingLocked()
+        }
     }
 
     suspend fun commitFallbackDictation(segment: String, cursorOffset: Int?) = dictationMutex.withLock {
@@ -480,6 +490,7 @@ class NotesCoordinator(
         val newBody = currentBody.substring(0, anchor) + inserted + currentBody.substring(spanEnd)
         dictationAnchorOffset = null
         dictationLiveSpanLength = 0
+        _uiState.update { it.copy(dictationCaretOffset = null) }
         updateBody(newBody)
     }
 
@@ -489,6 +500,7 @@ class NotesCoordinator(
         // Clear before suspending so an older save cannot reset a new session.
         dictationAnchorOffset = null
         dictationLiveSpanLength = 0
+        _uiState.update { it.copy(dictationCaretOffset = null) }
         if (needsFlush) flushPendingAutosave()
     }
 
