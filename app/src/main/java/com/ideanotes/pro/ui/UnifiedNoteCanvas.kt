@@ -203,7 +203,7 @@ private const val PEN_MIN_WIDTH = 2f
 private const val PEN_MAX_WIDTH = 36f
 private const val HIGHLIGHTER_DEFAULT_WIDTH = 24f
 private const val HIGHLIGHTER_MIN_WIDTH = 12f
-private const val HIGHLIGHTER_MAX_WIDTH = 48f
+private const val HIGHLIGHTER_MAX_WIDTH = 96f
 private const val ERASER_RADIUS_PX = 28f
 private const val FIRST_TAP_NEAR_INK_PADDING_PX = 36f
 
