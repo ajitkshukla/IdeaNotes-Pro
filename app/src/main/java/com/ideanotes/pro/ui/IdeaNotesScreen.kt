@@ -1501,6 +1501,7 @@ fun IdeaNotesScreen(
                                 onEraseAt = { x, y, r -> viewModel.eraseAt(x, y, r) },
                                 onBeginEraseTransaction = viewModel::beginEraseTransaction,
                                 onEraseAtInTransaction = viewModel::eraseAtInTransaction,
+                        onPartialEraseAtInTransaction = viewModel::erasePartiallyInTransaction,
                                 onEndEraseTransaction = viewModel::endEraseTransaction,
                                 onEraseInBounds = { bounds -> viewModel.eraseInBounds(bounds) },
                                 onFindStrokeGroup = { x, y -> viewModel.findStrokeGroupAt(x, y) },

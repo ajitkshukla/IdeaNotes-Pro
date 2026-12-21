@@ -1007,6 +1007,10 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
         coordinator.eraseAtInTransaction(x, y, radius)
     }
 
+    fun erasePartiallyInTransaction(x: Float, y: Float, radius: Float) {
+        coordinator.eraseAtInTransaction(x, y, radius, partial = true)
+    }
+
     fun endEraseTransaction() {
         viewModelScope.launch {
             if (coordinator.endEraseTransaction()) {

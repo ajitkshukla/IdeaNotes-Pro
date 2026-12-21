@@ -395,7 +395,7 @@ class InkEngine(
         }
     }
 
-    fun eraseNearInTransaction(x: Float, y: Float, radius: Float = 24f): Int {
+    fun eraseNearInTransaction(x: Float, y: Float, radius: Float = 24f, partial: Boolean = false): Int {
         if (eraseTransactionSnapshot == null) {
             beginEraseTransaction()
         }
@@ -406,10 +406,14 @@ class InkEngine(
         var removedCount = 0
 
         for (stroke in _strokes) {
-            if (hitsStroke(stroke, x, y, radius)) {
-                removedCount++
-            } else {
+            if (!hitsStroke(stroke, x, y, radius)) {
                 remaining.add(stroke)
+            } else if (partial && !stroke.isShape) {
+                val fragments = PartialInkEraser.clip(stroke, x, y, radius)
+                if (fragments.size != 1 || fragments.single() !== stroke) removedCount++
+                remaining.addAll(fragments)
+            } else {
+                removedCount++
             }
         }
 

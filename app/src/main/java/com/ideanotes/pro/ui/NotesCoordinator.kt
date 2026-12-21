@@ -772,8 +772,8 @@ class NotesCoordinator(
         inkEngine.beginEraseTransaction()
     }
 
-    fun eraseAtInTransaction(x: Float, y: Float, radius: Float): Int {
-        val removed = inkEngine.eraseNearInTransaction(x, y, radius)
+    fun eraseAtInTransaction(x: Float, y: Float, radius: Float, partial: Boolean = false): Int {
+        val removed = inkEngine.eraseNearInTransaction(x, y, radius, partial)
         if (removed > 0) {
             publishInkChange()
         }

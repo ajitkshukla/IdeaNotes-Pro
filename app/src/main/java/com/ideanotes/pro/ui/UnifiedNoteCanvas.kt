@@ -264,6 +264,7 @@ fun UnifiedNoteCanvas(
     onEraseAt: (x: Float, y: Float, radius: Float) -> Unit,
     onBeginEraseTransaction: () -> Unit = {},
     onEraseAtInTransaction: (Float, Float, Float) -> Unit = { x, y, r -> onEraseAt(x, y, r) },
+    onPartialEraseAtInTransaction: (Float, Float, Float) -> Unit = onEraseAtInTransaction,
     onEndEraseTransaction: () -> Unit = {},
     onEraseInBounds: (InkBounds) -> Unit,
     onFindStrokeGroup: (x: Float, y: Float) -> Set<Int>,
@@ -355,6 +356,11 @@ fun UnifiedNoteCanvas(
 
     // Ink & tool state
     var toolMode by remember { mutableStateOf(InkToolMode.PEN) }
+    var partialEraser by remember { mutableStateOf(true) }
+    var eraserRadiusDp by remember { mutableFloatStateOf(18f) }
+    var showEraserOptions by remember { mutableStateOf(false) }
+    val latestPartialEraser by rememberUpdatedState(partialEraser)
+    val latestEraserRadiusDp by rememberUpdatedState(eraserRadiusDp)
     // The AndroidView child composition outlives note and tool changes.
     val latestInputMode by rememberUpdatedState(canvasInput.value)
     val typing = canvasInput.value == CanvasInputMode.TYPING
@@ -740,6 +746,7 @@ fun UnifiedNoteCanvas(
     val latestOnEraseAt by rememberUpdatedState(onEraseAt)
     val latestOnBeginEraseTransaction by rememberUpdatedState(onBeginEraseTransaction)
     val latestOnEraseAtInTransaction by rememberUpdatedState(onEraseAtInTransaction)
+    val latestOnPartialEraseAtInTransaction by rememberUpdatedState(onPartialEraseAtInTransaction)
     val latestOnEndEraseTransaction by rememberUpdatedState(onEndEraseTransaction)
     val latestOnEraseInBounds by rememberUpdatedState(onEraseInBounds)
     val latestHardwarePageTurnDirection by rememberUpdatedState(hardwarePageTurnDirection)
@@ -1312,6 +1319,11 @@ fun UnifiedNoteCanvas(
         }
     }
 
+    fun eraseAtPoint(x: Float, y: Float, radius: Float) {
+        if (latestPartialEraser) latestOnPartialEraseAtInTransaction(x, y, radius)
+        else latestOnEraseAtInTransaction(x, y, radius)
+    }
+
     fun handleMotionEvent(ev: MotionEvent) {
         val scrollX = pageHorizontalScrollState.value.toFloat()
         val scrollY = pageScrollState.value.toFloat()
@@ -1416,10 +1428,10 @@ fun UnifiedNoteCanvas(
 
                 activeGestureIsErasing = latestToolMode == InkToolMode.ERASER || isHardwareEraser
                 if (activeGestureIsErasing) {
-                    val effectiveEraserRadiusPx = with(density) { 18.dp.toPx() } / zoom.coerceAtLeast(0.01f)
+                    val effectiveEraserRadiusPx = with(density) { latestEraserRadiusDp.dp.toPx() } / zoom.coerceAtLeast(0.01f)
                     latestOnBeginEraseTransaction()
                     eraserReticle = Offset(docX, docY)
-                    latestOnEraseAtInTransaction(docX, docY, effectiveEraserRadiusPx)
+                    eraseAtPoint(docX, docY, effectiveEraserRadiusPx)
                     return
                 }
 
@@ -1537,7 +1549,7 @@ fun UnifiedNoteCanvas(
                 }
 
                 if (activeGestureIsErasing) {
-                    val effectiveEraserRadiusPx = with(density) { 18.dp.toPx() } / zoom.coerceAtLeast(0.01f)
+                    val effectiveEraserRadiusPx = with(density) { latestEraserRadiusDp.dp.toPx() } / zoom.coerceAtLeast(0.01f)
                     for (h in 0 until ev.historySize) {
                         val (hx, hy) = CanvasZoomHelper.screenToDoc(
                             ev.getHistoricalX(0, h),
@@ -1546,10 +1558,10 @@ fun UnifiedNoteCanvas(
                             scrollY,
                             zoom
                         )
-                        latestOnEraseAtInTransaction(hx, hy, effectiveEraserRadiusPx)
+                        eraseAtPoint(hx, hy, effectiveEraserRadiusPx)
                     }
                     eraserReticle = Offset(docX, docY)
-                    latestOnEraseAtInTransaction(docX, docY, effectiveEraserRadiusPx)
+                    eraseAtPoint(docX, docY, effectiveEraserRadiusPx)
                     return
                 }
 
@@ -2630,15 +2642,47 @@ fun UnifiedNoteCanvas(
                             contentDescription = "Highlight",
                             icon = Icons.Default.Brush
                         )
-                        SlimToolIcon(
-                            selected = toolMode == InkToolMode.ERASER,
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                toolMode = InkToolMode.ERASER
-                            },
-                            contentDescription = "Eraser",
-                            icon = Icons.Default.CleaningServices
-                        )
+                        Box {
+                            SlimToolIcon(
+                                selected = toolMode == InkToolMode.ERASER,
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    if (toolMode == InkToolMode.ERASER) {
+                                        showEraserOptions = true
+                                    } else {
+                                        toolMode = InkToolMode.ERASER
+                                        latestOnShowStatus("Eraser active. Tap eraser again for mode and size.")
+                                    }
+                                },
+                                contentDescription = "Eraser",
+                                icon = Icons.Default.CleaningServices
+                            )
+                            DropdownMenu(
+                                expanded = showEraserOptions,
+                                onDismissRequest = { showEraserOptions = false }
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text("Eraser mode", style = MaterialTheme.typography.labelLarge)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        FilterChip(selected = partialEraser, onClick = { partialEraser = true },
+                                            label = { Text("Partial ink") })
+                                        FilterChip(selected = !partialEraser, onClick = { partialEraser = false },
+                                            label = { Text("Whole stroke") })
+                                    }
+                                    Text("Size", style = MaterialTheme.typography.labelLarge)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        listOf(8f to "Small", 18f to "Medium", 32f to "Large").forEach { (radius, name) ->
+                                            FilterChip(selected = eraserRadiusDp == radius,
+                                                onClick = { eraserRadiusDp = radius }, label = { Text(name) })
+                                        }
+                                    }
+                                    Text("Shapes erase as complete objects.", style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
 
                         // Shapes button + anchored popover (never expands a 2nd toolbar row)
                         Box {
@@ -3831,7 +3875,7 @@ fun UnifiedNoteCanvas(
                                             eraserReticle?.let { center ->
                                                 drawCircle(
                                                     color = Color(0x88C62828),
-                                                    radius = with(density) { 18.dp.toPx() } / latestCanvasZoom.coerceAtLeast(0.01f),
+                                                    radius = with(density) { latestEraserRadiusDp.dp.toPx() } / latestCanvasZoom.coerceAtLeast(0.01f),
                                                     center = center,
                                                     style = Stroke(width = 2.5f)
                                                 )
