@@ -443,24 +443,18 @@ class NotesCoordinator(
         if (newBody != currentBody) pendingEdit.set(Any())
     }
 
-    suspend fun commitDictationSegment(segment: String, session: DictationSession? = liveSession) {
-        val owner = dictationMutex.withLock {
-            if (!ownsEditor(session) || segment.isEmpty()) return@withLock null
-            val currentBody = _uiState.value.body
-            val anchor = (dictationAnchorOffset ?: currentBody.length).coerceIn(0, currentBody.length)
-            val spanEnd = (anchor + dictationLiveSpanLength).coerceIn(anchor, currentBody.length)
-            val inserted = prepareDictationInsertion(currentBody, anchor, spanEnd, segment)
-            val newBody = currentBody.substring(0, anchor) + inserted + currentBody.substring(spanEnd)
-            dictationAnchorOffset = anchor + inserted.length
-            dictationLiveSpanLength = 0
-            _uiState.update { it.copy(body = newBody, dictationCaretOffset = anchor + inserted.length) }
-            pendingEdit.set(Any())
-            session?.noteId
-        } ?: return
-        // Do not hold the speech-state lock across database I/O.
-        persistenceMutex.withLock {
-            if (_uiState.value.activeNoteId == owner) savePendingLocked()
-        }
+    suspend fun commitDictationSegment(segment: String, session: DictationSession? = liveSession) = dictationMutex.withLock {
+        if (!ownsEditor(session)) return@withLock
+        if (segment.isEmpty()) return@withLock
+        val currentBody = _uiState.value.body
+        val anchor = (dictationAnchorOffset ?: currentBody.length).coerceIn(0, currentBody.length)
+        val spanEnd = (anchor + dictationLiveSpanLength).coerceIn(anchor, currentBody.length)
+        val inserted = prepareDictationInsertion(currentBody, anchor, spanEnd, segment)
+        val newBody = currentBody.substring(0, anchor) + inserted + currentBody.substring(spanEnd)
+        dictationAnchorOffset = anchor + inserted.length
+        dictationLiveSpanLength = 0
+        _uiState.update { it.copy(body = newBody, dictationCaretOffset = anchor + inserted.length) }
+        persistActiveNote(expectedNoteId = session?.noteId)
     }
 
     suspend fun commitFallbackDictation(segment: String, cursorOffset: Int?) = dictationMutex.withLock {
@@ -785,7 +779,8 @@ class NotesCoordinator(
     }
 
     fun eraseAtInTransaction(x: Float, y: Float, radius: Float, partial: Boolean = false): Int {
-        val removed = inkEngine.eraseNearInTransaction(x, y, radius, partial)
+        val removed = if (partial) inkEngine.eraseNearInTransaction(x, y, radius, partial = true)
+        else inkEngine.eraseNearInTransaction(x, y, radius)
         if (removed > 0) {
             publishInkChange()
         }

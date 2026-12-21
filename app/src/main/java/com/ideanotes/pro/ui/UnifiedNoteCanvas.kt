@@ -2649,10 +2649,11 @@ fun UnifiedNoteCanvas(
                             SlimToolIcon(
                                 selected = toolMode == InkToolMode.ERASER,
                                 onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     if (toolMode == InkToolMode.ERASER) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         showEraserOptions = true
                                     } else {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         toolMode = InkToolMode.ERASER
                                         latestOnShowStatus("Eraser active. Tap eraser again for mode and size.")
                                     }
@@ -4022,7 +4023,7 @@ fun UnifiedNoteCanvas(
                                 flingJob = null
                             }
                         }
-                        container.onPinchPan = pan@{ scaleFactor, prevFx, prevFy, currFx, currFy ->
+                        container.onPinchPan = { scaleFactor, prevFx, prevFy, currFx, currFy ->
                             flingJob?.cancel()
                             flingJob = null
                             // Use immediate relative scroll for pure translation. Launching
@@ -4030,8 +4031,7 @@ fun UnifiedNoteCanvas(
                             if (scaleFactor == 1f) {
                                 pageHorizontalScrollState.dispatchRawDelta(prevFx - currFx)
                                 pageScrollState.dispatchRawDelta(prevFy - currFy)
-                                return@pan
-                            }
+                            } else {
                             val oldZoom = canvasZoom
                             val projectedZoom = CanvasZoomHelper.clampZoom(oldZoom * scaleFactor)
                             val maxScrollX = maxOf(
@@ -4062,6 +4062,7 @@ fun UnifiedNoteCanvas(
                             coroutineScope.launch {
                                 pageHorizontalScrollState.scrollTo(result.newScrollX.roundToInt())
                                 pageScrollState.scrollTo(result.newScrollY.roundToInt())
+                            }
                             }
                         }
                         container.onTwoFingerFling = { vx, vy ->
