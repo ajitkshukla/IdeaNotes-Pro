@@ -648,7 +648,10 @@ class InkEngine(
         return validIndices.size
     }
 
-    fun deleteStrokeReferences(targets: List<InkStroke>, bodyEdit: InkBodyEdit? = null): Int {
+    fun deleteStrokeReferences(targets: List<InkStroke>): Int =
+        deleteStrokeReferences(targets, null)
+
+    fun deleteStrokeReferences(targets: List<InkStroke>, bodyEdit: InkBodyEdit?): Int {
         if (targets.isEmpty() || _strokes.isEmpty()) return 0
         clearEraseTransaction()
         val identitySet = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<InkStroke, Boolean>())
