@@ -122,6 +122,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
@@ -245,6 +248,16 @@ fun IdeaNotesScreen(
     var showAiPanel by remember { mutableStateOf(false) }
     val canvasInput = remember(state.activeNoteId) { mutableStateOf(CanvasInputMode.WRITING) }
     val canType = canvasInput.value == CanvasInputMode.TYPING
+    val titleFocusRequester = remember { FocusRequester() }
+    val titleKeyboard = LocalSoftwareKeyboardController.current
+    var requestTitleFocus by remember(state.activeNoteId) { mutableStateOf(false) }
+    LaunchedEffect(canType, requestTitleFocus, isFullScreen) {
+        if (canType && requestTitleFocus && !isFullScreen) {
+            titleFocusRequester.requestFocus()
+            titleKeyboard?.show()
+            requestTitleFocus = false
+        }
+    }
     var useAccount by rememberSaveable(settings.aiBackendMode, settings.hasCloudConfig) {
         mutableStateOf(com.ideanotes.pro.ai.useAccountByDefault(
             settings.aiBackendMode == AiBackendMode.LOCAL_ON_DEVICE, settings.hasCloudConfig
@@ -677,12 +690,16 @@ fun IdeaNotesScreen(
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .padding(horizontal = 6.dp),
+                                    .padding(horizontal = 6.dp)
+                                    .then(if (!canType) Modifier.clickable {
+                                        requestTitleFocus = true
+                                        canvasInput.value = CanvasInputMode.TYPING
+                                    } else Modifier),
                                 contentAlignment = Alignment.CenterStart
                             ) {
-                                if (state.title.isEmpty()) {
+                                if (!canType || state.title.isEmpty()) {
                                     Text(
-                                        text = if (canType) "Untitled Note" else "Choose Type to add a title",
+                                        text = state.title.ifEmpty { "Tap to add a title" },
                                         style = MaterialTheme.typography.titleMedium.copy(
                                             fontWeight = FontWeight.SemiBold
                                         ),
@@ -691,9 +708,8 @@ fun IdeaNotesScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                BasicTextField(
+                                if (canType) BasicTextField(
                                     value = state.title,
-                                    enabled = canType,
                                     onValueChange = { viewModel.updateTitle(it) },
                                     singleLine = true,
                                     textStyle = MaterialTheme.typography.titleMedium.copy(
@@ -701,7 +717,7 @@ fun IdeaNotesScreen(
                                         color = MaterialTheme.colorScheme.onSurface
                                     ),
                                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier.fillMaxWidth().focusRequester(titleFocusRequester)
                                 )
                             }
 
