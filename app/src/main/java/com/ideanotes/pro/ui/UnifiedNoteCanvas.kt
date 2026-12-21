@@ -1087,6 +1087,7 @@ fun UnifiedNoteCanvas(
         val tfv = latestTextFieldValue
         if (tfv.selection.collapsed) return false
         val layout = latestTextLayout ?: return false
+        if (layout.layoutInput.text.text != tfv.text) return false
         val s = tfv.selection.min.coerceIn(0, tfv.text.length)
         val e = tfv.selection.max.coerceIn(s, tfv.text.length)
         for (i in s until e) {
@@ -1344,9 +1345,11 @@ fun UnifiedNoteCanvas(
                 if (latestSelectedTableId != null && !isOverTableControlHandle(docX, docY) && !isOverTableCard(docX, docY)) {
                     selectedTableId = null
                 }
-                if (canvasInput.value == CanvasInputMode.TYPING && !latestTextFieldValue.selection.collapsed &&
-                    latestToolMode != InkToolMode.ERASER &&
-                    latestToolMode != InkToolMode.LASSO &&
+                // Lasso can select typed text even while the pen is active.
+                // Drag the selected glyphs directly without a second toolbar gesture.
+                if ((canvasInput.value == CanvasInputMode.TYPING || latestToolMode == InkToolMode.LASSO) &&
+                    !latestTextFieldValue.selection.collapsed &&
+                    latestToolMode != InkToolMode.ERASER && !isHardwareEraser &&
                     isOverSelectedText(docX, docY)
                 ) {
                     directTextDragging = true
@@ -3906,6 +3909,10 @@ fun UnifiedNoteCanvas(
                                 pageScrollState.value.toFloat(), latestCanvasZoom
                             )
                             if (hitActiveResizeHandle(x, y) != null) true else when (latestToolMode) {
+                                InkToolMode.LASSO -> isOverSelectedText(x, y) ||
+                                    (lassoSelectedIndices.isNotEmpty() &&
+                                        LassoSelectionHelper.computeSelectionBounds(latestStrokes, lassoSelectedIndices)
+                                            ?.intersectsPoint(x, y, padding = 20f) == true)
                                 InkToolMode.MOVE -> isOverTextBox(x, y, margin = 0f) ||
                                     (!isOverAudioCard(x, y) && (isOverTableCard(x, y) ||
                                         isOverTableControlHandle(x, y) || isOverImageCard(x, y))) ||
@@ -4108,7 +4115,11 @@ fun UnifiedNoteCanvas(
                         shape = RoundedCornerShape(20.dp),
                         color = MaterialTheme.colorScheme.secondaryContainer,
                         shadowElevation = 4.dp,
-                        modifier = Modifier.offset {
+                        // Keep the pointer-input node alive for grip drags, but never
+                        // obscure the placement target while a selection is moving.
+                        modifier = Modifier.graphicsLayer {
+                            alpha = if (isDraggingSelectedText) 0f else 1f
+                        }.offset {
                             IntOffset(
                                 anchorX.coerceIn(12, maxOffsetX),
                                 anchorY.coerceIn(8, maxOffsetY)
@@ -4419,7 +4430,8 @@ fun UnifiedNoteCanvas(
                 }
 
                 // Floating Lasso Action Bar (Recolor, Duplicate, To Text, Delete, Done)
-                val showLassoActionBar = toolMode == InkToolMode.LASSO && lassoSelectedIndices.isNotEmpty()
+                val showLassoActionBar = toolMode == InkToolMode.LASSO &&
+                    lassoSelectedIndices.isNotEmpty() && !lassoDragging
                 androidx.compose.animation.AnimatedVisibility(
                     visible = showLassoActionBar,
                     enter = fadeIn(),
