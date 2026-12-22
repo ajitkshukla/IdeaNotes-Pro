@@ -17,6 +17,16 @@ enum class ShapeResizeHandle {
  * Pure-Kotlin 8-handle bounding-box geometry for resizing inserted shapes and lassoed ink selections.
  */
 object ShapeResizeHelper {
+    fun effectivePadPx(
+        bounds: InkBounds,
+        basePadPx: Float = 10f,
+        minSpanPx: Float = 48f
+    ): Float {
+        val minSide = minOf(bounds.width, bounds.height)
+        val extra = ((minSpanPx - minSide) * 0.5f).coerceAtLeast(0f)
+        return maxOf(basePadPx, extra)
+    }
+
     fun handlePositions(
         bounds: InkBounds,
         padPx: Float = 10f

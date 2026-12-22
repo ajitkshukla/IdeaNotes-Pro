@@ -9,8 +9,11 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import com.ideanotes.pro.ui.MultiWindowLaunchPolicy
 
 object WebAiSideSheetLauncher {
+    const val GEMINI_APP_PACKAGE = "com.google.android.apps.bard"
+
     private val CHROME_PACKAGES = listOf(
         "com.android.chrome",
         "com.chrome.beta",
@@ -111,6 +114,54 @@ object WebAiSideSheetLauncher {
             } catch (fallbackError: Exception) {
                 Result.failure(fallbackError)
             }
+        }
+    }
+
+    fun isGeminiAppInstalled(packageManager: PackageManager): Boolean {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                packageManager.getPackageInfo(GEMINI_APP_PACKAGE, PackageManager.PackageInfoFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION")
+                packageManager.getPackageInfo(GEMINI_APP_PACKAGE, 0)
+            }
+            true
+        } catch (_: PackageManager.NameNotFoundException) {
+            false
+        }
+    }
+
+    fun buildSendToGeminiAppIntent(text: String): Intent {
+        return Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, text)
+            setPackage(GEMINI_APP_PACKAGE)
+            addFlags(MultiWindowLaunchPolicy.buildAdjacentWindowFlags())
+        }
+    }
+
+    fun launchGeminiAppAdjacent(context: Context, text: String): Result<String> {
+        if (!isGeminiAppInstalled(context.packageManager)) {
+            return Result.failure(IllegalStateException("Google Gemini app is not installed."))
+        }
+        val intent = if (text.isNotBlank()) {
+            buildSendToGeminiAppIntent(text)
+        } else {
+            context.packageManager.getLaunchIntentForPackage(GEMINI_APP_PACKAGE)?.apply {
+                addFlags(MultiWindowLaunchPolicy.buildAdjacentWindowFlags())
+            } ?: return Result.failure(IllegalStateException("Unable to launch Google Gemini app."))
+        }
+        return try {
+            context.startActivity(intent)
+            Result.success(
+                if (text.isNotBlank()) {
+                    "Sent note to Gemini app side-by-side."
+                } else {
+                    "Opened Gemini app side-by-side."
+                }
+            )
+        } catch (err: Exception) {
+            Result.failure(err)
         }
     }
 

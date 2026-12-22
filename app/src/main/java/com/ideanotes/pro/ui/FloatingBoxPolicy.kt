@@ -4,9 +4,15 @@ package com.ideanotes.pro.ui
 internal object FloatingBoxPolicy {
     data class Bounds(val left: Float, val top: Float, val right: Float, val bottom: Float)
 
-    fun place(view: Bounds, density: Float, occupied: List<Bounds>): Pair<Float, Float> {
-        val width = 260f * density
-        val height = 120f * density
+    fun place(
+        view: Bounds,
+        density: Float,
+        occupied: List<Bounds>,
+        widthDp: Float = 260f,
+        heightDp: Float = 120f
+    ): Pair<Float, Float> {
+        val width = widthDp * density
+        val height = heightDp * density
         val inset = 12f * density
         val xMax = (view.right - width).coerceAtLeast(view.left)
         val yMax = (view.bottom - height).coerceAtLeast(view.top)

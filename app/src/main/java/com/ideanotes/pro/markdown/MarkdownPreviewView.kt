@@ -63,6 +63,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -720,7 +721,8 @@ fun KnowledgeGraphDialog(
     var zoom by remember { mutableFloatStateOf(1f) }
     var panOffset by remember { mutableStateOf(Offset.Zero) }
 
-    LaunchedEffect(filteredGraph, canvasSize) {
+    val graphPaddingPx = with(LocalDensity.current) { 56.dp.toPx() }
+    LaunchedEffect(filteredGraph, canvasSize, graphPaddingPx) {
         if (filteredGraph.nodes.isEmpty() || canvasSize.width <= 0 || canvasSize.height <= 0) {
             layoutPositions = emptyMap()
         } else {
@@ -728,7 +730,8 @@ fun KnowledgeGraphDialog(
                 ForceGraphLayoutEngine.computeLayout(
                     graph = filteredGraph,
                     width = canvasSize.width.toFloat(),
-                    height = canvasSize.height.toFloat()
+                    height = canvasSize.height.toFloat(),
+                    padding = graphPaddingPx
                 )
             }
         }

@@ -99,6 +99,10 @@ internal fun AccountAssistant(
     var paste by remember { mutableStateOf(false) }
     var reply by remember { mutableStateOf("") }
     var inlineStatus by remember { mutableStateOf<String?>(null) }
+    var dismissGeminiAppTip by rememberSaveable { mutableStateOf(false) }
+    val geminiAppInstalled = remember(context) {
+        WebAiSideSheetLauncher.isGeminiAppInstalled(context.packageManager)
+    }
 
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var lastLoadedService by remember { mutableStateOf<WebAiService?>(null) }
@@ -253,6 +257,22 @@ internal fun AccountAssistant(
                                     showPromptTools = !showPromptTools
                                 }
                             )
+                            if (geminiAppInstalled) {
+                                DropdownMenuItem(
+                                    text = { Text("Send Note to Gemini App") },
+                                    leadingIcon = { Icon(Icons.Default.OpenInNew, null, Modifier.size(18.dp)) },
+                                    onClick = {
+                                        serviceMenuExpanded = false
+                                        val notePayload = if (title.isBlank() && body.isBlank()) {
+                                            ""
+                                        } else {
+                                            WebAiSideSheetPolicy.buildNotePromptClipboardPayload(title, body)
+                                        }
+                                        val res = WebAiSideSheetLauncher.launchGeminiAppAdjacent(context, notePayload)
+                                        inlineStatus = res.getOrElse { it.message ?: "Could not open Gemini app." }
+                                    }
+                                )
+                            }
                             DropdownMenuItem(
                                 text = { Text("Pop Out in Chrome Side-Sheet") },
                                 leadingIcon = { Icon(Icons.Default.OpenInNew, null, Modifier.size(18.dp)) },
@@ -281,6 +301,27 @@ internal fun AccountAssistant(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                                 contentDescription = "Back",
                                 modifier = Modifier.size(17.dp)
+                            )
+                        }
+                    }
+
+                    if (service == WebAiService.GEMINI && geminiAppInstalled) {
+                        IconButton(
+                            onClick = {
+                                val notePayload = if (title.isBlank() && body.isBlank()) {
+                                    ""
+                                } else {
+                                    WebAiSideSheetPolicy.buildNotePromptClipboardPayload(title, body)
+                                }
+                                val res = WebAiSideSheetLauncher.launchGeminiAppAdjacent(context, notePayload)
+                                inlineStatus = res.getOrElse { it.message ?: "Could not open Gemini app." }
+                            },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.OpenInNew,
+                                contentDescription = "Send note to Gemini app",
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                     }
@@ -381,6 +422,53 @@ internal fun AccountAssistant(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                    }
+                }
+
+                if (service == WebAiService.GEMINI && geminiAppInstalled && !dismissGeminiAppTip) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "Use signed-in Gemini app side-by-side",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            TextButton(
+                                onClick = {
+                                    val notePayload = if (title.isBlank() && body.isBlank()) {
+                                        ""
+                                    } else {
+                                        WebAiSideSheetPolicy.buildNotePromptClipboardPayload(title, body)
+                                    }
+                                    val res = WebAiSideSheetLauncher.launchGeminiAppAdjacent(context, notePayload)
+                                    inlineStatus = res.getOrElse { it.message ?: "Could not open Gemini app." }
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                modifier = Modifier.height(28.dp)
+                            ) {
+                                Text("Open", style = MaterialTheme.typography.labelSmall)
+                            }
+                            IconButton(
+                                onClick = { dismissGeminiAppTip = true },
+                                modifier = Modifier.size(24.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "Dismiss Gemini app tip",
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
                     }
                 }
 

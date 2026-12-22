@@ -124,6 +124,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -251,11 +252,14 @@ fun IdeaNotesScreen(
     val titleFocusRequester = remember { FocusRequester() }
     val titleKeyboard = LocalSoftwareKeyboardController.current
     var requestTitleFocus by remember(state.activeNoteId) { mutableStateOf(false) }
+    var titleFieldFocused by remember(state.activeNoteId) { mutableStateOf(false) }
     LaunchedEffect(canType, requestTitleFocus, isFullScreen) {
-        if (canType && requestTitleFocus && !isFullScreen) {
+        if (!canType || isFullScreen) {
+            requestTitleFocus = false
+            titleFieldFocused = false
+        } else if (requestTitleFocus) {
             titleFocusRequester.requestFocus()
             titleKeyboard?.show()
-            requestTitleFocus = false
         }
     }
     var useAccount by rememberSaveable(settings.aiBackendMode, settings.hasCloudConfig) {
@@ -717,7 +721,15 @@ fun IdeaNotesScreen(
                                         color = MaterialTheme.colorScheme.onSurface
                                     ),
                                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                                    modifier = Modifier.fillMaxWidth().focusRequester(titleFocusRequester)
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .focusRequester(titleFocusRequester)
+                                        .onFocusChanged { focusState ->
+                                            titleFieldFocused = focusState.isFocused
+                                            if (focusState.isFocused) {
+                                                requestTitleFocus = false
+                                            }
+                                        }
                                 )
                             }
 
@@ -1109,7 +1121,8 @@ fun IdeaNotesScreen(
 
                                 DropdownMenu(
                                     expanded = moreMenuExpanded,
-                                    onDismissRequest = { moreMenuExpanded = false }
+                                    onDismissRequest = { moreMenuExpanded = false },
+                                    modifier = Modifier.heightIn(max = 520.dp)
                                 ) {
                                     DropdownMenuItem(
                                         text = {
@@ -1131,6 +1144,22 @@ fun IdeaNotesScreen(
                                             onLaunchWebAiSideSheet(selectedWebAi, true)
                                         }
                                     )
+                                    if (WebAiSideSheetLauncher.isGeminiAppInstalled(context.packageManager)) {
+                                        DropdownMenuItem(
+                                            text = { Text("Send Note to Gemini App") },
+                                            leadingIcon = { Icon(Icons.Default.OpenInFull, contentDescription = "Send Note to Gemini App", modifier = Modifier.size(18.dp)) },
+                                            onClick = {
+                                                moreMenuExpanded = false
+                                                val payload = if (state.title.isBlank() && state.body.isBlank()) {
+                                                    ""
+                                                } else {
+                                                    WebAiSideSheetPolicy.buildNotePromptClipboardPayload(state.title, state.body)
+                                                }
+                                                val res = WebAiSideSheetLauncher.launchGeminiAppAdjacent(context, payload)
+                                                viewModel.showStatus(res.getOrElse { it.message ?: "Could not open Gemini app." })
+                                            }
+                                        )
+                                    }
                                     DropdownMenuItem(
                                         text = { Text("Paper: ${state.paperTemplate.label}") },
                                         leadingIcon = { Icon(Icons.Default.GridOn, null, Modifier.size(18.dp)) },
@@ -1469,6 +1498,7 @@ fun IdeaNotesScreen(
                                 onDeleteAttachment = { viewModel.removeAttachment(it) },
                                 onAddTextBox = { x, y -> viewModel.addTextBox(posX = x, posY = y) },
                                 onAddTable = { viewModel.addCanvasTable() },
+                                onAddTableAt = { x, y -> viewModel.addCanvasTable(posX = x, posY = y) },
                                 onUpdateTableData = { att, data -> viewModel.updateCanvasTableData(att, data) },
                                 onScribbleClearTableCell = { cx, cy, d -> viewModel.clearTableCellAt(cx, cy, d) },
                                 onDetachSelectedTextToBox = { text, x, y ->
@@ -1558,6 +1588,7 @@ fun IdeaNotesScreen(
                                 onToggleOsHandwritingMode = onToggleOsHandwritingMode,
                                 osHandwritingAvailable = osHandwritingAvailable,
                                 onOpenStylusSettings = onOpenStylusSettings,
+                                suppressBodyFocus = requestTitleFocus || titleFieldFocused,
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxWidth()
@@ -2329,7 +2360,7 @@ The /* suffix includes subfolders. Tasks match open Markdown checkboxes. Links m
     }
     Surface(
         modifier = Modifier
-            .width(256.dp)
+            .width(304.dp)
             .fillMaxHeight(),
         tonalElevation = 1.dp
     ) {
@@ -2375,7 +2406,7 @@ The /* suffix includes subfolders. Tasks match open Markdown checkboxes. Links m
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     if (dailyNotesEnabled) {
                         AssistChip(
@@ -2480,7 +2511,7 @@ The /* suffix includes subfolders. Tasks match open Markdown checkboxes. Links m
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     availableTags.forEach { tag ->
                         FilterChip(

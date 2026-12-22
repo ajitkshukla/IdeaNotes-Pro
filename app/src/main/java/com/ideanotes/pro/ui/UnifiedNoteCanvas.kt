@@ -246,6 +246,7 @@ fun UnifiedNoteCanvas(
     onDeleteAttachment: (AttachmentEntity) -> Unit = {},
     onAddTextBox: (Float, Float) -> Unit = { _, _ -> },
     onAddTable: () -> Unit = {},
+    onAddTableAt: (Float, Float) -> Unit = { _, _ -> onAddTable() },
     onUpdateTableData: (AttachmentEntity, CanvasTableData) -> Unit = { _, _ -> },
     onScribbleClearTableCell: (centerX: Float, centerY: Float, density: Float) -> Boolean = { _, _, _ -> false },
     onDetachSelectedTextToBox: (text: String, posX: Float?, posY: Float?) -> Unit = { _, _, _ -> },
@@ -309,6 +310,7 @@ fun UnifiedNoteCanvas(
     onToggleOsHandwritingMode: () -> Unit = {},
     osHandwritingAvailable: Boolean = true,
     onOpenStylusSettings: () -> Unit = {},
+    suppressBodyFocus: Boolean = false,
     canvasInput: MutableState<CanvasInputMode>,
     modifier: Modifier = Modifier
 ) {
@@ -365,6 +367,7 @@ fun UnifiedNoteCanvas(
     val latestEraserRadiusDp by rememberUpdatedState(eraserRadiusDp)
     // The AndroidView child composition outlives note and tool changes.
     val latestInputMode by rememberUpdatedState(canvasInput.value)
+    val latestSuppressBodyFocus by rememberUpdatedState(suppressBodyFocus)
     val latestDictationCaretOffset by rememberUpdatedState(dictationCaretOffset)
     val typing = canvasInput.value == CanvasInputMode.TYPING
     val shapeContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
@@ -998,12 +1001,12 @@ fun UnifiedNoteCanvas(
         return false
     }
 
-    fun addVisibleTextBox() {
+    fun placeVisibleFloatingObject(widthDp: Float, heightDp: Float): Pair<Float, Float>? {
         flingJob?.cancel()
         selectedTableId = null
         selectedImageId = null
         editingBoxId = null
-        val viewport = outerSurfaceCoords?.size ?: return
+        val viewport = outerSurfaceCoords?.size ?: return null
         val zoom = canvasZoom.coerceAtLeast(0.01f)
         val left = pageHorizontalScrollState.value / zoom
         val top = pageScrollState.value / zoom
@@ -1015,18 +1018,42 @@ fun UnifiedNoteCanvas(
         var image = 0
         var box = 0
         var audio = 0
-        val occupied = attachments.mapNotNull { item ->
+        val occupied = mutableListOf<FloatingBoxPolicy.Bounds>()
+        // Reserve the top text line band so inserted objects do not cover typing or placeholder text.
+        val topTextReserveBottom = textOriginYPx + with(density) { 44.dp.toPx() }
+        if (top < topTextReserveBottom) {
+            occupied += FloatingBoxPolicy.Bounds(
+                left = 0f,
+                top = 0f,
+                right = canvasWidthPx,
+                bottom = topTextReserveBottom
+            )
+        }
+        attachments.forEach { item ->
             val rect = when (item.type) {
                 AttachmentType.TABLE.name -> resolveTableCardBounds(item)
                 AttachmentType.TEXT_BOX.name -> resolveTextBoxBounds(item, box++)
                 AttachmentType.IMAGE.name -> resolveImageCardBounds(item, image++)
                 AttachmentType.AUDIO.name -> resolveAudioCardBounds(item, audio++)
-                else -> return@mapNotNull null
+                else -> return@forEach
             }
-            FloatingBoxPolicy.Bounds(rect.left, rect.top, rect.right, rect.bottom)
+            occupied += FloatingBoxPolicy.Bounds(rect.left, rect.top, rect.right, rect.bottom)
         }
-        val (x, y) = FloatingBoxPolicy.place(view, density.density, occupied)
+        return FloatingBoxPolicy.place(view, density.density, occupied, widthDp = widthDp, heightDp = heightDp)
+    }
+
+    fun addVisibleTextBox() {
+        val (x, y) = placeVisibleFloatingObject(widthDp = 260f, heightDp = 120f) ?: return
         onAddTextBox(x, y)
+    }
+
+    fun addVisibleTable() {
+        val pos = placeVisibleFloatingObject(widthDp = 360f, heightDp = 180f)
+        if (pos != null) {
+            onAddTableAt(pos.first, pos.second)
+        } else {
+            onAddTable()
+        }
     }
 
     fun moveAttachmentToPage(
@@ -1148,7 +1175,9 @@ fun UnifiedNoteCanvas(
     fun hitActiveResizeHandle(docX: Float, docY: Float): Pair<ShapeResizeHandle, InkBounds>? {
         val (_, bounds) = activeResizableSelection() ?: return null
         val safeZoom = latestCanvasZoom.coerceAtLeast(0.25f)
-        val padPx = if (latestToolMode == InkToolMode.LASSO) 12f else 10f
+        val isLasso = latestToolMode == InkToolMode.LASSO
+        val handleRadiusPx = with(density) { (if (isLasso) 6.dp else 6.5.dp).toPx() } / safeZoom
+        val padPx = ShapeResizeHelper.effectivePadPx(bounds, if (isLasso) 12f else 10f, handleRadiusPx * 6.5f)
         val hitRadiusPx = with(density) { 24.dp.toPx() } / safeZoom
         val handle = ShapeResizeHelper.hitTestHandle(docX, docY, bounds, padPx, hitRadiusPx) ?: return null
         return handle to bounds
@@ -2465,12 +2494,17 @@ fun UnifiedNoteCanvas(
                     )
                 ) {
                     Row(
-                        modifier = Modifier
-                            .horizontalScroll(rememberScrollState(), flingBehavior = ToolbarInteraction)
-                            .padding(horizontal = 6.dp, vertical = 1.dp),
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
+                        Row(
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .horizontalScroll(rememberScrollState(), flingBehavior = ToolbarInteraction),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
                         // Type mode toggle
                         SlimToolIcon(
                             selected = typing,
@@ -2802,7 +2836,7 @@ fun UnifiedNoteCanvas(
                                         AssistChip(
                                             onClick = {
                                                 showInsertFormatPopover = false
-                                                onAddTable()
+                                                addVisibleTable()
                                             },
                                             label = { Text("+ Table", style = MaterialTheme.typography.labelMedium) },
                                             leadingIcon = { Icon(Icons.Default.GridOn, null, modifier = Modifier.size(16.dp)) }
@@ -2954,7 +2988,15 @@ fun UnifiedNoteCanvas(
                                 }
                             }
                         }
+                        }
 
+                        Box(
+                            modifier = Modifier
+                                .padding(horizontal = 2.dp)
+                                .width(1.dp)
+                                .height(22.dp)
+                                .background(MaterialTheme.colorScheme.outlineVariant)
+                        )
                         IconButton(
                             onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -3150,8 +3192,10 @@ fun UnifiedNoteCanvas(
                                     if (editingBoxId != null && latestInputMode != CanvasInputMode.TYPING) return@LaunchedEffect
                                     editingBoxId = null
                                     if (latestInputMode == CanvasInputMode.TYPING) {
-                                        bodyFocusRequester.requestFocus()
-                                        keyboard?.show()
+                                        if (!latestSuppressBodyFocus) {
+                                            bodyFocusRequester.requestFocus()
+                                            keyboard?.show()
+                                        }
                                     } else if (!editing) {
                                         focus.clearFocus(force = true)
                                         keyboard?.hide()
@@ -3774,7 +3818,9 @@ fun UnifiedNoteCanvas(
                                                     val ox = if (lassoDragging) lassoDragDelta.x else 0f
                                                     val oy = if (lassoDragging) lassoDragDelta.y else 0f
                                                     val shifted = InkBounds(b.minX + ox, b.minY + oy, b.maxX + ox, b.maxY + oy)
-                                                    val pad = 12f
+                                                    val safeZ = latestCanvasZoom.coerceAtLeast(0.25f)
+                                                    val handleRadius = 6.dp.toPx() / safeZ
+                                                    val pad = ShapeResizeHelper.effectivePadPx(shifted, 12f, handleRadius * 6.5f)
                                                     val topLeft = Offset(shifted.minX - pad, shifted.minY - pad)
                                                     val boxSize = Size(
                                                         (shifted.maxX - shifted.minX) + pad * 2f,
@@ -3790,12 +3836,11 @@ fun UnifiedNoteCanvas(
                                                         topLeft = topLeft,
                                                         size = boxSize,
                                                         style = Stroke(
-                                                            width = 2.5f / latestCanvasZoom.coerceAtLeast(0.25f),
+                                                            width = 2.5f / safeZ,
                                                             pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f)
                                                         )
                                                     )
-                                                    val handleRadius = 6.dp.toPx() / latestCanvasZoom.coerceAtLeast(0.25f)
-                                                    val handleStroke = 2.dp.toPx() / latestCanvasZoom.coerceAtLeast(0.25f)
+                                                    val handleStroke = 2.dp.toPx() / safeZ
                                                     ShapeResizeHelper.handlePositions(shifted, pad).values.forEach { (hx, hy) ->
                                                         drawCircle(color = Color.White, radius = handleRadius, center = Offset(hx, hy))
                                                         drawCircle(color = Color(0xFF6750A4), radius = handleRadius, center = Offset(hx, hy), style = Stroke(width = handleStroke))
@@ -3813,8 +3858,9 @@ fun UnifiedNoteCanvas(
                                                     val ox = if (draggingIndices.isNotEmpty() && selectedShapeIndices.any { it in draggingIndices }) dragDelta.x else 0f
                                                     val oy = if (draggingIndices.isNotEmpty() && selectedShapeIndices.any { it in draggingIndices }) dragDelta.y else 0f
                                                     val shifted = InkBounds(b.minX + ox, b.minY + oy, b.maxX + ox, b.maxY + oy)
-                                                    val pad = 10f
                                                     val safeZ = latestCanvasZoom.coerceAtLeast(0.25f)
+                                                    val handleRadius = 6.5.dp.toPx() / safeZ
+                                                    val pad = ShapeResizeHelper.effectivePadPx(shifted, 10f, handleRadius * 6.5f)
                                                     val accent = if (latestEInkMode) Color.Black else Color(0xFF3F51B5)
                                                     drawRect(
                                                         color = accent,
@@ -3825,7 +3871,6 @@ fun UnifiedNoteCanvas(
                                                             pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 6f), 0f)
                                                         )
                                                     )
-                                                    val handleRadius = 6.5.dp.toPx() / safeZ
                                                     val handleStroke = 2.dp.toPx() / safeZ
                                                     ShapeResizeHelper.handlePositions(shifted, pad).values.forEach { (hx, hy) ->
                                                         drawCircle(color = Color.White, radius = handleRadius, center = Offset(hx, hy))

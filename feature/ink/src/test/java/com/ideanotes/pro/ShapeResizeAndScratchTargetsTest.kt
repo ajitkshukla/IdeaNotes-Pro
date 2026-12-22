@@ -71,4 +71,18 @@ class ShapeResizeAndScratchTargetsTest {
         assertEquals(setOf(0), PenInkGesture.directScratchTargets(bounds, ink, review = false))
         assertNotNull(ShapeResizeHelper.hitTestHandle(90f, 90f, bounds, 10f, 12f))
     }
+
+    @Test
+    fun effectivePadPx_expandsTinyShapesAndPreservesNormalShapes() {
+        val normal = InkBounds(100f, 100f, 300f, 220f)
+        assertEquals(10f, ShapeResizeHelper.effectivePadPx(normal, basePadPx = 10f, minSpanPx = 64f), 0.01f)
+
+        val tiny = InkBounds(100f, 100f, 114f, 114f)
+        val expanded = ShapeResizeHelper.effectivePadPx(tiny, basePadPx = 10f, minSpanPx = 64f)
+        assertEquals(25f, expanded, 0.01f)
+        val positions = ShapeResizeHelper.handlePositions(tiny, expanded)
+        val tl = positions.getValue(ShapeResizeHandle.TOP_LEFT)
+        val t = positions.getValue(ShapeResizeHandle.TOP)
+        assertTrue((t.first - tl.first) >= 31f)
+    }
 }
