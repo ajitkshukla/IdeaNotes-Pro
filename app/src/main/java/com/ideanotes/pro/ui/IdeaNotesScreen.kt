@@ -1500,46 +1500,58 @@ fun IdeaNotesScreen(
                                         )
                                         previewObjects.tables.forEach { tableItem ->
                                             val data = tableItem.data
-                                            Column(
+                                            val colWidthsDp = remember(data) {
+                                                List(data.cols) { col ->
+                                                    val maxLen = (0 until data.rows).maxOfOrNull { row ->
+                                                        data.cells.getOrNull(row)?.getOrNull(col)?.length ?: 0
+                                                    } ?: 0
+                                                    (maxLen * 8 + 28).coerceIn(120, 260).dp
+                                                }
+                                            }
+                                            Box(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
                                                     .horizontalScroll(rememberScrollState())
-                                                    .border(
-                                                        1.dp,
-                                                        MaterialTheme.colorScheme.outlineVariant,
-                                                        RoundedCornerShape(8.dp)
-                                                    )
-                                                    .clip(RoundedCornerShape(8.dp))
                                             ) {
-                                                for (r in 0 until data.rows) {
-                                                    val isHeader = r == 0
-                                                    Row(
-                                                        modifier = Modifier
-                                                            .background(
-                                                                if (isHeader) {
-                                                                    MaterialTheme.colorScheme.surfaceContainerHigh
-                                                                } else {
-                                                                    MaterialTheme.colorScheme.surface
-                                                                }
-                                                            )
-                                                    ) {
-                                                        for (c in 0 until data.cols) {
-                                                            val cellText = data.cells.getOrNull(r)?.getOrNull(c).orEmpty()
-                                                            Box(
-                                                                modifier = Modifier
-                                                                    .widthIn(min = 120.dp, max = 260.dp)
-                                                                    .border(
-                                                                        0.5.dp,
-                                                                        MaterialTheme.colorScheme.outlineVariant
-                                                                    )
-                                                                    .padding(horizontal = 10.dp, vertical = 8.dp)
-                                                            ) {
-                                                                Text(
-                                                                    text = cellText,
-                                                                    style = MaterialTheme.typography.bodySmall,
-                                                                    fontWeight = if (isHeader) FontWeight.SemiBold else FontWeight.Normal,
-                                                                    color = MaterialTheme.colorScheme.onSurface
+                                                Column(
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .border(
+                                                            1.dp,
+                                                            MaterialTheme.colorScheme.outlineVariant,
+                                                            RoundedCornerShape(8.dp)
+                                                        )
+                                                ) {
+                                                    for (r in 0 until data.rows) {
+                                                        val isHeader = r == 0
+                                                        Row(
+                                                            modifier = Modifier
+                                                                .background(
+                                                                    if (isHeader) {
+                                                                        MaterialTheme.colorScheme.surfaceContainerHigh
+                                                                    } else {
+                                                                        MaterialTheme.colorScheme.surface
+                                                                    }
                                                                 )
+                                                        ) {
+                                                            for (c in 0 until data.cols) {
+                                                                val cellText = data.cells.getOrNull(r)?.getOrNull(c).orEmpty()
+                                                                Box(
+                                                                    modifier = Modifier
+                                                                        .width(colWidthsDp[c])
+                                                                        .border(
+                                                                            0.5.dp,
+                                                                            MaterialTheme.colorScheme.outlineVariant
+                                                                        )
+                                                                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                                                                ) {
+                                                                    Text(
+                                                                        text = cellText,
+                                                                        style = MaterialTheme.typography.bodySmall,
+                                                                        fontWeight = if (isHeader) FontWeight.SemiBold else FontWeight.Normal,
+                                                                        color = MaterialTheme.colorScheme.onSurface
+                                                                    )
+                                                                }
                                                             }
                                                         }
                                                     }
