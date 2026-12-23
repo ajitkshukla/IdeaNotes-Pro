@@ -2028,7 +2028,8 @@ fun IdeaNotesScreen(
                         open = onAccountPrompt,
                         previewReply = onPreviewAccountReply,
                         otherModels = { useAccount = false },
-                        close = { showAiPanel = false }
+                        close = { showAiPanel = false },
+                        onStatus = { viewModel.showStatus(it) }
                     )
                 } else AiAssistantPanel(
                     onAccountMode = { useAccount = true },

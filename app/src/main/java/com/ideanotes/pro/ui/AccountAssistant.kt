@@ -88,7 +88,8 @@ internal fun AccountAssistant(
     open: (WebAiService, String?) -> Unit,
     previewReply: (String) -> Unit,
     otherModels: () -> Unit,
-    close: () -> Unit
+    close: () -> Unit,
+    onStatus: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current.density
@@ -102,6 +103,20 @@ internal fun AccountAssistant(
     var dismissGeminiAppTip by rememberSaveable { mutableStateOf(false) }
     val geminiAppInstalled = remember(context) {
         WebAiSideSheetLauncher.isGeminiAppInstalled(context.packageManager)
+    }
+    val launchNativeGemini: () -> Unit = {
+        val notePayload = if (title.isBlank() && body.isBlank()) {
+            ""
+        } else {
+            WebAiSideSheetPolicy.buildNotePromptClipboardPayload(title, body)
+        }
+        val res = WebAiSideSheetLauncher.launchGeminiAppAdjacent(context, notePayload)
+        res.onSuccess { msg ->
+            onStatus(msg)
+            close()
+        }.onFailure { err ->
+            inlineStatus = err.message ?: "Could not open Gemini app."
+        }
     }
 
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
@@ -263,13 +278,7 @@ internal fun AccountAssistant(
                                     leadingIcon = { Icon(Icons.Default.OpenInNew, null, Modifier.size(18.dp)) },
                                     onClick = {
                                         serviceMenuExpanded = false
-                                        val notePayload = if (title.isBlank() && body.isBlank()) {
-                                            ""
-                                        } else {
-                                            WebAiSideSheetPolicy.buildNotePromptClipboardPayload(title, body)
-                                        }
-                                        val res = WebAiSideSheetLauncher.launchGeminiAppAdjacent(context, notePayload)
-                                        inlineStatus = res.getOrElse { it.message ?: "Could not open Gemini app." }
+                                        launchNativeGemini()
                                     }
                                 )
                             }
@@ -307,15 +316,7 @@ internal fun AccountAssistant(
 
                     if (service == WebAiService.GEMINI && geminiAppInstalled) {
                         IconButton(
-                            onClick = {
-                                val notePayload = if (title.isBlank() && body.isBlank()) {
-                                    ""
-                                } else {
-                                    WebAiSideSheetPolicy.buildNotePromptClipboardPayload(title, body)
-                                }
-                                val res = WebAiSideSheetLauncher.launchGeminiAppAdjacent(context, notePayload)
-                                inlineStatus = res.getOrElse { it.message ?: "Could not open Gemini app." }
-                            },
+                            onClick = launchNativeGemini,
                             modifier = Modifier.size(32.dp)
                         ) {
                             Icon(
@@ -444,15 +445,7 @@ internal fun AccountAssistant(
                                 overflow = TextOverflow.Ellipsis
                             )
                             TextButton(
-                                onClick = {
-                                    val notePayload = if (title.isBlank() && body.isBlank()) {
-                                        ""
-                                    } else {
-                                        WebAiSideSheetPolicy.buildNotePromptClipboardPayload(title, body)
-                                    }
-                                    val res = WebAiSideSheetLauncher.launchGeminiAppAdjacent(context, notePayload)
-                                    inlineStatus = res.getOrElse { it.message ?: "Could not open Gemini app." }
-                                },
+                                onClick = launchNativeGemini,
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                                 modifier = Modifier.height(28.dp)
                             ) {

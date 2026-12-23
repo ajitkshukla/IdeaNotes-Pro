@@ -79,5 +79,8 @@ class V396AuditFixesTest {
         val account = File(root, "app/src/main/java/com/ideanotes/pro/ui/AccountAssistant.kt").readText()
         assertTrue(account.contains("launchGeminiAppAdjacent"))
         assertTrue(account.contains("Send Note to Gemini App"))
+        assertTrue(account.contains("val launchNativeGemini: () -> Unit"))
+        assertTrue(account.contains("res.onSuccess { msg ->\n            onStatus(msg)\n            close()"))
+        assertTrue(screen.contains("onStatus = { viewModel.showStatus(it) }"))
     }
 }
