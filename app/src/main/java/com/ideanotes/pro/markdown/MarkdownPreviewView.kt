@@ -658,7 +658,7 @@ fun MarkdownPreviewView(
                             )
                         }
                         tags.forEach { tag ->
-                            val displayTag = if (tag.startsWith("#")) tag else "#$tag"
+                            val displayTag = tag.removePrefix("#")
                             AssistChip(
                                 onClick = { onTagClick(tag) },
                                 label = {

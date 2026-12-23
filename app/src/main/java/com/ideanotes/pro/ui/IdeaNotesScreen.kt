@@ -1,5 +1,6 @@
 package com.ideanotes.pro.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -270,6 +271,9 @@ fun IdeaNotesScreen(
     var accountQuestion by remember(state.activeNoteId, isLockScreenMode) { mutableStateOf("") }
     var includeNote by remember(state.activeNoteId, selectedWebAi, isLockScreenMode) { mutableStateOf(false) }
     var showSidebar by rememberSaveable { mutableStateOf(false) }
+    BackHandler(enabled = state.isMarkdownPreview) {
+        viewModel.toggleMarkdownPreview(false)
+    }
     var renameTarget by remember(state.activeNoteId, isLockScreenMode) { mutableStateOf<RenameTarget?>(null) }
     val ambiguousTitle by viewModel.ambiguousWikiTitle.collectAsState()
     LaunchedEffect(ambiguousTitle, isLockScreenMode) {
@@ -1048,6 +1052,38 @@ fun IdeaNotesScreen(
                                     contentDescription = if (isFullScreen) "Exit full screen" else "Full screen",
                                     modifier = Modifier.size(19.dp)
                                 )
+                            }
+
+                            // 1-tap exit from Markdown Preview back to the canvas editor
+                            if (state.isMarkdownPreview) {
+                                Surface(
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        viewModel.toggleMarkdownPreview(false)
+                                    },
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.EditNote,
+                                            contentDescription = "Edit note",
+                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = "Edit",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Medium,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
                             }
 
                             // Flexcil-style Embedded Gemini Side Panel toggle pill
@@ -2518,7 +2554,7 @@ The /* suffix includes subfolders. Tasks match open Markdown checkboxes. Links m
                         FilterChip(
                             selected = selectedTag?.equals(tag, ignoreCase = true) == true,
                             onClick = { onSelectTag(tag) },
-                            label = { Text(tag, style = MaterialTheme.typography.labelSmall) },
+                            label = { Text(tag.removePrefix("#"), style = MaterialTheme.typography.labelSmall) },
                             leadingIcon = {
                                 Icon(Icons.Default.Tag, contentDescription = null, modifier = Modifier.size(14.dp))
                             }

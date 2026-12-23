@@ -874,7 +874,7 @@ fun DataviewDashboardDialog(
                                         tint = MaterialTheme.colorScheme.onTertiaryContainer
                                     )
                                     Text(
-                                        text = "$tag ($count)",
+                                        text = "${tag.removePrefix("#")} ($count)",
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onTertiaryContainer
                                     )

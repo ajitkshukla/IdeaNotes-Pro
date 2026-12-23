@@ -6552,23 +6552,23 @@ class IdeaNotesProUatSuiteTest {
 
         val rootDir = resolveProjectRoot()
 
-        // 1. Release invariants: applicationId = "com.ideanotes.pro", versionCode = 74, versionName = "3.9.7", Room DB version = 4
+        // 1. Release invariants: applicationId = "com.ideanotes.pro", versionCode = 75, versionName = "3.9.8", Room DB version = 4
         val appBuildGradle = File(rootDir, "app/build.gradle.kts").readText()
         assertTrue(
             "app/build.gradle.kts must set applicationId = \"com.ideanotes.pro\"",
             appBuildGradle.contains("applicationId = \"com.ideanotes.pro\"")
         )
         assertTrue(
-            "app/build.gradle.kts must declare versionCode = 74",
-            Regex("""versionCode\s*=\s*74\b""").containsMatchIn(appBuildGradle)
+            "app/build.gradle.kts must declare versionCode = 75",
+            Regex("""versionCode\s*=\s*75\b""").containsMatchIn(appBuildGradle)
         )
         assertTrue(
-            "app/build.gradle.kts must declare versionName = \"3.9.7\"",
-            Regex("""versionName\s*=\s*"3\.9\.7"""").containsMatchIn(appBuildGradle)
+            "app/build.gradle.kts must declare versionName = \"3.9.8\"",
+            Regex("""versionName\s*=\s*"3\.9\.8"""").containsMatchIn(appBuildGradle)
         )
         val appDatabaseSrc = File(rootDir, "app/src/main/java/com/ideanotes/pro/data/AppDatabase.kt").readText()
         assertTrue(
-            "AppDatabase must remain at version = 4 for seamless upgrades from versions 3.2.2 through 3.4.0 to 3.9.7",
+            "AppDatabase must remain at version = 4 for seamless upgrades from versions 3.2.2 through 3.4.0 to 3.9.8",
             Regex("""@Database\([\s\S]{0,120}?version\s*=\s*4\b""").containsMatchIn(appDatabaseSrc)
         )
 

@@ -82,5 +82,14 @@ class V396AuditFixesTest {
         assertTrue(account.contains("val launchNativeGemini: () -> Unit"))
         assertTrue(account.contains("res.onSuccess { msg ->\n            onStatus(msg)\n            close()"))
         assertTrue(screen.contains("onStatus = { viewModel.showStatus(it) }"))
+        assertTrue(screen.contains("BackHandler(enabled = state.isMarkdownPreview)"))
+        assertTrue(screen.contains("tag.removePrefix(\"#\")"))
+        assertTrue(screen.contains("contentDescription = \"Edit note\""))
+
+        val preview = File(root, "app/src/main/java/com/ideanotes/pro/markdown/MarkdownPreviewView.kt").readText()
+        assertTrue(preview.contains("val displayTag = tag.removePrefix(\"#\")"))
+
+        val extDialogs = File(root, "app/src/main/java/com/ideanotes/pro/ui/ExtensionsHubDialogs.kt").readText()
+        assertTrue(extDialogs.contains("\${tag.removePrefix(\"#\")} (\$count)"))
     }
 }
