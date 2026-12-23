@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.KeyguardManager
 import android.app.role.RoleManager
 import android.content.ClipboardManager
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -21,6 +22,9 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.browser.customtabs.CustomTabsClient
+import androidx.browser.customtabs.CustomTabsServiceConnection
+import androidx.browser.customtabs.CustomTabsSession
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -93,6 +97,13 @@ class MainActivity : ComponentActivity() {
     private var hardwarePageTurnTrigger by mutableIntStateOf(0)
     private var hardwarePageTurnDirection by mutableIntStateOf(0)
     private var openEditorTrigger by mutableIntStateOf(0)
+    private var customTabsSession: CustomTabsSession? = null
+    private var customTabsConnection: CustomTabsServiceConnection? = null
+    private var customTabsBound = false
+
+    private val webAiSideSheetLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { }
 
     private var isDictating by mutableStateOf(false)
     private var dictationPartialText by mutableStateOf("")
@@ -326,7 +337,9 @@ class MainActivity : ComponentActivity() {
                     val result = WebAiSideSheetLauncher.launchSideSheet(
                         context = this@MainActivity,
                         service = service,
-                        toolbarColorInt = toolbarColorInt
+                        toolbarColorInt = toolbarColorInt,
+                        session = customTabsSession,
+                        launchIntent = { intent -> webAiSideSheetLauncher.launch(intent) }
                     )
                     result.onSuccess {
                         viewModel.showStatus(statusMsg)
@@ -1059,6 +1072,31 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         microphone.onStart()
+        bindCustomTabsForSideSheet()
+    }
+
+    private fun bindCustomTabsForSideSheet() {
+        if (customTabsBound) return
+        val pkg = WebAiSideSheetLauncher.findInstalledChromePackage(packageManager)
+            ?: CustomTabsClient.getPackageName(this, null)
+            ?: return
+        val connection = object : CustomTabsServiceConnection() {
+            override fun onCustomTabsServiceConnected(name: ComponentName, client: CustomTabsClient) {
+                client.warmup(0L)
+                customTabsSession = client.newSession(null)
+            }
+
+            override fun onServiceDisconnected(name: ComponentName) {
+                customTabsSession = null
+            }
+        }
+        val bound = runCatching {
+            CustomTabsClient.bindCustomTabsService(this, pkg, connection)
+        }.getOrDefault(false)
+        if (bound) {
+            customTabsConnection = connection
+            customTabsBound = true
+        }
     }
 
     override fun onStop() {
@@ -1072,6 +1110,12 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        if (customTabsBound) {
+            customTabsConnection?.let { conn -> runCatching { unbindService(conn) } }
+            customTabsConnection = null
+            customTabsSession = null
+            customTabsBound = false
+        }
         if (::continuousDictation.isInitialized) {
             continuousDictation.destroy()
         }

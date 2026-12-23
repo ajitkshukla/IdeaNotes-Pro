@@ -82,6 +82,7 @@ import androidx.compose.material.icons.filled.VerticalSplit
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.ViewCompact
 import androidx.compose.material.icons.filled.ViewDay
+import androidx.compose.material.icons.filled.ViewSidebar
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -632,15 +633,15 @@ fun IdeaNotesScreen(
                 }
             }
         ) { innerPadding ->
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .consumeWindowInsets(innerPadding)
+                .imePadding()
+        ) {
         if (showHome && !isLockScreenMode) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-                    .consumeWindowInsets(innerPadding)
-                    .imePadding()
-            ) {
-                LibraryHomeScreen(
+            LibraryHomeScreen(
                     allNotes = notes,
                     notes = filteredNotes.orEmpty(),
                     searching = filteredNotes == null,
@@ -702,14 +703,7 @@ fun IdeaNotesScreen(
                     onTogglePinNote = { viewModel.togglePinNote(it) },
                     onDeleteNote = { pendingDelete = it.id }
                 )
-            }
-        } else Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .consumeWindowInsets(innerPadding)
-                .imePadding()
-        ) {
+        } else {
             AnimatedVisibility(
                 visible = !isFullScreen && !isLockScreenMode && showSidebar && !state.isSplitView,
                 enter = slideInHorizontally() + fadeIn(),
@@ -1247,7 +1241,7 @@ fun IdeaNotesScreen(
                                     modifier = Modifier.size(34.dp)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.OpenInFull,
+                                        imageVector = Icons.Default.ViewSidebar,
                                         contentDescription = "Open Web AI Side Sheet",
                                         tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(18.dp)
@@ -2333,6 +2327,7 @@ fun IdeaNotesScreen(
                 )
                 }
             }
+        }
         }
         }
     }

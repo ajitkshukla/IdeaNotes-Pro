@@ -9,6 +9,8 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import androidx.browser.customtabs.CustomTabsIntent
+import androidx.browser.customtabs.CustomTabsSession
 import com.ideanotes.pro.ui.MultiWindowLaunchPolicy
 
 object WebAiSideSheetLauncher {
@@ -39,12 +41,21 @@ object WebAiSideSheetLauncher {
         screenWidthPx: Int,
         toolbarColorInt: Int,
         preferredPackage: String? = null,
+        session: CustomTabsSession? = null,
     ): Intent {
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(service.url))
-        val sessionBundle = Bundle().apply {
-            putBinder(WebAiSideSheetPolicy.EXTRA_SESSION, null)
+        val intent = if (session != null) {
+            CustomTabsIntent.Builder(session).build().intent.apply {
+                action = Intent.ACTION_VIEW
+                data = Uri.parse(service.url)
+            }
+        } else {
+            Intent(Intent.ACTION_VIEW, Uri.parse(service.url)).also { fallback ->
+                val sessionBundle = Bundle().apply {
+                    putBinder(WebAiSideSheetPolicy.EXTRA_SESSION, null)
+                }
+                fallback.putExtras(sessionBundle)
+            }
         }
-        intent.putExtras(sessionBundle)
         intent.putExtra(
             WebAiSideSheetPolicy.EXTRA_INITIAL_ACTIVITY_WIDTH_PX,
             WebAiSideSheetPolicy.computeSideSheetWidthPx(screenWidthPx),
@@ -76,6 +87,8 @@ object WebAiSideSheetLauncher {
         context: Context,
         service: WebAiService,
         toolbarColorInt: Int,
+        session: CustomTabsSession? = null,
+        launchIntent: ((Intent) -> Unit)? = null,
     ): Result<String> {
         val screenWidthPx = context.resources.displayMetrics.widthPixels
         val preferredPackage = findInstalledChromePackage(context.packageManager)
@@ -85,14 +98,17 @@ object WebAiSideSheetLauncher {
             screenWidthPx = screenWidthPx,
             toolbarColorInt = toolbarColorInt,
             preferredPackage = preferredPackage,
+            session = session,
         ).apply {
-            if (context !is Activity) {
+            if (context !is Activity && launchIntent == null) {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
         }
 
+        val dispatch: (Intent) -> Unit = launchIntent ?: { intent -> context.startActivity(intent) }
+
         return try {
-            context.startActivity(primaryIntent)
+            dispatch(primaryIntent)
             Result.success("Opened ${service.displayName} side-by-side.")
         } catch (primaryError: Exception) {
             if (preferredPackage == null) {
@@ -103,13 +119,14 @@ object WebAiSideSheetLauncher {
                 screenWidthPx = screenWidthPx,
                 toolbarColorInt = toolbarColorInt,
                 preferredPackage = null,
+                session = session,
             ).apply {
-                if (context !is Activity) {
+                if (context !is Activity && launchIntent == null) {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
             }
             try {
-                context.startActivity(fallbackIntent)
+                dispatch(fallbackIntent)
                 Result.success("Opened ${service.displayName} side-by-side.")
             } catch (fallbackError: Exception) {
                 Result.failure(fallbackError)
@@ -165,7 +182,7 @@ object WebAiSideSheetLauncher {
         }
     }
 
-    private fun findInstalledChromePackage(packageManager: PackageManager): String? {
+    internal fun findInstalledChromePackage(packageManager: PackageManager): String? {
         for (pkg in CHROME_PACKAGES) {
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

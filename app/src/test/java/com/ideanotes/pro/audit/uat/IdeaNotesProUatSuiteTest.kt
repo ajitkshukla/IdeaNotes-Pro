@@ -6552,23 +6552,23 @@ class IdeaNotesProUatSuiteTest {
 
         val rootDir = resolveProjectRoot()
 
-        // 1. Release invariants: applicationId = "com.ideanotes.pro", versionCode = 77, versionName = "3.9.10", Room DB version = 4
+        // 1. Release invariants: applicationId = "com.ideanotes.pro", versionCode = 78, versionName = "3.9.11", Room DB version = 4
         val appBuildGradle = File(rootDir, "app/build.gradle.kts").readText()
         assertTrue(
             "app/build.gradle.kts must set applicationId = \"com.ideanotes.pro\"",
             appBuildGradle.contains("applicationId = \"com.ideanotes.pro\"")
         )
         assertTrue(
-            "app/build.gradle.kts must declare versionCode = 77",
-            Regex("""versionCode\s*=\s*77\b""").containsMatchIn(appBuildGradle)
+            "app/build.gradle.kts must declare versionCode = 78",
+            Regex("""versionCode\s*=\s*78\b""").containsMatchIn(appBuildGradle)
         )
         assertTrue(
-            "app/build.gradle.kts must declare versionName = \"3.9.10\"",
-            Regex("""versionName\s*=\s*"3\.9\.10"""").containsMatchIn(appBuildGradle)
+            "app/build.gradle.kts must declare versionName = \"3.9.11\"",
+            Regex("""versionName\s*=\s*"3\.9\.11"""").containsMatchIn(appBuildGradle)
         )
         val appDatabaseSrc = File(rootDir, "app/src/main/java/com/ideanotes/pro/data/AppDatabase.kt").readText()
         assertTrue(
-            "AppDatabase must remain at version = 4 for seamless upgrades from versions 3.2.2 through 3.4.0 to 3.9.10",
+            "AppDatabase must remain at version = 4 for seamless upgrades from versions 3.2.2 through 3.4.0 to 3.9.11",
             Regex("""@Database\([\s\S]{0,120}?version\s*=\s*4\b""").containsMatchIn(appDatabaseSrc)
         )
 
@@ -6607,7 +6607,7 @@ class IdeaNotesProUatSuiteTest {
         val truncatedNote = WebAiSideSheetPolicy.buildNotePromptClipboardPayload("My Note", "Y".repeat(40), maxChars = 12)
         assertTrue(truncatedNote.contains("From note \"My Note\":\n\nYYYYYYYYYYYY\n...[truncated]"))
 
-        // 3. WebAiSideSheetLauncher audit: Custom Tabs Side Sheet intent, null-binder EXTRA_SESSION,
+        // 3. WebAiSideSheetLauncher audit: Custom Tabs Side Sheet intent with live CustomTabsSession + null-binder fallback,
         //    width/breakpoint/position extras, Chrome package discovery + default-browser fallback
         assertFalse(
             "copyPromptToClipboard must reject blank text safely",
@@ -6615,10 +6615,11 @@ class IdeaNotesProUatSuiteTest {
         )
         val launcherSrc = File(rootDir, "app/src/main/java/com/ideanotes/pro/ai/WebAiSideSheetLauncher.kt").readText()
         assertTrue(
-            "WebAiSideSheetLauncher must build ACTION_VIEW Custom Tabs Side Sheet intent with null-binder EXTRA_SESSION",
-            launcherSrc.contains("Intent(Intent.ACTION_VIEW, Uri.parse(service.url))") &&
+            "WebAiSideSheetLauncher must build ACTION_VIEW Custom Tabs Side Sheet intent using CustomTabsSession when available with null-binder fallback",
+            launcherSrc.contains("CustomTabsIntent.Builder(session).build().intent") &&
+                launcherSrc.contains("Intent(Intent.ACTION_VIEW, Uri.parse(service.url))") &&
                 launcherSrc.contains("putBinder(WebAiSideSheetPolicy.EXTRA_SESSION, null)") &&
-                launcherSrc.contains("intent.putExtras(sessionBundle)")
+                launcherSrc.contains("fallback.putExtras(sessionBundle)")
         )
         assertTrue(
             "WebAiSideSheetLauncher must attach side-sheet width, breakpoint, maximization, decoration, and position extras",
