@@ -1451,7 +1451,8 @@ fun PdfDocumentAnnotatorPane(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 4.dp),
+                        // Reserve space on the bottom-right so the floating AI toggle FAB never overlaps status text.
+                        .padding(start = 14.dp, end = 68.dp, top = 4.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
@@ -1494,7 +1495,8 @@ fun PdfDocumentAnnotatorPane(
                             showSidebar = true
                         }.padding(vertical = 8.dp),
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
                     )
                 }
             }

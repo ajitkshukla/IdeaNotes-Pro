@@ -92,6 +92,7 @@ class MainActivity : ComponentActivity() {
     private var hardwareToggleEraserTrigger by mutableIntStateOf(0)
     private var hardwarePageTurnTrigger by mutableIntStateOf(0)
     private var hardwarePageTurnDirection by mutableIntStateOf(0)
+    private var openEditorTrigger by mutableIntStateOf(0)
 
     private var isDictating by mutableStateOf(false)
     private var dictationPartialText by mutableStateOf("")
@@ -744,6 +745,7 @@ class MainActivity : ComponentActivity() {
 
                 IdeaNotesScreen(
                     viewModel = viewModel,
+                    openEditorTrigger = openEditorTrigger,
                     onStartDictation = {
                         if (isDictating) {
                             continuousDictation.stop()
@@ -1239,23 +1241,28 @@ class MainActivity : ComponentActivity() {
 
             when (route.kind) {
                 IncomingPayloadKind.LOCK_SCREEN_QUICK_NOTE -> {
+                    openEditorTrigger++
                     viewModel.createNewNote()
                     viewModel.showStatus("Lock-screen quick note ready.")
                 }
                 IncomingPayloadKind.OPEN_NOTE_ID -> {
+                    openEditorTrigger++
                     route.noteId?.let { viewModel.selectNoteById(it) }
                 }
                 IncomingPayloadKind.CREATE_NOTE -> {
+                    openEditorTrigger++
                     viewModel.createNewNote()
                     viewModel.showStatus("New quick note ready.")
                 }
                 IncomingPayloadKind.SHARE_TEXT -> {
                     if (!sharedText.isNullOrEmpty()) {
+                        openEditorTrigger++
                         viewModel.appendToBody(sharedText)
                         viewModel.showStatus("Shared text added to note.")
                     }
                 }
                 IncomingPayloadKind.SHARE_SINGLE_IMAGE -> {
+                    openEditorTrigger++
                     singleStreamUri?.let { streamUri ->
                         val destUri = withContext(Dispatchers.IO) {
                             copyUriToInternalCapture(streamUri)
@@ -1274,6 +1281,7 @@ class MainActivity : ComponentActivity() {
                 }
                 IncomingPayloadKind.SHARE_MULTIPLE_IMAGES -> {
                     if (multiStreamUris.isNotEmpty()) {
+                        openEditorTrigger++
                         var importedCount = 0
                         for (streamUri in multiStreamUris) {
                             val destUri = withContext(Dispatchers.IO) {
@@ -1296,11 +1304,13 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 IncomingPayloadKind.OPEN_PDF -> {
+                    openEditorTrigger++
                     singleStreamUri?.let { importPdfFromUri(it) }
                 }
                 IncomingPayloadKind.OPEN_MARKDOWN -> {
                     val dataUri = intent.data ?: singleStreamUri
                     if (dataUri != null) {
+                        openEditorTrigger++
                         val contentResult = withContext(Dispatchers.IO) {
                             runCatching {
                                 contentResolver.openInputStream(dataUri)

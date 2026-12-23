@@ -789,6 +789,15 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun createNoteFromTemplate(template: CustomTemplateExtension) {
+        viewModelScope.launch {
+            if (!flushAutosaveInternal()) return@launch
+            coordinator.tryEditorOperation("Could not create note from template.") {
+                coordinator.createNoteFromTemplate(template)
+            }
+        }
+    }
+
     private val wikiChoice = MutableStateFlow<String?>(null)
     val ambiguousWikiTitle: StateFlow<String?> = wikiChoice.asStateFlow()
     fun clearWikiChoice() { wikiChoice.value = null }

@@ -57,6 +57,7 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.GridOn
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.LightMode
@@ -224,7 +225,8 @@ fun IdeaNotesScreen(
     onApplyAiReplyAppend: () -> Unit = {},
     onApplyAiReplyNewNote: () -> Unit = {},
     onApplyAiReplyReplace: () -> Unit = {},
-    onDismissAiReply: () -> Unit = {}
+    onDismissAiReply: () -> Unit = {},
+    openEditorTrigger: Int = 0
 ) {
     val notes by viewModel.notes.collectAsState()
     val state by viewModel.uiState.collectAsState()
@@ -270,9 +272,28 @@ fun IdeaNotesScreen(
     }
     var accountQuestion by remember(state.activeNoteId, isLockScreenMode) { mutableStateOf("") }
     var includeNote by remember(state.activeNoteId, selectedWebAi, isLockScreenMode) { mutableStateOf(false) }
+    var showHome by rememberSaveable { mutableStateOf(!isLockScreenMode) }
+    var lastEditorTrigger by rememberSaveable { mutableStateOf(openEditorTrigger) }
+    LaunchedEffect(openEditorTrigger) {
+        if (openEditorTrigger != lastEditorTrigger) {
+            lastEditorTrigger = openEditorTrigger
+            showHome = false
+        }
+    }
+    var lastPdfAttachmentId by rememberSaveable { mutableStateOf(state.activePdfAttachment?.id) }
+    LaunchedEffect(state.activePdfAttachment?.id) {
+        val currentPdfId = state.activePdfAttachment?.id
+        if (currentPdfId != null && currentPdfId != lastPdfAttachmentId) {
+            showHome = false
+        }
+        lastPdfAttachmentId = currentPdfId
+    }
     var showSidebar by rememberSaveable { mutableStateOf(false) }
     BackHandler(enabled = state.isMarkdownPreview) {
         viewModel.toggleMarkdownPreview(false)
+    }
+    BackHandler(enabled = !showHome && !isLockScreenMode && !isFullScreen && !state.isMarkdownPreview && state.activePdfAttachment == null) {
+        showHome = true
     }
     var renameTarget by remember(state.activeNoteId, isLockScreenMode) { mutableStateOf<RenameTarget?>(null) }
     val ambiguousTitle by viewModel.ambiguousWikiTitle.collectAsState()
@@ -303,6 +324,7 @@ fun IdeaNotesScreen(
 
     LaunchedEffect(isLockScreenMode) {
         if (isLockScreenMode) {
+            showHome = false
             showSidebar = false
             showAiPanel = false
         }
@@ -420,6 +442,7 @@ fun IdeaNotesScreen(
                 onSelectNote = { noteId ->
                     viewModel.selectNoteById(noteId)
                     viewModel.toggleKnowledgeGraph(false)
+                    showHome = false
                 },
                 onDismiss = { viewModel.toggleKnowledgeGraph(false) }
             )
@@ -458,6 +481,7 @@ fun IdeaNotesScreen(
                 onReviewCard = { cardId, rating -> viewModel.recordFlashcardReview(cardId, rating) },
                 onGenerateWithAi = {
                     showFlashcards = false
+                    showHome = false
                     showAiPanel = true
                     val instruction = "Generate 6 concise active-recall flashcards from this note formatted strictly as 'Question :: Answer', one per line."
                     if (useAccount) {
@@ -468,6 +492,7 @@ fun IdeaNotesScreen(
                 onJumpToNote = { noteId ->
                     viewModel.selectNoteById(noteId)
                     showFlashcards = false
+                    showHome = false
                 },
                 onDismiss = { showFlashcards = false }
             )
@@ -479,6 +504,7 @@ fun IdeaNotesScreen(
                 onOpenNote = { noteId ->
                     viewModel.selectNoteById(noteId)
                     showDataview = false
+                    showHome = false
                 },
                 onDismiss = { showDataview = false }
             )
@@ -488,7 +514,12 @@ fun IdeaNotesScreen(
             TemplatePickerDialog(
                 templates = activeTemplates,
                 onSelectTemplate = { template ->
-                    viewModel.insertTemplate(template)
+                    if (showHome && !isLockScreenMode) {
+                        viewModel.createNoteFromTemplate(template)
+                        showHome = false
+                    } else {
+                        viewModel.insertTemplate(template)
+                    }
                     showTemplatePicker = false
                 },
                 onDismiss = { showTemplatePicker = false }
@@ -601,7 +632,78 @@ fun IdeaNotesScreen(
                 }
             }
         ) { innerPadding ->
-        Row(
+        if (showHome && !isLockScreenMode) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .consumeWindowInsets(innerPadding)
+                    .imePadding()
+            ) {
+                LibraryHomeScreen(
+                    allNotes = notes,
+                    notes = filteredNotes.orEmpty(),
+                    searching = filteredNotes == null,
+                    search = search,
+                    activeNoteId = state.activeNoteId,
+                    searchQuery = searchQuery,
+                    availableFolders = availableFolders,
+                    selectedFolder = state.selectedFolder,
+                    availableTags = availableTags,
+                    selectedTag = state.selectedTag,
+                    openTasksTotal = dataviewSummary.openTasks.size,
+                    isSyncingDrive = state.isSyncingDrive,
+                    eInkMode = eInkMode,
+                    darkMode = darkMode,
+                    dailyNotesEnabled = dailyNotesEnabled,
+                    templatesEnabled = templatesEnabled,
+                    flashcardsEnabled = flashcardsEnabled,
+                    dataviewEnabled = dataviewEnabled,
+                    onSearchChange = { searchQuery = it },
+                    onSelectFolder = { viewModel.selectFolderFilter(it) },
+                    onSelectTag = { tag ->
+                        viewModel.selectTagFilter(if (state.selectedTag == tag) null else tag)
+                    },
+                    onResetFilters = {
+                        searchQuery = ""
+                        viewModel.selectFolderFilter("All")
+                        viewModel.selectTagFilter(null)
+                    },
+                    onResumeLastNote = { showHome = false },
+                    onNewNote = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        viewModel.createNewNote()
+                        showHome = false
+                    },
+                    onImportPdf = onImportPdf,
+                    onOpenDailyNote = {
+                        viewModel.openOrCreateDailyNote()
+                        showHome = false
+                    },
+                    onOpenTemplates = { showTemplatePicker = true },
+                    onOpenFlashcards = { showFlashcards = true },
+                    onOpenDataview = { showDataview = true },
+                    onOpenGraph = { viewModel.toggleKnowledgeGraph(true) },
+                    onOpenGemini = {
+                        onSelectWebAi(WebAiService.GEMINI)
+                        showHome = false
+                        showAiPanel = true
+                    },
+                    onOpenExtensions = { showExtensionsHub = true },
+                    onOpenSettings = { showSettingsDialog = true },
+                    onBackupDrive = { showBackupPrompt = true },
+                    onRestoreDrive = onRestoreDrive,
+                    onToggleEInkMode = onToggleEInkMode,
+                    onToggleDarkMode = onToggleDarkMode,
+                    onSelectNote = { note ->
+                        viewModel.selectNote(note)
+                        showHome = false
+                    },
+                    onTogglePinNote = { viewModel.togglePinNote(it) },
+                    onDeleteNote = { pendingDelete = it.id }
+                )
+            }
+        } else Row(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
@@ -683,6 +785,16 @@ fun IdeaNotesScreen(
                             horizontalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             if (!isLockScreenMode) {
+                                IconButton(
+                                    onClick = { showHome = true },
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Home,
+                                        contentDescription = "Library home",
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
                                 IconButton(
                                     onClick = { showSidebar = !showSidebar },
                                     modifier = Modifier.size(34.dp)
@@ -2790,7 +2902,11 @@ The /* suffix includes subfolders. Tasks match open Markdown checkboxes. Links m
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = if (isSyncingDrive) "Transferring…" else "${notes.size} notes · ${(availableFolders.size - 1).coerceAtLeast(1)} folders",
+                    text = if (isSyncingDrive) {
+                        "Transferring…"
+                    } else {
+                        DisplayLabelPolicy.formatLibrarySummary(notes.size, availableFolders.size - 1)
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,

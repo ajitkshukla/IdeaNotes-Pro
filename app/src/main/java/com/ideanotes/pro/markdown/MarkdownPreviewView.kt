@@ -764,7 +764,10 @@ fun KnowledgeGraphDialog(
                             color = colorScheme.onSurface
                         )
                         Text(
-                            text = "${filteredGraph.nodes.size} notes · ${filteredGraph.edges.size} links",
+                            text = com.ideanotes.pro.ui.DisplayLabelPolicy.formatGraphSummary(
+                                filteredGraph.nodes.size,
+                                filteredGraph.edges.size
+                            ),
                             style = typography.bodySmall,
                             color = colorScheme.onSurfaceVariant
                         )

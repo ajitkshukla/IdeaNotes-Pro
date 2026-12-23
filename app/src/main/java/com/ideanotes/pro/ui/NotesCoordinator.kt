@@ -561,6 +561,27 @@ class NotesCoordinator(
         showStatus("Inserted template: ${template.name}")
     }
 
+    suspend fun createNoteFromTemplate(template: CustomTemplateExtension): NoteEntity {
+        val resolvedFolder = _uiState.value.selectedFolder.takeUnless { it == "All" } ?: "General"
+        val now = Date()
+        val dateStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(now)
+        val timeStr = SimpleDateFormat("HH:mm", Locale.US).format(now)
+        val rendered = TemplateEngine.render(
+            templateBody = template.body,
+            noteTitle = template.name.ifBlank { "Untitled" },
+            folder = resolvedFolder,
+            dateStr = dateStr,
+            timeStr = timeStr
+        )
+        val created = createNewNote(
+            initialTitle = template.name,
+            initialBody = rendered,
+            folder = resolvedFolder
+        )
+        showStatus("Created note from ${template.name}")
+        return created
+    }
+
     suspend fun updatePaperTemplate(template: PaperTemplate) {
         _uiState.value = _uiState.value.copy(paperTemplate = template)
         persistActiveNote()
@@ -732,16 +753,17 @@ class NotesCoordinator(
         pageCount: Int
     ) {
         val activeId = _uiState.value.activeNoteId ?: return
+        val pdfLabel = DisplayLabelPolicy.formatPdfLabel(displayName, pageCount)
         val entity = AttachmentEntity(
             noteId = activeId,
             type = AttachmentType.PDF_DOCUMENT.name,
             uriOrUrl = localFileUri,
-            label = "$displayName ($pageCount pages)"
+            label = pdfLabel
         )
         val insertedId = repository.insertAttachment(entity)
         val inserted = entity.copy(id = insertedId)
         _uiState.value = _uiState.value.copy(activePdfAttachment = inserted)
-        showStatus("Opened $displayName ($pageCount pages).")
+        showStatus("Opened $pdfLabel.")
     }
 
     fun openPdfDocument(attachment: AttachmentEntity) {
