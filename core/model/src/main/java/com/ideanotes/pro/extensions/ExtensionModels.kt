@@ -271,6 +271,53 @@ object ExtensionPackCodec {
                 - What clicked: 
                 - Needs review: 
             """.trimIndent()
+        ),
+        CustomTemplateExtension(
+            id = "builtin_idea",
+            name = "Brainstorm & Idea Map",
+            slashCommand = "/idea",
+            body = """
+                # Idea: {{title}}
+                Date: {{date}} | Space: {{folder}} #idea
+
+                ## Spark / Problem
+                - 
+
+                ## Raw Ideas
+                - 
+                - 
+
+                ## Pros & Risks
+                - Upside: 
+                - Constraint / Risk: 
+
+                ## Next Experiment
+                - [ ] Test smallest possible prototype
+            """.trimIndent()
+        ),
+        CustomTemplateExtension(
+            id = "builtin_project",
+            name = "Project Brief",
+            slashCommand = "/project",
+            body = """
+                # Project: {{title}}
+                Date: {{date}} | Workspace: {{folder}} #work
+
+                ## Goal & Success Metric
+                - 
+
+                ## Scope
+                - In scope: 
+                - Out of scope: 
+
+                ## Milestones
+                - [ ] Define spec
+                - [ ] Build MVP
+                - [ ] Review & ship
+
+                ## Decisions & Open Questions
+                - 
+            """.trimIndent()
         )
     )
 

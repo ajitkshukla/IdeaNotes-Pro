@@ -139,7 +139,7 @@ class FeatureExtensionsModuleFeatureTest {
     @Test
     fun extensionPackCodec_builtInTemplates_followSlashCommandContract() {
         val templates = ExtensionPackCodec.builtInTemplates()
-        assertEquals(4, templates.size)
+        assertEquals(6, templates.size)
         assertEquals(templates.size, templates.map { it.id }.toSet().size)
         assertTrue(templates.all { it.slashCommand.startsWith("/") && it.body.isNotBlank() })
     }

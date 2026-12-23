@@ -1433,6 +1433,9 @@ fun IdeaNotesScreen(
                                 modifier = paneModifier
                             )
                         } else if (state.isMarkdownPreview) {
+                            val previewObjects = remember(attachments) {
+                                PreviewObjectsPolicy.extract(attachments)
+                            }
                             Surface(
                                 modifier = paneModifier
                                     .clip(RoundedCornerShape(12.dp))
@@ -1440,23 +1443,110 @@ fun IdeaNotesScreen(
                                 shape = RoundedCornerShape(12.dp),
                                 tonalElevation = if (eInkMode) 0.dp else 1.dp
                             ) {
-                                Box(
+                                Column(
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .verticalScroll(rememberScrollState())
-                                        .padding(20.dp)
+                                        .padding(20.dp),
+                                    verticalArrangement = Arrangement.spacedBy(16.dp)
                                 ) {
-                                    MarkdownPreviewView(
-                                        markdown = state.body,
-                                        onWikiLinkClick = { title ->
-                                            viewModel.openOrCreateWikiLink(title)
-                                            viewModel.toggleMarkdownPreview(false)
-                                        },
-                                        onTagClick = { tag ->
-                                            viewModel.selectTagFilter(tag)
-                                        },
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
+                                    if (state.body.isNotBlank() || previewObjects.isEmpty) {
+                                        MarkdownPreviewView(
+                                            markdown = state.body,
+                                            onWikiLinkClick = { title ->
+                                                viewModel.openOrCreateWikiLink(title)
+                                                viewModel.toggleMarkdownPreview(false)
+                                            },
+                                            onTagClick = { tag ->
+                                                viewModel.selectTagFilter(tag)
+                                            },
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+                                    if (previewObjects.textBoxes.isNotEmpty()) {
+                                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                        Text(
+                                            text = "Floating Notes (${previewObjects.textBoxes.size})",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        previewObjects.textBoxes.forEach { boxText ->
+                                            Surface(
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                                border = androidx.compose.foundation.BorderStroke(
+                                                    1.dp,
+                                                    MaterialTheme.colorScheme.outlineVariant
+                                                ),
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Text(
+                                                    text = boxText,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    modifier = Modifier.padding(14.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (previewObjects.tables.isNotEmpty()) {
+                                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                        Text(
+                                            text = "Tables (${previewObjects.tables.size})",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        previewObjects.tables.forEach { tableItem ->
+                                            val data = tableItem.data
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .horizontalScroll(rememberScrollState())
+                                                    .border(
+                                                        1.dp,
+                                                        MaterialTheme.colorScheme.outlineVariant,
+                                                        RoundedCornerShape(8.dp)
+                                                    )
+                                                    .clip(RoundedCornerShape(8.dp))
+                                            ) {
+                                                for (r in 0 until data.rows) {
+                                                    val isHeader = r == 0
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .background(
+                                                                if (isHeader) {
+                                                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                                                } else {
+                                                                    MaterialTheme.colorScheme.surface
+                                                                }
+                                                            )
+                                                    ) {
+                                                        for (c in 0 until data.cols) {
+                                                            val cellText = data.cells.getOrNull(r)?.getOrNull(c).orEmpty()
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .widthIn(min = 120.dp, max = 260.dp)
+                                                                    .border(
+                                                                        0.5.dp,
+                                                                        MaterialTheme.colorScheme.outlineVariant
+                                                                    )
+                                                                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                                                            ) {
+                                                                Text(
+                                                                    text = cellText,
+                                                                    style = MaterialTheme.typography.bodySmall,
+                                                                    fontWeight = if (isHeader) FontWeight.SemiBold else FontWeight.Normal,
+                                                                    color = MaterialTheme.colorScheme.onSurface
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         } else {

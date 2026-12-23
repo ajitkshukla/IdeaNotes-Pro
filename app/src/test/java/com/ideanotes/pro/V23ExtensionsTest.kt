@@ -114,9 +114,9 @@ class V23ExtensionsTest {
         )
 
         val builtIns = ExtensionPackCodec.builtInTemplates()
-        assertEquals(4, builtIns.size)
+        assertEquals(6, builtIns.size)
         assertEquals(
-            listOf("/cornell", "/lecture", "/meeting", "/study"),
+            listOf("/cornell", "/lecture", "/meeting", "/study", "/idea", "/project"),
             builtIns.map { it.slashCommand }
         )
         assertEquals(6, CoreExtensionId.values().size)
