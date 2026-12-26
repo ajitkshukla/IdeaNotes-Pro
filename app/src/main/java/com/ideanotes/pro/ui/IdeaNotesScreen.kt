@@ -293,8 +293,12 @@ fun IdeaNotesScreen(
     BackHandler(enabled = state.isMarkdownPreview) {
         viewModel.toggleMarkdownPreview(false)
     }
-    BackHandler(enabled = !showHome && !isLockScreenMode && !isFullScreen && !state.isMarkdownPreview && state.activePdfAttachment == null) {
-        showHome = true
+    BackHandler(enabled = !showHome && !isLockScreenMode && !isFullScreen && !state.isMarkdownPreview) {
+        if (state.activePdfAttachment != null) {
+            onClosePdfDocument()
+        } else {
+            showHome = true
+        }
     }
     var renameTarget by remember(state.activeNoteId, isLockScreenMode) { mutableStateOf<RenameTarget?>(null) }
     val ambiguousTitle by viewModel.ambiguousWikiTitle.collectAsState()

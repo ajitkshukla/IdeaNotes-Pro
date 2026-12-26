@@ -951,9 +951,9 @@ private fun LibraryNoteCard(
                     text = snippet,
                     style = MaterialTheme.typography.bodySmall,
                     color = colorScheme.onSurfaceVariant,
+                    minLines = 3,
                     maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.heightIn(min = 42.dp)
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
