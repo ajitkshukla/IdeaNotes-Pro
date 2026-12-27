@@ -1261,7 +1261,13 @@ fun DraggableResizableTextBoxCard(
     val showChrome = isSelected || editingByTap || hasFieldFocus || moveMode || text.isEmpty()
     val borderWidth = if (showChrome) 1.dp else 0.dp
     val borderColor = if (showChrome) {
-        MaterialTheme.colorScheme.primary.copy(alpha = if (isSelected || editingByTap || hasFieldFocus) 0.7f else 0.45f)
+        canvasCardSelectionBorderColor(
+            isSelected = isSelected || editingByTap || hasFieldFocus || moveMode,
+            isDarkPaper = isDarkPaper,
+            isEInkMode = isEInkMode,
+            primaryColor = MaterialTheme.colorScheme.primary,
+            outlineColor = MaterialTheme.colorScheme.outline
+        ).copy(alpha = if (isSelected || editingByTap || hasFieldFocus) 0.7f else 0.45f)
     } else {
         Color.Transparent
     }
