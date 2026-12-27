@@ -1655,19 +1655,47 @@ fun UnifiedNoteCanvas(
                     val snapS = dragSnapshotSelStart
                     val snapE = dragSnapshotSelEnd
                     val dropOff = textDropOffset
+                    val layout = latestTextLayout
                     directTextDragging = false
                     isDraggingSelectedText = false
                     dragGhostPosInSurface = null
                     textDropOffset = null
-                    if (movedDist >= 14f && dropOff != null) {
-                        val moved = TextDragReorderHelper.moveSelectedRange(snapText, snapS, snapE, dropOff)
-                        if (moved.text != snapText && latestEditBodyIfCurrent(activeNoteId, snapText, moved.text)) {
-                            textFieldValue = TextFieldValue(
-                                moved.text,
-                                TextRange(moved.newSelectionEnd)
-                            )
-                            lastEmittedBody = moved.text
-                            latestOnShowStatus("Moved selected text.")
+                    if (movedDist >= 14f) {
+                        val dropFreeform = shouldDetachTextDrop(
+                            layout = layout,
+                            docX = docX,
+                            docY = docY,
+                            textPadStartPx = textPadStartPx,
+                            textOriginYPx = latestTextOriginYPx,
+                            textContentHeightPx = textContentHeightPx
+                        )
+                        if (dropFreeform) {
+                            val s = minOf(snapS, snapE).coerceIn(0, snapText.length)
+                            val e = maxOf(snapS, snapE).coerceIn(0, snapText.length)
+                            val detached = if (s < e) snapText.substring(s, e).trim() else ""
+                            if (detached.isNotEmpty()) {
+                                val (remaining, safeCursor) = removeTextRangeCleanly(snapText, s, e)
+                                if (latestEditBodyIfCurrent(activeNoteId, snapText, remaining)) {
+                                    textFieldValue = TextFieldValue(remaining, TextRange(safeCursor))
+                                    lastEmittedBody = remaining
+                                    latestOnDetachSelectedTextToBox(
+                                        detached,
+                                        docX.coerceAtLeast(24f),
+                                        docY.coerceAtLeast(24f)
+                                    )
+                                    latestOnShowStatus("Placed selected text freely on page.")
+                                }
+                            }
+                        } else if (dropOff != null) {
+                            val moved = TextDragReorderHelper.moveSelectedRange(snapText, snapS, snapE, dropOff)
+                            if (moved.text != snapText && latestEditBodyIfCurrent(activeNoteId, snapText, moved.text)) {
+                                textFieldValue = TextFieldValue(
+                                    moved.text,
+                                    TextRange(moved.newSelectionEnd)
+                                )
+                                lastEmittedBody = moved.text
+                                latestOnShowStatus("Moved selected text.")
+                            }
                         }
                     } else if (movedDist < 14f) {
                         val layout = latestTextLayout
@@ -4310,30 +4338,21 @@ fun UnifiedNoteCanvas(
                                                             latestCanvasZoom
                                                         )
                                                     } else null
-                                                    val droppedOutsideText = dropCoords != null && layout != null && (
-                                                        dropCoords.second > latestTextOriginYPx + textContentHeightPx + 24f ||
-                                                            dropCoords.second < latestTextOriginYPx - 24f ||
-                                                            dropCoords.first > textPadStartPx + layout.size.width + 48f
-                                                        )
+                                                    val droppedOutsideText = dropCoords != null && shouldDetachTextDrop(
+                                                        layout = layout,
+                                                        docX = dropCoords.first,
+                                                        docY = dropCoords.second,
+                                                        textPadStartPx = textPadStartPx,
+                                                        textOriginYPx = latestTextOriginYPx,
+                                                        textContentHeightPx = textContentHeightPx
+                                                    )
                                                     if (droppedOutsideText && dropCoords != null) {
                                                         val s = minOf(dragSnapshotSelStart, dragSnapshotSelEnd).coerceIn(0, dragSnapshotText.length)
                                                         val e = maxOf(dragSnapshotSelStart, dragSnapshotSelEnd).coerceIn(0, dragSnapshotText.length)
                                                         val detached = if (s < e) dragSnapshotText.substring(s, e).trim() else ""
                                                         if (detached.isNotEmpty()) {
-                                                            var remaining = dragSnapshotText.removeRange(s, e)
-                                                            var newCursor = s
-                                                            if (s > 0 && s < remaining.length && remaining[s - 1] == ' ' && remaining[s] == ' ') {
-                                                                remaining = remaining.removeRange(s, s + 1)
-                                                            } else if (s > 0 && s < remaining.length && remaining[s - 1] == '\n' && remaining[s] == '\n') {
-                                                                remaining = remaining.removeRange(s, s + 1)
-                                                            } else if (s == 0 && remaining.startsWith('\n')) {
-                                                                remaining = remaining.removePrefix("\n")
-                                                            } else if (s == remaining.length && remaining.endsWith('\n')) {
-                                                                remaining = remaining.removeSuffix("\n")
-                                                                newCursor = remaining.length
-                                                            }
+                                                            val (remaining, safeCursor) = removeTextRangeCleanly(dragSnapshotText, s, e)
                                                             if (latestEditBodyIfCurrent(activeNoteId, dragSnapshotText, remaining)) {
-                                                                val safeCursor = newCursor.coerceIn(0, remaining.length)
                                                                 textFieldValue = TextFieldValue(remaining, TextRange(safeCursor))
                                                                 lastEmittedBody = remaining
                                                                 latestOnDetachSelectedTextToBox(
@@ -4618,9 +4637,27 @@ fun UnifiedNoteCanvas(
                         maxOf(dragSnapshotSelStart, dragSnapshotSelEnd).coerceIn(0, dragSnapshotText.length)
                     ).trim().take(28)
                     if (ghostLabel.isNotEmpty()) {
+                        val ghostDoc = CanvasZoomHelper.screenToDoc(
+                            ghostPos.x,
+                            ghostPos.y,
+                            pageHorizontalScrollState.value.toFloat(),
+                            pageScrollState.value.toFloat(),
+                            latestCanvasZoom
+                        )
+                        val isFreeformPreview = shouldDetachTextDrop(
+                            layout = latestTextLayout,
+                            docX = ghostDoc.first,
+                            docY = ghostDoc.second,
+                            textPadStartPx = textPadStartPx,
+                            textOriginYPx = latestTextOriginYPx,
+                            textContentHeightPx = textContentHeightPx
+                        )
                         Surface(
                             shape = RoundedCornerShape(16.dp),
                             color = MaterialTheme.colorScheme.primaryContainer,
+                            border = if (isFreeformPreview) {
+                                BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+                            } else null,
                             shadowElevation = 6.dp,
                             modifier = Modifier.offset {
                                 IntOffset(
@@ -4630,7 +4667,7 @@ fun UnifiedNoteCanvas(
                             }
                         ) {
                             Text(
-                                text = ghostLabel,
+                                text = if (isFreeformPreview) "Place here: $ghostLabel" else ghostLabel,
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -5567,5 +5604,66 @@ internal fun isPointInTableExteriorResizeHandle(
         docY in tableBottomPx..(tableBottomPx + handleSizePx)
 }
 
+
+internal fun isFreeformTextDrop(
+    docX: Float,
+    docY: Float,
+    textPadStartPx: Float,
+    textOriginYPx: Float,
+    textContentHeightPx: Float,
+    lineRightPx: Float,
+    outsideMarginYPx: Float = 24f,
+    pastLineEndMarginPx: Float = 44f
+): Boolean {
+    if (!docX.isFinite() || !docY.isFinite()) return false
+    if (docY < textOriginYPx - outsideMarginYPx || docY > textOriginYPx + textContentHeightPx + outsideMarginYPx) {
+        return true
+    }
+    return docX > textPadStartPx + lineRightPx + pastLineEndMarginPx
+}
+
+private fun shouldDetachTextDrop(
+    layout: TextLayoutResult?,
+    docX: Float,
+    docY: Float,
+    textPadStartPx: Float,
+    textOriginYPx: Float,
+    textContentHeightPx: Float
+): Boolean {
+    if (layout == null) return false
+    val ty = (docY - textOriginYPx).coerceIn(0f, layout.size.height.toFloat().coerceAtLeast(0f))
+    val lineIdx = layout.getLineForVerticalPosition(ty)
+    val lineRight = runCatching { layout.getLineRight(lineIdx) }.getOrDefault(layout.size.width.toFloat())
+    return isFreeformTextDrop(
+        docX = docX,
+        docY = docY,
+        textPadStartPx = textPadStartPx,
+        textOriginYPx = textOriginYPx,
+        textContentHeightPx = textContentHeightPx,
+        lineRightPx = lineRight
+    )
+}
+
+internal fun removeTextRangeCleanly(text: String, rawStart: Int, rawEnd: Int): Pair<String, Int> {
+    val s = minOf(rawStart, rawEnd).coerceIn(0, text.length)
+    val e = maxOf(rawStart, rawEnd).coerceIn(0, text.length)
+    if (s >= e) return text to s
+    var remaining = text.removeRange(s, e)
+    var newCursor = s
+    if (s > 0 && s < remaining.length && remaining[s - 1] == ' ' && remaining[s] == ' ') {
+        remaining = remaining.removeRange(s, s + 1)
+    } else if (s > 0 && remaining[s - 1] == ' ' && (s == remaining.length || remaining[s] == '\n')) {
+        remaining = remaining.removeRange(s - 1, s)
+        newCursor = s - 1
+    } else if (s > 0 && s < remaining.length && remaining[s - 1] == '\n' && remaining[s] == '\n') {
+        remaining = remaining.removeRange(s, s + 1)
+    } else if (s == 0 && remaining.startsWith('\n')) {
+        remaining = remaining.removePrefix("\n")
+    } else if (s == remaining.length && remaining.endsWith('\n')) {
+        remaining = remaining.removeSuffix("\n")
+        newCursor = remaining.length
+    }
+    return remaining to newCursor.coerceIn(0, remaining.length)
+}
 
 private data class ReviewSource(val math: Boolean, val preview: String? = null, val ink: List<InkStroke> = emptyList())

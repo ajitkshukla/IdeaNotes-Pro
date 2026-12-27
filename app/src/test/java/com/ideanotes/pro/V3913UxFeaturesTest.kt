@@ -99,4 +99,56 @@ class V3913UxFeaturesTest {
         assertEquals(230f, m[9], 0.01f)
         assertEquals(235f, m[14], 0.01f)
     }
+
+    @Test
+    fun isFreeformTextDrop_detectsOpenSpacePastLineEndOrOutsideBlock() {
+        // Middle of a short line ("Humse sara" ends at lineRight=260px inside 3450px canvas)
+        assertTrue(
+            com.ideanotes.pro.ui.isFreeformTextDrop(
+                docX = 1400f, docY = 480f,
+                textPadStartPx = 54f, textOriginYPx = 200f,
+                textContentHeightPx = 400f, lineRightPx = 260f
+            )
+        )
+        // Middle of a blank line (lineRight=0px)
+        assertTrue(
+            com.ideanotes.pro.ui.isFreeformTextDrop(
+                docX = 600f, docY = 400f,
+                textPadStartPx = 54f, textOriginYPx = 200f,
+                textContentHeightPx = 400f, lineRightPx = 0f
+            )
+        )
+        // Below text block
+        assertTrue(
+            com.ideanotes.pro.ui.isFreeformTextDrop(
+                docX = 120f, docY = 700f,
+                textPadStartPx = 54f, textOriginYPx = 200f,
+                textContentHeightPx = 400f, lineRightPx = 2600f
+            )
+        )
+        // Above text block
+        assertTrue(
+            com.ideanotes.pro.ui.isFreeformTextDrop(
+                docX = 120f, docY = 100f,
+                textPadStartPx = 54f, textOriginYPx = 200f,
+                textContentHeightPx = 400f, lineRightPx = 2600f
+            )
+        )
+        // Inside existing words on a long line -> inline reorder, not detach
+        assertTrue(
+            !com.ideanotes.pro.ui.isFreeformTextDrop(
+                docX = 900f, docY = 260f,
+                textPadStartPx = 54f, textOriginYPx = 200f,
+                textContentHeightPx = 400f, lineRightPx = 2600f
+            )
+        )
+    }
+
+    @Test
+    fun removeTextRangeCleanly_collapsesSpacesAndBlankLines() {
+        assertEquals("First line\nSecond" to 10, com.ideanotes.pro.ui.removeTextRangeCleanly("First line gamma\nSecond", 11, 16))
+        assertEquals("A\nhi" to 2, com.ideanotes.pro.ui.removeTextRangeCleanly("A\nHumse sara\nhi", 2, 12))
+        assertEquals("one three" to 4, com.ideanotes.pro.ui.removeTextRangeCleanly("one two three", 4, 7))
+        assertEquals("hello" to 5, com.ideanotes.pro.ui.removeTextRangeCleanly("hello world", 6, 11))
+    }
 }
