@@ -638,8 +638,15 @@ internal fun AccountAssistant(
                         )
                         Button(
                             onClick = {
-                                val launcher = onOpenSideSheet ?: open
-                                launcher(WebAiService.GEMINI, title.isNotBlank() || body.isNotBlank())
+                                val hasNote = title.isNotBlank() || body.isNotBlank()
+                                if (onOpenSideSheet != null) {
+                                    onOpenSideSheet(WebAiService.GEMINI, hasNote)
+                                } else {
+                                    val notePayload = if (hasNote) {
+                                        WebAiSideSheetPolicy.buildNotePromptClipboardPayload(title, body)
+                                    } else null
+                                    open(WebAiService.GEMINI, notePayload)
+                                }
                             },
                             modifier = Modifier.fillMaxWidth()
                         ) {

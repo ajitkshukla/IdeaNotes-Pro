@@ -566,8 +566,8 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
                 showStatus("Moved note to \"${action.folder}\".")
             }
             is NotesAgentAction.SetPinned -> {
-                val activeId = _uiState.value.activeNoteId ?: return
-                if (_uiState.value.isPinned != action.pinned) togglePinNote(activeId)
+                val activeId = uiState.value.activeNoteId ?: return
+                if (uiState.value.isPinned != action.pinned) togglePinNote(activeId)
             }
             is NotesAgentAction.AddTasks -> {
                 val block = action.items.joinToString("\n") { "- [ ] $it" }
