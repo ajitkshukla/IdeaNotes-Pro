@@ -278,7 +278,7 @@ The /* suffix includes subfolders. Tasks match open Markdown checkboxes. Links m
                             )
                         }
                         IconButton(onClick = onOpenSettings, modifier = Modifier.size(38.dp)) {
-                            Icon(Icons.Default.Settings, contentDescription = "AI Settings", modifier = Modifier.size(20.dp))
+                            Icon(Icons.Default.Settings, contentDescription = "Settings", modifier = Modifier.size(20.dp))
                         }
                     }
                 }

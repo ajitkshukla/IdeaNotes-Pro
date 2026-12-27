@@ -2524,7 +2524,7 @@ private fun SettingsDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
+                    .height(420.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(
@@ -2543,6 +2543,13 @@ private fun SettingsDialog(
                 }
                 HorizontalDivider()
 
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                 when (activeTab) {
                     "General" -> {
                         SettingsToggleRow("Dark Mode", "Use dark theme across Home and Editor", darkMode) { onToggleDarkMode() }
@@ -2721,6 +2728,7 @@ private fun SettingsDialog(
                     )
                     }
                 }
+                }
             }
         },
         confirmButton = {
@@ -2862,7 +2870,7 @@ The /* suffix includes subfolders. Tasks match open Markdown checkboxes. Links m
                     Icon(Icons.Default.Hub, contentDescription = "Knowledge Graph", modifier = Modifier.size(20.dp))
                 }
                 IconButton(onClick = onOpenSettings, modifier = Modifier.size(34.dp)) {
-                    Icon(Icons.Default.Settings, contentDescription = "AI Settings", modifier = Modifier.size(20.dp))
+                    Icon(Icons.Default.Settings, contentDescription = "Settings", modifier = Modifier.size(20.dp))
                 }
                 IconButton(onClick = onNewNote, modifier = Modifier.size(34.dp)) {
                     Icon(Icons.Default.Add, contentDescription = "New note", modifier = Modifier.size(20.dp))

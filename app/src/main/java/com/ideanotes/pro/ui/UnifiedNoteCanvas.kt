@@ -2468,13 +2468,14 @@ fun UnifiedNoteCanvas(
                 }
             }
 
-            Box(
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(toolbarPrimaryBg)
                     .padding(horizontal = 8.dp, vertical = 3.dp),
                 contentAlignment = Alignment.Center
             ) {
+                val isCompactToolbar = maxWidth < 860.dp
                 Surface(
                     shape = RoundedCornerShape(WorkspaceErgonomicsPolicy.FLOATING_DOCK_CORNER_DP.dp),
                     color = if (eInkMode) {
@@ -2904,7 +2905,17 @@ fun UnifiedNoteCanvas(
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onToggleOsHandwritingMode()
                                 },
-                                label = { Text(StylusHandwritingRoutingPolicy.dockModeLabel(osHandwritingMode)) },
+                                label = {
+                                    Text(
+                                        text = if (isCompactToolbar) {
+                                            if (osHandwritingMode) "Text" else "Ink"
+                                        } else {
+                                            StylusHandwritingRoutingPolicy.dockModeLabel(osHandwritingMode)
+                                        },
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                },
                                 leadingIcon = {
                                     Icon(
                                         imageVector = if (osHandwritingMode) Icons.Default.TextFields else Icons.Default.Gesture,
@@ -4552,6 +4563,9 @@ fun UnifiedNoteCanvas(
                                             var newCursor = start
                                             if (start > 0 && start < remaining.length && remaining[start - 1] == ' ' && remaining[start] == ' ') {
                                                 remaining = remaining.removeRange(start, start + 1)
+                                            } else if (start > 0 && remaining[start - 1] == ' ' && (start == remaining.length || remaining[start] == '\n')) {
+                                                remaining = remaining.removeRange(start - 1, start)
+                                                newCursor = start - 1
                                             } else if (start > 0 && start < remaining.length && remaining[start - 1] == '\n' && remaining[start] == '\n') {
                                                 remaining = remaining.removeRange(start, start + 1)
                                             } else if (start == 0 && remaining.startsWith('\n')) {
