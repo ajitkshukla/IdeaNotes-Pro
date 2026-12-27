@@ -2393,6 +2393,7 @@ fun IdeaNotesScreen(
                     onExecuteAgentAction = { action ->
                         viewModel.executeAgentAction(action) { id -> pendingDelete = id }
                     },
+                    proposedActions = state.proposedAgentActions,
                     modifier = Modifier
                         .width(320.dp)
                         .fillMaxHeight()

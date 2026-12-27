@@ -1,6 +1,7 @@
 package com.ideanotes.pro.ui
 
 import com.ideanotes.pro.ai.AiAssistantService
+import com.ideanotes.pro.ai.NotesAgentAction
 import com.ideanotes.pro.ai.NotesAgentPolicy
 import com.ideanotes.pro.cloud.BackupCodec
 import com.ideanotes.pro.cloud.BackupPayload
@@ -74,6 +75,7 @@ data class EditorUiState(
     val isAiPanelOpen: Boolean = true,
     val aiLoading: Boolean = false,
     val aiResponse: String = "",
+    val proposedAgentActions: List<NotesAgentAction> = emptyList(),
     val aiError: String? = null,
     val lastAiPrompt: String = "",
     val statusMessage: String? = null,
@@ -261,6 +263,7 @@ class NotesCoordinator(
             isConvertingHandwriting = false,
             aiLoading = false,
             aiResponse = "",
+            proposedAgentActions = emptyList(),
             aiError = null,
             lastAiPrompt = "",
             statusMessage = null,
@@ -2190,6 +2193,7 @@ class NotesCoordinator(
             isAiPanelOpen = true,
             aiError = null,
             aiResponse = "",
+            proposedAgentActions = emptyList(),
             lastAiPrompt = cleanPrompt
         )
         return try {
@@ -2208,23 +2212,31 @@ class NotesCoordinator(
                 val boxesText = textBoxAttachments.joinToString("\n") { it.uriOrUrl.trim() }
                 "${_uiState.value.body}\n\n[Floating Text Boxes]\n$boxesText"
             }
-            val agentMeta = runCatching {
-                val all = repository.getAllNotesSnapshot()
-                val folders = all.map { it.folder }.distinct()
-                val titles = all.take(20).map { it.title.ifBlank { "Untitled Note" } }
-                NotesAgentPolicy.buildAgentInstruction(folders, titles)
-            }.getOrDefault("")
-            val promptWithAgent = if (agentMeta.isBlank()) cleanPrompt else "$cleanPrompt\n\n$agentMeta"
+            val promptWithAgent = if (NotesAgentPolicy.shouldAttachAgentInstruction(cleanPrompt)) {
+                val agentMeta = runCatching {
+                    val all = repository.getAllNotesSnapshot()
+                    val folders = all.map { it.folder }.distinct()
+                    val titles = all.take(20).map { it.title.ifBlank { "Untitled Note" } }
+                    NotesAgentPolicy.buildAgentInstruction(folders, titles)
+                }.getOrDefault("")
+                if (agentMeta.isBlank()) cleanPrompt else "$cleanPrompt\n\n$agentMeta"
+            } else {
+                cleanPrompt
+            }
             val result = aiService.askAboutNoteStreaming(
                 noteTitle = _uiState.value.title,
                 noteBody = effectiveBody,
                 userPrompt = promptWithAgent
             ) { partial ->
-                _uiState.value = _uiState.value.copy(aiResponse = partial)
+                _uiState.value = _uiState.value.copy(
+                    aiResponse = NotesAgentPolicy.stripStreamingActionBlock(partial)
+                )
             }
             result.onSuccess { reply ->
+                val parsed = NotesAgentPolicy.parseResponse(reply)
                 _uiState.value = _uiState.value.copy(
-                    aiResponse = reply,
+                    aiResponse = parsed.displayText,
+                    proposedAgentActions = parsed.actions,
                     aiLoading = false,
                     aiError = null
                 )

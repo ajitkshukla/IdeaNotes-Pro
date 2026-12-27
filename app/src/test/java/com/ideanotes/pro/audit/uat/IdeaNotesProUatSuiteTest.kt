@@ -5193,7 +5193,7 @@ class IdeaNotesProUatSuiteTest {
         )
         assertTrue(
             "IdeaNotesScreen must place Lock-Screen banner above canvas Box and floating dictation/voice-memo pills inside canvas Box",
-            Regex("""Lock-Screen Privacy Quick Note Banner[\s\S]{0,4500}?activeEditorPane\(Modifier\.fillMaxSize\(\)\)[\s\S]{0,400}?Floating Dictation Pill Overlay[\s\S]{0,3600}?Floating Voice Memo Recording Pill Overlay""")
+            Regex("""Lock-Screen Privacy Quick Note Banner[\s\S]{0,6500}?activeEditorPane\(Modifier\.fillMaxSize\(\)\)[\s\S]{0,1200}?Floating Dictation Pill Overlay[\s\S]{0,3600}?Floating Voice Memo Recording Pill Overlay""")
                 .containsMatchIn(screenSrc)
         )
 

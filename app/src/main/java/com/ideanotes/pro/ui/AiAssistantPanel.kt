@@ -168,11 +168,9 @@ fun AiAssistantPanel(
     selectedWebAi: WebAiService = WebAiService.GEMINI,
     onSelectWebAi: (WebAiService) -> Unit = {},
     onLaunchWebAiSideSheet: (WebAiService, Boolean) -> Unit = { _, _ -> },
-    onExecuteAgentAction: (NotesAgentAction) -> Unit = {}
+    onExecuteAgentAction: (NotesAgentAction) -> Unit = {},
+    proposedActions: List<NotesAgentAction> = emptyList()
 ) {
-    val parsedReply = remember(response) { NotesAgentPolicy.parseResponse(response) }
-    val displayResponse = parsedReply.displayText
-    val proposedActions = parsedReply.actions
     var prompt by remember(activeNoteId) { mutableStateOf("") }
     var lastAskedQuestion by remember(activeNoteId) { mutableStateOf("") }
     var actionsExpanded by remember(activeNoteId) { mutableStateOf(response.isBlank()) }
@@ -650,17 +648,17 @@ fun AiAssistantPanel(
                                 )
                             }
                         }
-                        if (displayResponse.isNotBlank()) {
+                        if (response.isNotBlank()) {
                             Spacer(Modifier.height(8.dp))
                             MarkdownPreviewView(
-                                markdown = displayResponse,
+                                markdown = response,
                                 onWikiLinkClick = {},
                                 onTagClick = {},
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
                     }
-                    displayResponse.isBlank() && aiError.isNullOrBlank() -> {
+                    response.isBlank() && aiError.isNullOrBlank() -> {
                         val formattedModel = AiPanelLayoutPolicy.formatModelLabel(activeModelLabel, aiBackendMode)
                         val modelSuffix = formattedModel
                             .takeIf { it.isNotEmpty() }
@@ -681,9 +679,9 @@ fun AiAssistantPanel(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    displayResponse.isNotBlank() -> {
+                    response.isNotBlank() -> {
                         MarkdownPreviewView(
-                            markdown = displayResponse,
+                            markdown = response,
                             onWikiLinkClick = {},
                             onTagClick = {},
                             modifier = Modifier.fillMaxWidth()
@@ -738,10 +736,10 @@ fun AiAssistantPanel(
                 }
             }
 
-            if (AiPanelLayoutPolicy.shouldShowAppendButton(displayResponse, isLoading, isKeyboardVisible, aiError)) {
+            if (AiPanelLayoutPolicy.shouldShowAppendButton(response, isLoading, isKeyboardVisible, aiError)) {
                 Spacer(Modifier.height(6.dp))
                 Surface(
-                    onClick = { onInsertIntoNote(displayResponse) },
+                    onClick = { onInsertIntoNote(response) },
                     shape = RoundedCornerShape(17.dp),
                     color = MaterialTheme.colorScheme.secondaryContainer,
                     modifier = Modifier

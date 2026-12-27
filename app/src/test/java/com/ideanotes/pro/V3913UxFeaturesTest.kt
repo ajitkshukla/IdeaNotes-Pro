@@ -69,4 +69,19 @@ class V3913UxFeaturesTest {
     fun pdfMarkupTool_includesDirectTextSelect() {
         assertTrue(PdfMarkupTool.entries.contains(PdfMarkupTool.TEXT_SELECT))
     }
+
+    @Test
+    fun notesAgentPolicy_gatesAgentInstructionsAndStripsStreamingFence() {
+        assertTrue(NotesAgentPolicy.shouldAttachAgentInstruction("Create a new note called Exam Plan"))
+        assertTrue(NotesAgentPolicy.shouldAttachAgentInstruction("Rename this note to Week 4"))
+        assertTrue(NotesAgentPolicy.shouldAttachAgentInstruction("Move this note to Study"))
+        assertTrue(NotesAgentPolicy.shouldAttachAgentInstruction("Add tasks for chapter 5"))
+        assertTrue(!NotesAgentPolicy.shouldAttachAgentInstruction("Summarize"))
+        assertTrue(!NotesAgentPolicy.shouldAttachAgentInstruction("Extract action items"))
+        assertTrue(!NotesAgentPolicy.shouldAttachAgentInstruction("hi"))
+        assertTrue(!NotesAgentPolicy.shouldAttachAgentInstruction("what day is today"))
+
+        val partial = "Done!\n```ideanotes-actions\n[{\"type\":\"pin"
+        assertEquals("Done!", NotesAgentPolicy.stripStreamingActionBlock(partial))
+    }
 }

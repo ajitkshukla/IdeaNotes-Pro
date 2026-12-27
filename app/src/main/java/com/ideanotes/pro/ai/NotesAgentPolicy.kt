@@ -66,6 +66,22 @@ object NotesAgentPolicy {
         setOf(RegexOption.IGNORE_CASE)
     )
 
+    private val actionIntentRegex = Regex(
+        """\b(create\s+(?:a\s+|new\s+)?note|new\s+note|rename\s+(?:this\s+|the\s+)?note|rename\s+to|move\s+(?:this\s+|the\s+)?note|move\s+to\s+(?:folder|general|work|study|research|personal)|(?:un)?pin\s+(?:this|the)\s+note|add\s+(?:a\s+|these\s+)?(?:task|tasks|todo|to-do|todos|checklist)|delete\s+(?:this|the)?\s*note|open\s+(?:the\s+)?note|switch\s+to\s+note|append\s+.+\s+to\s+(?:this|the)?\s*note|replace\s+(?:this|the)?\s*note|rewrite\s+(?:this|the)?\s*note|organize\s+(?:my|this|the)\s+note)\b""",
+        setOf(RegexOption.IGNORE_CASE)
+    )
+
+    fun shouldAttachAgentInstruction(prompt: String): Boolean {
+        val clean = prompt.trim()
+        if (clean.isEmpty()) return false
+        return actionIntentRegex.containsMatchIn(clean)
+    }
+
+    fun stripStreamingActionBlock(partial: String): String {
+        val marker = partial.indexOf("```ideanotes-actions", ignoreCase = true)
+        return if (marker >= 0) partial.substring(0, marker).trimEnd() else partial
+    }
+
     fun buildAgentInstruction(
         folders: List<String>,
         libraryTitles: List<String>
