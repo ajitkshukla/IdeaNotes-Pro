@@ -84,4 +84,19 @@ class V3913UxFeaturesTest {
         val partial = "Done!\n```ideanotes-actions\n[{\"type\":\"pin"
         assertEquals("Done!", NotesAgentPolicy.stripStreamingActionBlock(partial))
     }
+
+    @Test
+    fun pdfDarkModeColorMatrix_mapsWhiteToCharcoalBlackToOffWhiteAndPreservesAlpha() {
+        val m = com.ideanotes.pro.ui.pdfDarkModeColorMatrix()
+        assertEquals(20, m.size)
+        // White (255,255,255,255) -> matte charcoal (~26,27,30,255)
+        assertEquals(26f, m[0] * 255f + m[4], 1f)
+        assertEquals(27f, m[6] * 255f + m[9], 1f)
+        assertEquals(30f, m[12] * 255f + m[14], 1f)
+        assertEquals(255f, m[18] * 255f + m[19], 0.01f)
+        // Black (0,0,0,255) -> soft off-white (228,230,235,255)
+        assertEquals(228f, m[4], 0.01f)
+        assertEquals(230f, m[9], 0.01f)
+        assertEquals(235f, m[14], 0.01f)
+    }
 }

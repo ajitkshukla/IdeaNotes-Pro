@@ -55,6 +55,8 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.CropSquare
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FileDownload
@@ -106,6 +108,8 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -190,6 +194,20 @@ private val PDF_WIDTH_PRESETS = listOf(
 private const val PDF_HIGHLIGHTER_ALPHA = 0.35f
 private const val PDF_HIGHLIGHTER_WIDTH_MULTIPLIER = 3.2f
 private const val PDF_ERASER_RADIUS_NORM = 0.022f
+private val PDF_DARK_PAGE_BG = Color(0xFF1A1B1E)
+
+/**
+ * Linear RGBA color matrix mapping white PDF pages (#FFFFFF) to matte charcoal
+ * (#1A1B1E) and black text (#000000) to soft off-white (#E4E6EB) while keeping
+ * alpha untouched. Applied strictly to rendered PDF page bitmaps so user ink,
+ * highlights, sticky notes, and exported PDFs keep their original colors.
+ */
+internal fun pdfDarkModeColorMatrix(): FloatArray = floatArrayOf(
+    -0.792f, 0f, 0f, 0f, 228f,
+    0f, -0.796f, 0f, 0f, 230f,
+    0f, 0f, -0.804f, 0f, 235f,
+    0f, 0f, 0f, 1f, 0f
+)
 
 private val PDF_INLINE_NOTE_COLORS = listOf(
     "Cream" to 0xFFFFF9C4L,
@@ -312,9 +330,13 @@ fun PdfDocumentAnnotatorPane(
     selectedWebAi: WebAiService = WebAiService.GEMINI,
     onAskWebAiWithPage: (pdfName: String, pageNumber: Int, pageText: String) -> Unit = { _, _, _ -> },
     pendingClipboardAiReply: String? = null,
-    onConsumeClipboardAiReplyAsPdfNote: () -> Unit = {}
+    onConsumeClipboardAiReplyAsPdfNote: () -> Unit = {},
+    darkMode: Boolean = false
 ) {
     val fileKey = pdfFile.absolutePath
+    var invertPdfInDarkMode by remember(fileKey, darkMode) { mutableStateOf(darkMode) }
+    val darkPdfColorFilter = remember { ColorFilter.colorMatrix(ColorMatrix(pdfDarkModeColorMatrix())) }
+    val effectiveDarkPageFilter = if (invertPdfInDarkMode) darkPdfColorFilter else null
     val coroutineScope = rememberCoroutineScope()
     val density = LocalDensity.current
     val context = LocalContext.current
@@ -1214,6 +1236,27 @@ fun PdfDocumentAnnotatorPane(
                         Icon(Icons.Default.ZoomIn, contentDescription = "Zoom In")
                     }
 
+                    if (darkMode) {
+                        VerticalDivider(modifier = Modifier.height(24.dp))
+                        FilterChip(
+                            selected = invertPdfInDarkMode,
+                            onClick = { invertPdfInDarkMode = !invertPdfInDarkMode },
+                            label = {
+                                Text(
+                                    text = if (invertPdfInDarkMode) "Dark PDF" else "Original",
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = if (invertPdfInDarkMode) Icons.Default.DarkMode else Icons.Default.LightMode,
+                                    contentDescription = if (invertPdfInDarkMode) "Switch to original bright PDF colors" else "Adapt PDF for dark mode",
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                        )
+                    }
+
                     VerticalDivider(modifier = Modifier.height(24.dp))
 
                     // Color Swatches
@@ -1277,6 +1320,8 @@ fun PdfDocumentAnnotatorPane(
                             onSelectTab = { sidebarTab = it },
                             onSelectPage = jumpToPage,
                             onBookmarksChanged = { annotationRevision++ },
+                            invertColors = invertPdfInDarkMode,
+                            pageColorFilter = effectiveDarkPageFilter,
                             modifier = Modifier
                                 .width(220.dp)
                                 .fillMaxHeight()
@@ -1460,6 +1505,8 @@ fun PdfDocumentAnnotatorPane(
                                     onPinchZoom = { zoomChange ->
                                         zoomScale = (zoomScale * zoomChange).coerceIn(1.0f, 3.5f)
                                     },
+                                    invertColors = invertPdfInDarkMode,
+                                    pageColorFilter = effectiveDarkPageFilter,
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             }
@@ -1801,6 +1848,8 @@ private fun PdfNavigationSidebar(
     onSelectTab: (Int) -> Unit,
     onSelectPage: (Int) -> Unit,
     onBookmarksChanged: () -> Unit,
+    invertColors: Boolean = false,
+    pageColorFilter: ColorFilter? = null,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -1886,7 +1935,7 @@ private fun PdfNavigationSidebar(
                                     .fillMaxWidth()
                                     .height(112.dp)
                                     .clip(RoundedCornerShape(4.dp))
-                                    .background(Color.White),
+                                    .background(if (invertColors) PDF_DARK_PAGE_BG else Color.White),
                                 contentAlignment = Alignment.Center
                             ) {
                                 val bmp = thumbBitmap
@@ -1895,6 +1944,7 @@ private fun PdfNavigationSidebar(
                                         bitmap = bmp.asImageBitmap(),
                                         contentDescription = "Page ${pageIdx + 1} thumbnail",
                                         contentScale = ContentScale.Fit,
+                                        colorFilter = pageColorFilter,
                                         modifier = Modifier.fillMaxSize()
                                     )
                                 } else {
@@ -2166,6 +2216,8 @@ private fun PdfAnnotatablePageItem(
     onSnipRegion: (Float, Float, Float, Float) -> Unit,
     onSelectTextRegion: (Float, Float, Float, Float) -> Unit = { _, _, _, _ -> },
     onPinchZoom: (Float) -> Unit,
+    invertColors: Boolean = false,
+    pageColorFilter: ColorFilter? = null,
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
@@ -2214,7 +2266,7 @@ private fun PdfAnnotatablePageItem(
                 .aspectRatio(aspectRatio.coerceIn(0.35f, 3.0f))
                 .shadow(elevation = 3.dp, shape = RoundedCornerShape(4.dp))
                 .clip(RoundedCornerShape(4.dp))
-                .background(Color.White)
+                .background(if (invertColors) PDF_DARK_PAGE_BG else Color.White)
                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(4.dp))
                 .pointerInput(engine, pageIndex, ready) {
                     if (!ready) return@pointerInput
@@ -2447,6 +2499,7 @@ private fun PdfAnnotatablePageItem(
                     bitmap = bmp.asImageBitmap(),
                     contentDescription = "PDF Page ${pageIndex + 1}",
                     contentScale = ContentScale.FillBounds,
+                    colorFilter = pageColorFilter,
                     modifier = Modifier.fillMaxSize()
                 )
             } else {
@@ -2456,7 +2509,7 @@ private fun PdfAnnotatablePageItem(
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         if (renderFailed) {
-                            Text("Could not render page ${pageIndex + 1}", color = Color.DarkGray)
+                            Text("Could not render page ${pageIndex + 1}", color = if (invertColors) Color(0xFFE4E6EB) else Color.DarkGray)
                             Button(onClick = { renderAttempt++ }) { Text("Retry page") }
                         } else {
                             CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)

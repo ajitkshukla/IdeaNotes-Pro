@@ -632,7 +632,7 @@ internal fun AccountAssistant(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Google disables typing inside embedded Android WebViews. Open your signed-in Gemini side-by-side or switch to the built-in AI Notes Agent to read and edit notes directly.",
+                            text = "Google isolates gemini.google.com from third-party apps. Send your note straight to the Gemini App, open the Chrome Side Sheet (copies note for Paste), or use the in-app AI Notes Agent with a free API key / local model for direct read & edit.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -650,21 +650,21 @@ internal fun AccountAssistant(
                             },
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text("Open Gemini Side Sheet (45%)")
+                            Text("Copy Note & Open Side Sheet (45%)")
                         }
                         if (geminiAppInstalled) {
                             FilledTonalButton(
                                 onClick = launchNativeGemini,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text("Open Gemini App (50/50 Split)")
+                                Text("Send Note to Gemini App (50/50 Split)")
                             }
                         }
                         OutlinedButton(
                             onClick = otherModels,
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text("Switch to AI Notes Agent")
+                            Text("AI Notes Agent (Direct Read/Edit)")
                         }
                         TextButton(onClick = { forceGeminiWebView = true }) {
                             Text("Try embedded web view anyway", style = MaterialTheme.typography.labelSmall)

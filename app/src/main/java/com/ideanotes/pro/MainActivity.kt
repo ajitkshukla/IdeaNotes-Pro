@@ -14,6 +14,7 @@ import android.provider.OpenableColumns
 import android.speech.SpeechRecognizer
 import android.view.KeyEvent
 import android.view.ViewTreeObserver
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -342,6 +343,13 @@ class MainActivity : ComponentActivity() {
                         launchIntent = { intent -> webAiSideSheetLauncher.launch(intent) }
                     )
                     result.onSuccess {
+                        if (!payload.isNullOrBlank()) {
+                            Toast.makeText(
+                                this@MainActivity,
+                                "Note copied — tap Paste in ${service.shortLabel} chat.",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
                         viewModel.showStatus(statusMsg)
                     }.onFailure { err ->
                         webAiReturn.cancel()
@@ -956,7 +964,7 @@ class MainActivity : ComponentActivity() {
                             null
                         }
                         val statusMsg = if (!payload.isNullOrBlank()) {
-                            "Note copied. Review it in ${service.shortLabel} before sending."
+                            "Note copied — tap Paste in ${service.shortLabel} (or use AI Agent in-app for direct access)."
                         } else {
                             "Opened ${service.shortLabel} side-by-side."
                         }
@@ -969,7 +977,7 @@ class MainActivity : ComponentActivity() {
                             pageText = pageText
                         )
                         val statusMsg = if (payload.isNotBlank()) {
-                            "Page $pageNumber copied. Review it in ${selectedWebAi.shortLabel} before sending."
+                            "Page $pageNumber copied — tap Paste in ${selectedWebAi.shortLabel}."
                         } else {
                             "Opened ${selectedWebAi.shortLabel} side-by-side (Page $pageNumber had no embedded text)."
                         }

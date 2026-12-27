@@ -1586,6 +1586,7 @@ fun IdeaNotesScreen(
                                 },
                                 pendingClipboardAiReply = pendingAiReply,
                                 onConsumeClipboardAiReplyAsPdfNote = onDismissAiReply,
+                                darkMode = darkMode && !eInkMode,
                                 modifier = paneModifier
                             )
                         } else if (state.isMarkdownPreview) {
@@ -2524,7 +2525,7 @@ private fun SettingsDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(420.dp),
+                    .height(460.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(
