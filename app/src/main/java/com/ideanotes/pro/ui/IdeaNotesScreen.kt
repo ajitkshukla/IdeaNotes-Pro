@@ -290,6 +290,7 @@ fun IdeaNotesScreen(
         lastPdfAttachmentId = currentPdfId
     }
     var showSidebar by rememberSaveable { mutableStateOf(false) }
+    var splitReferenceOnLeft by rememberSaveable { mutableStateOf(true) }
     BackHandler(enabled = state.isMarkdownPreview) {
         viewModel.toggleMarkdownPreview(false)
     }
@@ -392,6 +393,50 @@ fun IdeaNotesScreen(
         if (showSettingsDialog) {
             SettingsDialog(
                 current = settings,
+                noteCount = notes.size,
+                folderCount = (availableFolders.size - 1).coerceAtLeast(1),
+                eInkMode = eInkMode,
+                eInkTone = eInkTone,
+                darkMode = darkMode,
+                dynamicColor = dynamicColor,
+                minimalistMode = minimalistMode,
+                osHandwritingMode = osHandwritingMode,
+                osHandwritingAvailable = osHandwritingAvailable,
+                isDefaultNotesApp = isDefaultNotesApp,
+                pomodoroFocusMinutes = pomodoroState.effectiveFocusMinutes,
+                pomodoroBreakMinutes = pomodoroState.effectiveBreakMinutes,
+                onToggleDarkMode = onToggleDarkMode,
+                onToggleDynamicColor = onToggleDynamicColor,
+                onToggleEInkMode = onToggleEInkMode,
+                onCycleEInkTone = onCycleEInkTone,
+                onToggleMinimalistMode = onToggleMinimalistMode,
+                onToggleOsHandwritingMode = onToggleOsHandwritingMode,
+                onRequestDefaultNotesRole = onRequestDefaultNotesRole,
+                onSetPomodoroCustomMinutes = { f, b -> viewModel.setPomodoroCustomMinutes(f, b) },
+                onOpenExtensions = {
+                    showSettingsDialog = false
+                    showExtensionsHub = true
+                },
+                onOpenTemplates = {
+                    showSettingsDialog = false
+                    showTemplatePicker = true
+                },
+                onBackup = {
+                    showSettingsDialog = false
+                    showBackupPrompt = true
+                },
+                onRestore = {
+                    showSettingsDialog = false
+                    onRestoreDrive()
+                },
+                onExportArchive = {
+                    showSettingsDialog = false
+                    onExportMarkdownArchive()
+                },
+                onImportText = {
+                    showSettingsDialog = false
+                    onImportText()
+                },
                 useGemini = {
                     showSettingsDialog = false
                     onSelectWebAi(WebAiService.GEMINI)
@@ -1080,7 +1125,8 @@ fun IdeaNotesScreen(
                                                 state = pomodoroState,
                                                 onToggleRunning = { viewModel.togglePomodoroRunning() },
                                                 onToggleMode = { viewModel.togglePomodoroMode() },
-                                                onReset = { viewModel.resetPomodoro() }
+                                                onReset = { viewModel.resetPomodoro() },
+                                                onSetCustomMinutes = { focus, brk -> viewModel.setPomodoroCustomMinutes(focus, brk) }
                                             )
                                         }
                                     }
@@ -1897,19 +1943,29 @@ fun IdeaNotesScreen(
                         Row(
                             modifier = Modifier.fillMaxSize()
                         ) {
-                            if (state.isSplitView) {
+                            val renderSplitReference: @Composable () -> Unit = {
                                 SplitReferenceNotePane(
                                     allNotes = notes,
                                     referenceNote = referenceNote,
                                     referenceAttachments = splitReferenceAttachments,
                                     onSelectReferenceNote = { viewModel.selectSplitReferenceNote(it) },
-                                    onSwapPanes = { viewModel.swapSplitPanes() },
+                                    onSwapPanes = {
+                                        splitReferenceOnLeft = !splitReferenceOnLeft
+                                        viewModel.showStatus(
+                                            if (splitReferenceOnLeft) "Moved reference note to left."
+                                            else "Moved reference note to right."
+                                        )
+                                    },
+                                    onMakeEditable = { viewModel.swapSplitPanes() },
                                     onCloseSplit = { viewModel.toggleSplitView() },
                                     onWikiLinkClick = { title -> viewModel.openOrCreateWikiLink(title) },
                                     modifier = Modifier
                                         .weight(1f)
                                         .fillMaxHeight()
                                 )
+                            }
+                            if (state.isSplitView && splitReferenceOnLeft) {
+                                renderSplitReference()
                                 VerticalDivider(
                                     thickness = 1.dp,
                                     color = MaterialTheme.colorScheme.outlineVariant,
@@ -1922,6 +1978,14 @@ fun IdeaNotesScreen(
                                     .fillMaxHeight()
                             ) {
                                 activeEditorPane(Modifier.fillMaxSize())
+                            }
+                            if (state.isSplitView && !splitReferenceOnLeft) {
+                                VerticalDivider(
+                                    thickness = 1.dp,
+                                    color = MaterialTheme.colorScheme.outlineVariant,
+                                    modifier = Modifier.padding(horizontal = 4.dp)
+                                )
+                                renderSplitReference()
                             }
                         }
 
@@ -2277,7 +2341,8 @@ fun IdeaNotesScreen(
                         previewReply = onPreviewAccountReply,
                         otherModels = { useAccount = false },
                         close = { showAiPanel = false },
-                        onStatus = { viewModel.showStatus(it) }
+                        onStatus = { viewModel.showStatus(it) },
+                        onOpenSideSheet = onLaunchWebAiSideSheet
                     )
                 } else AiAssistantPanel(
                     onAccountMode = { useAccount = true },
@@ -2325,6 +2390,9 @@ fun IdeaNotesScreen(
                     selectedWebAi = selectedWebAi,
                     onSelectWebAi = onSelectWebAi,
                     onLaunchWebAiSideSheet = onLaunchWebAiSideSheet,
+                    onExecuteAgentAction = { action ->
+                        viewModel.executeAgentAction(action) { id -> pendingDelete = id }
+                    },
                     modifier = Modifier
                         .width(320.dp)
                         .fillMaxHeight()
@@ -2402,6 +2470,32 @@ private fun NewFolderDialog(
 private fun SettingsDialog(
     useGemini: () -> Unit,
     current: AppSettings,
+    noteCount: Int = 0,
+    folderCount: Int = 1,
+    eInkMode: Boolean = false,
+    eInkTone: EInkTone = EInkTone.PAPER,
+    darkMode: Boolean = false,
+    dynamicColor: Boolean = true,
+    minimalistMode: Boolean = true,
+    osHandwritingMode: Boolean = true,
+    osHandwritingAvailable: Boolean = true,
+    isDefaultNotesApp: Boolean = false,
+    pomodoroFocusMinutes: Int = 25,
+    pomodoroBreakMinutes: Int = 5,
+    onToggleDarkMode: () -> Unit = {},
+    onToggleDynamicColor: () -> Unit = {},
+    onToggleEInkMode: () -> Unit = {},
+    onCycleEInkTone: () -> Unit = {},
+    onToggleMinimalistMode: () -> Unit = {},
+    onToggleOsHandwritingMode: () -> Unit = {},
+    onRequestDefaultNotesRole: () -> Unit = {},
+    onSetPomodoroCustomMinutes: (Int, Int) -> Unit = { _, _ -> },
+    onOpenExtensions: () -> Unit = {},
+    onOpenTemplates: () -> Unit = {},
+    onBackup: () -> Unit = {},
+    onRestore: () -> Unit = {},
+    onExportArchive: () -> Unit = {},
+    onImportText: () -> Unit = {},
     onDismiss: () -> Unit,
     onSave: (
         provider: CloudAiProvider,
@@ -2411,6 +2505,7 @@ private fun SettingsDialog(
         webSearchEnabled: Boolean
     ) -> Unit
 ) {
+    var activeTab by remember { mutableStateOf("General") }
     var selectedProvider by remember(current) { mutableStateOf(current.cloudProvider) }
     // Keep provider drafts separate and in memory only while this dialog is open.
     val providerKeys = remember(current) { androidx.compose.runtime.mutableStateMapOf(current.cloudProvider to current.geminiApiKey) }
@@ -2418,10 +2513,12 @@ private fun SettingsDialog(
     var selectedModel by remember(current) { mutableStateOf(current.preferredModel) }
     var customBaseUrl by remember(current) { mutableStateOf(current.cloudBaseUrl) }
     var webSearchEnabled by remember(current) { mutableStateOf(current.webSearchEnabled) }
+    var focusDraft by remember(pomodoroFocusMinutes) { mutableStateOf(pomodoroFocusMinutes.toString()) }
+    var breakDraft by remember(pomodoroBreakMinutes) { mutableStateOf(pomodoroBreakMinutes.toString()) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("AI & App Settings") },
+        title = { Text("Settings") },
         text = {
             Column(
                 modifier = Modifier
@@ -2429,111 +2526,198 @@ private fun SettingsDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Button(onClick = useGemini, modifier = Modifier.fillMaxWidth()) {
-                    Text("Open Gemini / Sign in with Google")
-                }
-                Text("Use your Google account in the browser. No API key is needed. The settings below are for optional API providers.",
-                    style = MaterialTheme.typography.bodySmall)
-                Text("Cloud AI Provider", style = MaterialTheme.typography.labelMedium)
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    CloudAiProvider.entries.forEach { provider ->
+                    listOf("General", "Editor", "Data", "AI").forEach { tab ->
                         FilterChip(
-                            selected = selectedProvider == provider,
+                            selected = activeTab == tab,
+                            onClick = { activeTab = tab },
+                            label = { Text(tab) }
+                        )
+                    }
+                }
+                HorizontalDivider()
+
+                when (activeTab) {
+                    "General" -> {
+                        SettingsToggleRow("Dark Mode", "Use dark theme across Home and Editor", darkMode) { onToggleDarkMode() }
+                        SettingsToggleRow("Material You Dynamic Color", "Match tablet wallpaper palette", dynamicColor) { onToggleDynamicColor() }
+                        SettingsToggleRow("E-Ink Mode", "Flat contrast reading & writing theme", eInkMode) { onToggleEInkMode() }
+                        if (eInkMode) {
+                            OutlinedButton(onClick = onCycleEInkTone, modifier = Modifier.fillMaxWidth()) {
+                                Text("E-Ink Tone: ${eInkTone.label} (Tap to cycle)")
+                            }
+                        }
+                        SettingsToggleRow("Ultra-Minimal Dock", "Hide extra header shortcuts for more space", minimalistMode) { onToggleMinimalistMode() }
+                        HorizontalDivider()
+                        OutlinedButton(
+                            onClick = onRequestDefaultNotesRole,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(if (isDefaultNotesApp) "Default Notes App: Enabled" else "Set as Default Notes App")
+                        }
+                        OutlinedButton(
+                            onClick = onOpenExtensions,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Extensions & On-Device AI Models")
+                        }
+                    }
+
+                    "Editor" -> {
+                        SettingsToggleRow(
+                            "OS Write-to-Text (Pen)",
+                            if (osHandwritingAvailable) "System stylus handwriting IME" else "Not available on this device",
+                            osHandwritingMode
+                        ) { onToggleOsHandwritingMode() }
+                        HorizontalDivider()
+                        Text("Custom Focus Timer (Pomodoro)", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            OutlinedTextField(
+                                value = focusDraft,
+                                onValueChange = { focusDraft = it.filter(Char::isDigit).take(3) },
+                                label = { Text("Focus (min)") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedTextField(
+                                value = breakDraft,
+                                onValueChange = { breakDraft = it.filter(Char::isDigit).take(2) },
+                                label = { Text("Break (min)") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        FilledTonalButton(
                             onClick = {
-                                selectedProvider = provider
-                                if (provider.freeModels.none { it.id == selectedModel }) {
-                                    selectedModel = provider.defaultModel
-                                }
-
+                                val f = focusDraft.toIntOrNull()?.coerceIn(1, 180) ?: 25
+                                val b = breakDraft.toIntOrNull()?.coerceIn(1, 60) ?: 5
+                                onSetPomodoroCustomMinutes(f, b)
                             },
-                            label = { Text(provider.displayName) }
-                        )
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Apply Timer Duration") }
+                        HorizontalDivider()
+                        OutlinedButton(onClick = onOpenTemplates, modifier = Modifier.fillMaxWidth()) {
+                            Text("Browse Smart Templates")
+                        }
                     }
-                }
 
-                Text(
-                    text = selectedProvider.signupHint,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                OutlinedTextField(
-                    value = apiKey,
-                    onValueChange = { providerKeys[selectedProvider] = it },
-                    label = { Text("${selectedProvider.displayName} API Key") },
-                    supportingText = if (!selectedProvider.requiresApiKey) {
-                        { Text("Optional for local / self-hosted endpoints") }
-                    } else {
-                        null
-                    },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                if (selectedProvider != current.cloudProvider && current.geminiApiKey.isNotBlank()) {
-                    Text("Saving replaces the previous provider’s key. Enter a key for this provider if needed.",
-                        style = MaterialTheme.typography.bodySmall)
-                }
-                Text("Best Free Models", style = MaterialTheme.typography.labelMedium)
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    selectedProvider.freeModels.forEach { preset ->
-                        FilterChip(
-                            selected = selectedModel == preset.id,
-                            onClick = { selectedModel = preset.id },
-                            label = { Text("${preset.label} · ${preset.badge}") }
+                    "Data" -> {
+                        Text(
+                            text = DisplayLabelPolicy.formatLibrarySummary(noteCount, folderCount),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        Button(onClick = onBackup, modifier = Modifier.fillMaxWidth()) {
+                            Text("Back up all notes (.json)")
+                        }
+                        OutlinedButton(onClick = onRestore, modifier = Modifier.fillMaxWidth()) {
+                            Text("Restore Backup")
+                        }
+                        OutlinedButton(onClick = onExportArchive, modifier = Modifier.fillMaxWidth()) {
+                            Text("Export all note text (.zip)")
+                        }
+                        OutlinedButton(onClick = onImportText, modifier = Modifier.fillMaxWidth()) {
+                            Text("Import text or Markdown")
+                        }
                     }
-                }
 
-                OutlinedTextField(
-                    value = selectedModel,
-                    onValueChange = { selectedModel = it },
-                    label = { Text("Model ID") },
-                    placeholder = { Text(selectedProvider.defaultModel) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                    else -> {
+                        Button(onClick = useGemini, modifier = Modifier.fillMaxWidth()) {
+                            Text("Open Gemini / Sign in with Google")
+                        }
+                        Text("Use your Google account in the browser. No API key is needed. The settings below are for optional API providers.",
+                            style = MaterialTheme.typography.bodySmall)
+                        Text("Cloud AI Provider", style = MaterialTheme.typography.labelMedium)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            CloudAiProvider.entries.forEach { provider ->
+                                FilterChip(
+                                    selected = selectedProvider == provider,
+                                    onClick = {
+                                        selectedProvider = provider
+                                        if (provider.freeModels.none { it.id == selectedModel }) {
+                                            selectedModel = provider.defaultModel
+                                        }
 
-                if (selectedProvider == CloudAiProvider.CUSTOM_OPENAI) {
+                                    },
+                                    label = { Text(provider.displayName) }
+                                )
+                            }
+                        }
+
+                if (activeTab == "AI") {
+                    Text(
+                        text = selectedProvider.signupHint,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
                     OutlinedTextField(
-                        value = customBaseUrl,
-                        onValueChange = { customBaseUrl = it },
-                        label = { Text("Base URL") },
-                        placeholder = { Text(selectedProvider.defaultBaseUrl) },
+                        value = apiKey,
+                        onValueChange = { providerKeys[selectedProvider] = it },
+                        label = { Text("${selectedProvider.displayName} API Key") },
+                        supportingText = if (!selectedProvider.requiresApiKey) {
+                            { Text("Optional for local / self-hosted endpoints") }
+                        } else {
+                            null
+                        },
+                        visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                }
 
-                HorizontalDivider()
+                    if (selectedProvider != current.cloudProvider && current.geminiApiKey.isNotBlank()) {
+                        Text("Saving replaces the previous provider’s key. Enter a key for this provider if needed.",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                    Text("Best Free Models", style = MaterialTheme.typography.labelMedium)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        selectedProvider.freeModels.forEach { preset ->
+                            FilterChip(
+                                selected = selectedModel == preset.id,
+                                onClick = { selectedModel = preset.id },
+                                label = { Text("${preset.label} · ${preset.badge}") }
+                            )
+                        }
+                    }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Live Web Search (Local + Cloud)",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Text(
-                            text = "Fetches current web results before answering",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                    OutlinedTextField(
+                        value = selectedModel,
+                        onValueChange = { selectedModel = it },
+                        label = { Text("Model ID") },
+                        placeholder = { Text(selectedProvider.defaultModel) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    if (selectedProvider == CloudAiProvider.CUSTOM_OPENAI) {
+                        OutlinedTextField(
+                            value = customBaseUrl,
+                            onValueChange = { customBaseUrl = it },
+                            label = { Text("Base URL") },
+                            placeholder = { Text(selectedProvider.defaultBaseUrl) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
-                    Switch(
+
+                    HorizontalDivider()
+
+                    SettingsToggleRow(
+                        title = "Live Web Search (Local + Cloud)",
+                        subtitle = "Fetches current web results before answering",
                         checked = webSearchEnabled,
-                        onCheckedChange = { webSearchEnabled = it }
+                        onToggle = { webSearchEnabled = !webSearchEnabled }
                     )
                 }
             }
@@ -2544,13 +2728,47 @@ private fun SettingsDialog(
                     onSave(selectedProvider, apiKey, selectedModel, customBaseUrl, webSearchEnabled)
                 }
             ) {
-                Text("Save")
+                Text(if (activeTab == "AI") "Save" else "Done")
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel") }
         }
     )
+}
+
+@Composable
+private fun SettingsToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onToggle: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onToggle() }
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = { onToggle() }
+        )
+    }
 }
 
 @Composable

@@ -14,6 +14,7 @@ enum class PdfMarkupTool {
     STICKY_NOTE,
     TEXT_NOTE,
     SNIP_TO_NOTE,
+    TEXT_SELECT,
     PAN_ONLY
 }
 

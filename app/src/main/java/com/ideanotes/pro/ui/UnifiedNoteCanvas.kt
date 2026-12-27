@@ -4288,21 +4288,68 @@ fun UnifiedNoteCanvas(
                                                             }.getOrNull()
                                                         }
                                                     }
-                                                    val drop = textDropOffset
-                                                    if (drop != null) {
-                                                        val moved = TextDragReorderHelper.moveSelectedRange(
-                                                            dragSnapshotText,
-                                                            dragSnapshotSelStart,
-                                                            dragSnapshotSelEnd,
-                                                            drop
+                                                    val finalGhost = dragGhostPosInSurface
+                                                    val layout = latestTextLayout
+                                                    val dropCoords = if (finalGhost != null) {
+                                                        CanvasZoomHelper.screenToDoc(
+                                                            finalGhost.x,
+                                                            finalGhost.y,
+                                                            pageHorizontalScrollState.value.toFloat(),
+                                                            pageScrollState.value.toFloat(),
+                                                            latestCanvasZoom
                                                         )
-                                                        if (moved.text != dragSnapshotText && latestEditBodyIfCurrent(activeNoteId, dragSnapshotText, moved.text)) {
-                                                            textFieldValue = TextFieldValue(
-                                                                moved.text,
-                                                                TextRange(moved.newSelectionEnd)
+                                                    } else null
+                                                    val droppedOutsideText = dropCoords != null && layout != null && (
+                                                        dropCoords.second > latestTextOriginYPx + textContentHeightPx + 24f ||
+                                                            dropCoords.second < latestTextOriginYPx - 24f ||
+                                                            dropCoords.first > textPadStartPx + layout.size.width + 48f
+                                                        )
+                                                    if (droppedOutsideText && dropCoords != null) {
+                                                        val s = minOf(dragSnapshotSelStart, dragSnapshotSelEnd).coerceIn(0, dragSnapshotText.length)
+                                                        val e = maxOf(dragSnapshotSelStart, dragSnapshotSelEnd).coerceIn(0, dragSnapshotText.length)
+                                                        val detached = if (s < e) dragSnapshotText.substring(s, e).trim() else ""
+                                                        if (detached.isNotEmpty()) {
+                                                            var remaining = dragSnapshotText.removeRange(s, e)
+                                                            var newCursor = s
+                                                            if (s > 0 && s < remaining.length && remaining[s - 1] == ' ' && remaining[s] == ' ') {
+                                                                remaining = remaining.removeRange(s, s + 1)
+                                                            } else if (s > 0 && s < remaining.length && remaining[s - 1] == '\n' && remaining[s] == '\n') {
+                                                                remaining = remaining.removeRange(s, s + 1)
+                                                            } else if (s == 0 && remaining.startsWith('\n')) {
+                                                                remaining = remaining.removePrefix("\n")
+                                                            } else if (s == remaining.length && remaining.endsWith('\n')) {
+                                                                remaining = remaining.removeSuffix("\n")
+                                                                newCursor = remaining.length
+                                                            }
+                                                            if (latestEditBodyIfCurrent(activeNoteId, dragSnapshotText, remaining)) {
+                                                                val safeCursor = newCursor.coerceIn(0, remaining.length)
+                                                                textFieldValue = TextFieldValue(remaining, TextRange(safeCursor))
+                                                                lastEmittedBody = remaining
+                                                                latestOnDetachSelectedTextToBox(
+                                                                    detached,
+                                                                    dropCoords.first.coerceAtLeast(24f),
+                                                                    dropCoords.second.coerceAtLeast(24f)
+                                                                )
+                                                                latestOnShowStatus("Placed selected text freely on page.")
+                                                            }
+                                                        }
+                                                    } else {
+                                                        val drop = textDropOffset
+                                                        if (drop != null) {
+                                                            val moved = TextDragReorderHelper.moveSelectedRange(
+                                                                dragSnapshotText,
+                                                                dragSnapshotSelStart,
+                                                                dragSnapshotSelEnd,
+                                                                drop
                                                             )
-                                                            lastEmittedBody = moved.text
-                                                            latestOnShowStatus("Moved selected text.")
+                                                            if (moved.text != dragSnapshotText && latestEditBodyIfCurrent(activeNoteId, dragSnapshotText, moved.text)) {
+                                                                textFieldValue = TextFieldValue(
+                                                                    moved.text,
+                                                                    TextRange(moved.newSelectionEnd)
+                                                                )
+                                                                lastEmittedBody = moved.text
+                                                                latestOnShowStatus("Moved selected text.")
+                                                            }
                                                         }
                                                     }
                                                 } finally {
@@ -4493,6 +4540,57 @@ fun UnifiedNoteCanvas(
                                             color = MaterialTheme.colorScheme.onPrimaryContainer
                                         )
                                     }
+                                }
+
+                                IconButton(
+                                    onClick = {
+                                        val currentText = textFieldValue.text
+                                        val start = minOf(textFieldValue.selection.start, textFieldValue.selection.end).coerceIn(0, currentText.length)
+                                        val end = maxOf(textFieldValue.selection.start, textFieldValue.selection.end).coerceIn(0, currentText.length)
+                                        if (start < end) {
+                                            var remaining = currentText.removeRange(start, end)
+                                            var newCursor = start
+                                            if (start > 0 && start < remaining.length && remaining[start - 1] == ' ' && remaining[start] == ' ') {
+                                                remaining = remaining.removeRange(start, start + 1)
+                                            } else if (start > 0 && start < remaining.length && remaining[start - 1] == '\n' && remaining[start] == '\n') {
+                                                remaining = remaining.removeRange(start, start + 1)
+                                            } else if (start == 0 && remaining.startsWith('\n')) {
+                                                remaining = remaining.removePrefix("\n")
+                                            } else if (start == remaining.length && remaining.endsWith('\n')) {
+                                                remaining = remaining.removeSuffix("\n")
+                                                newCursor = remaining.length
+                                            }
+                                            if (latestEditBodyIfCurrent(activeNoteId, currentText, remaining)) {
+                                                val safeCursor = newCursor.coerceIn(0, remaining.length)
+                                                textFieldValue = TextFieldValue(remaining, TextRange(safeCursor))
+                                                lastEmittedBody = remaining
+                                                latestOnShowStatus("Deleted selected text.")
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.size(30.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Delete,
+                                        contentDescription = "Delete selected text",
+                                        tint = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+
+                                IconButton(
+                                    onClick = {
+                                        val cursor = textFieldValue.selection.end.coerceIn(0, textFieldValue.text.length)
+                                        textFieldValue = textFieldValue.copy(selection = TextRange(cursor))
+                                    },
+                                    modifier = Modifier.size(30.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "Clear text selection",
+                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.size(16.dp)
+                                    )
                                 }
                             }
                         }

@@ -1,6 +1,7 @@
 package com.ideanotes.pro.ui
 
 import com.ideanotes.pro.ai.AiAssistantService
+import com.ideanotes.pro.ai.NotesAgentPolicy
 import com.ideanotes.pro.cloud.BackupCodec
 import com.ideanotes.pro.cloud.BackupPayload
 import com.ideanotes.pro.data.AttachmentEntity
@@ -2207,10 +2208,17 @@ class NotesCoordinator(
                 val boxesText = textBoxAttachments.joinToString("\n") { it.uriOrUrl.trim() }
                 "${_uiState.value.body}\n\n[Floating Text Boxes]\n$boxesText"
             }
+            val agentMeta = runCatching {
+                val all = repository.getAllNotesSnapshot()
+                val folders = all.map { it.folder }.distinct()
+                val titles = all.take(20).map { it.title.ifBlank { "Untitled Note" } }
+                NotesAgentPolicy.buildAgentInstruction(folders, titles)
+            }.getOrDefault("")
+            val promptWithAgent = if (agentMeta.isBlank()) cleanPrompt else "$cleanPrompt\n\n$agentMeta"
             val result = aiService.askAboutNoteStreaming(
                 noteTitle = _uiState.value.title,
                 noteBody = effectiveBody,
-                userPrompt = cleanPrompt
+                userPrompt = promptWithAgent
             ) { partial ->
                 _uiState.value = _uiState.value.copy(aiResponse = partial)
             }

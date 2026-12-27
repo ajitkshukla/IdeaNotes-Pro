@@ -55,6 +55,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.CropSquare
+import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Fullscreen
@@ -371,8 +372,12 @@ fun PdfDocumentAnnotatorPane(
     var allowFingerDraw by remember(fileKey) { mutableStateOf(false) }
     val touchCanAnnotate = rememberUpdatedState(
         pdfCanEditNote(activeTool) || activeTool == PdfMarkupTool.SNIP_TO_NOTE ||
+            activeTool == PdfMarkupTool.TEXT_SELECT ||
             (allowFingerDraw && activeTool != PdfMarkupTool.PAN_ONLY)
     )
+    var selectedPdfText by remember(fileKey) { mutableStateOf("") }
+    var selectedPdfTextPage by remember(fileKey) { mutableIntStateOf(-1) }
+    var selectedPdfTextBoxes by remember(fileKey) { mutableStateOf<List<PdfHitBox>>(emptyList()) }
     var activeColorArgb by remember(fileKey) { mutableStateOf(0xFF1565C0L) }
     var activeWidthNorm by remember(fileKey) { mutableFloatStateOf(0.0055f) }
     var zoomScale by remember(fileKey) { mutableFloatStateOf(1.0f) }
@@ -1117,6 +1122,7 @@ fun PdfDocumentAnnotatorPane(
                         Triple(PdfMarkupTool.PAN_ONLY, "Pan", Icons.Default.PanTool),
                         Triple(PdfMarkupTool.PEN, "Pen", Icons.Default.Brush),
                         Triple(PdfMarkupTool.HIGHLIGHTER, "Highlight", Icons.Default.BorderColor),
+                        Triple(PdfMarkupTool.TEXT_SELECT, "Select", Icons.Default.SelectAll),
                         Triple(PdfMarkupTool.TEXT_NOTE, "Type", Icons.Default.TextFields),
                         Triple(PdfMarkupTool.SNIP_TO_NOTE, "Snip", Icons.Default.Crop),
                         Triple(PdfMarkupTool.SHAPE_LINE, "Line", Icons.Default.HorizontalRule),
@@ -1369,6 +1375,7 @@ fun PdfDocumentAnnotatorPane(
                                     activeMatch = if (showSearchBar && !isFullScreen)
                                         searchHits.getOrNull(activeHitIndex)?.takeIf { it.page == pageIndex }?.boxes.orEmpty()
                                         else emptyList(),
+                                    selectedTextBoxes = if (selectedPdfTextPage == pageIndex) selectedPdfTextBoxes else emptyList(),
                                     currentCenterPage = currentPage,
                                     requestedWidthPx = pageRenderWidthPx,
                                     strokes = pageStrokes,
@@ -1426,6 +1433,27 @@ fun PdfDocumentAnnotatorPane(
                                                 activeTool = PdfMarkupTool.PEN
                                             }.onFailure { err ->
                                                 onShowStatus(err.message ?: "Unable to snip PDF region.")
+                                            }
+                                        }
+                                    },
+                                    onSelectTextRegion = { startNx, startNy, endNx, endNy ->
+                                        coroutineScope.launch {
+                                            val result = engine.selectTextInRegion(pageIndex, startNx, startNy, endNx, endNy)
+                                            if (result != null && result.text.isNotBlank()) {
+                                                selectedPdfText = result.text
+                                                selectedPdfTextPage = pageIndex
+                                                selectedPdfTextBoxes = result.boxes
+                                            } else {
+                                                selectedPdfText = ""
+                                                selectedPdfTextPage = -1
+                                                selectedPdfTextBoxes = emptyList()
+                                                onShowStatus(
+                                                    if (!engine.isNativeSearchSupported()) {
+                                                        "Direct PDF text selection requires Android 15+."
+                                                    } else {
+                                                        "No selectable text in that region — try dragging across text or use Snip."
+                                                    }
+                                                )
                                             }
                                         }
                                     },
@@ -1519,6 +1547,88 @@ fun PdfDocumentAnnotatorPane(
             }
         }
 
+        // Floating Selected PDF Text Action Bar (Add to Note / Copy / Ask AI / Clear)
+        if (selectedPdfText.isNotBlank()) {
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                shadowElevation = 6.dp,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 16.dp, vertical = if (isFullScreen) 18.dp else 56.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = selectedPdfText.take(44) + if (selectedPdfText.length > 44) "…" else "",
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 220.dp)
+                    )
+                    Button(
+                        onClick = {
+                            onInsertTextToNote(selectedPdfText, (selectedPdfTextPage + 1).coerceAtLeast(1))
+                            onShowStatus("Added selected PDF text to note.")
+                            selectedPdfText = ""
+                            selectedPdfTextPage = -1
+                            selectedPdfTextBoxes = emptyList()
+                        },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        modifier = Modifier.height(34.dp)
+                    ) {
+                        Text("Add to Note", style = MaterialTheme.typography.labelSmall)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            clipboardManager.setText(AnnotatedString(selectedPdfText))
+                            onShowStatus("Copied selected PDF text.")
+                        },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.height(34.dp)
+                    ) {
+                        Text("Copy", style = MaterialTheme.typography.labelSmall)
+                    }
+                    FilledTonalButton(
+                        onClick = {
+                            onAskWebAiWithPage(
+                                displayName,
+                                (selectedPdfTextPage + 1).coerceAtLeast(1),
+                                selectedPdfText
+                            )
+                            selectedPdfText = ""
+                            selectedPdfTextPage = -1
+                            selectedPdfTextBoxes = emptyList()
+                        },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.height(34.dp)
+                    ) {
+                        Text("Ask ${selectedWebAi.shortLabel}", style = MaterialTheme.typography.labelSmall)
+                    }
+                    IconButton(
+                        onClick = {
+                            selectedPdfText = ""
+                            selectedPdfTextPage = -1
+                            selectedPdfTextBoxes = emptyList()
+                        },
+                        modifier = Modifier.size(30.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Clear selected PDF text",
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
+        }
+
         // Sleek Floating Full-Screen Pill Overlay at TopEnd
         if (isFullScreen) {
             Surface(
@@ -1550,6 +1660,7 @@ fun PdfDocumentAnnotatorPane(
                     val quickTools = listOf(
                         Triple(PdfMarkupTool.PEN, "Pen", Icons.Default.Brush),
                         Triple(PdfMarkupTool.HIGHLIGHTER, "Highlighter", Icons.Default.BorderColor),
+                        Triple(PdfMarkupTool.TEXT_SELECT, "Select Text", Icons.Default.SelectAll),
                         Triple(PdfMarkupTool.TEXT_NOTE, "Type", Icons.Default.TextFields),
                         Triple(PdfMarkupTool.SNIP_TO_NOTE, "Snip", Icons.Default.Crop),
                         Triple(PdfMarkupTool.ERASER, "Eraser", Icons.Default.CleaningServices)
@@ -2039,6 +2150,7 @@ private fun PdfAnnotatablePageItem(
     pageIndex: Int,
     pageCount: Int,
     activeMatch: List<PdfHitBox>,
+    selectedTextBoxes: List<PdfHitBox> = emptyList(),
     currentCenterPage: Int,
     requestedWidthPx: Int,
     strokes: List<PdfPageStroke>,
@@ -2052,6 +2164,7 @@ private fun PdfAnnotatablePageItem(
     onTapAddStickyNote: (Float, Float, Boolean) -> Unit,
     onTapExistingStickyNote: (PdfStickyNote) -> Unit,
     onSnipRegion: (Float, Float, Float, Float) -> Unit,
+    onSelectTextRegion: (Float, Float, Float, Float) -> Unit = { _, _, _, _ -> },
     onPinchZoom: (Float) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -2071,6 +2184,7 @@ private fun PdfAnnotatablePageItem(
     val latestErase by rememberUpdatedState(onEraseAt)
     val latestTapSticky by rememberUpdatedState(onTapAddStickyNote)
     val latestSnipRegion by rememberUpdatedState(onSnipRegion)
+    val latestSelectTextRegion by rememberUpdatedState(onSelectTextRegion)
     val latestPinchZoom by rememberUpdatedState(onPinchZoom)
 
     LaunchedEffect(engine, pageIndex) {
@@ -2150,7 +2264,9 @@ private fun PdfAnnotatablePageItem(
                             val shouldHandle = when {
                                 isStylusOrEraser ->
                                     currentTool != PdfMarkupTool.PAN_ONLY || pointerType == PointerType.Eraser
-                                currentTool == PdfMarkupTool.SNIP_TO_NOTE || currentTool == PdfMarkupTool.TEXT_NOTE ->
+                                currentTool == PdfMarkupTool.SNIP_TO_NOTE ||
+                                    currentTool == PdfMarkupTool.TEXT_SELECT ||
+                                    currentTool == PdfMarkupTool.TEXT_NOTE ->
                                     true
                                 else ->
                                     latestAllowFinger && currentTool != PdfMarkupTool.PAN_ONLY
@@ -2187,7 +2303,7 @@ private fun PdfAnnotatablePageItem(
                                 continue
                             }
 
-                            if (currentTool == PdfMarkupTool.SNIP_TO_NOTE) {
+                            if (currentTool == PdfMarkupTool.SNIP_TO_NOTE || currentTool == PdfMarkupTool.TEXT_SELECT) {
                                 var endNx = startNx
                                 var endNy = startNy
                                 liveSnip = SnipSelection(startNx, startNy, endNx, endNy)
@@ -2208,7 +2324,11 @@ private fun PdfAnnotatablePageItem(
                                 }
                                 liveSnip = null
                                 if (!aborted) {
-                                    latestSnipRegion(startNx, startNy, endNx, endNy)
+                                    if (currentTool == PdfMarkupTool.TEXT_SELECT) {
+                                        latestSelectTextRegion(startNx, startNy, endNx, endNy)
+                                    } else {
+                                        latestSnipRegion(startNx, startNy, endNx, endNy)
+                                    }
                                 }
                                 continue
                             }
@@ -2359,6 +2479,12 @@ private fun PdfAnnotatablePageItem(
                     val extent = Size((box.right - box.left) * size.width, (box.bottom - box.top) * size.height)
                     drawRect(Color(0x66FFC107), origin, extent)
                     drawRect(Color(0xFFAD4700), origin, extent, style = Stroke(1.5.dp.toPx()))
+                }
+                for (box in selectedTextBoxes) {
+                    val origin = Offset(box.left * size.width, box.top * size.height)
+                    val extent = Size((box.right - box.left) * size.width, (box.bottom - box.top) * size.height)
+                    drawRect(Color(0x551565C0), origin, extent)
+                    drawRect(Color(0xFF1565C0), origin, extent, style = Stroke(1.dp.toPx()))
                 }
                 for (stroke in orderedStrokes) {
                     drawNormalizedPdfPageStroke(stroke)

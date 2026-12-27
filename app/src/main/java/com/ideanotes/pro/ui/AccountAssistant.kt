@@ -89,7 +89,8 @@ internal fun AccountAssistant(
     previewReply: (String) -> Unit,
     otherModels: () -> Unit,
     close: () -> Unit,
-    onStatus: (String) -> Unit = {}
+    onStatus: (String) -> Unit = {},
+    onOpenSideSheet: ((WebAiService, Boolean) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current.density
@@ -101,6 +102,7 @@ internal fun AccountAssistant(
     var reply by remember { mutableStateOf("") }
     var inlineStatus by remember { mutableStateOf<String?>(null) }
     var dismissGeminiAppTip by rememberSaveable { mutableStateOf(false) }
+    var forceGeminiWebView by rememberSaveable { mutableStateOf(false) }
     val geminiAppInstalled = remember(context) {
         WebAiSideSheetLauncher.isGeminiAppInstalled(context.packageManager)
     }
@@ -350,6 +352,28 @@ internal fun AccountAssistant(
                         )
                     }
 
+                    if (title.isNotBlank() || body.isNotBlank()) {
+                        TextButton(
+                            onClick = {
+                                val noteText = WebAiSideSheetPolicy.buildNotePromptClipboardPayload(title, body)
+                                val ok = WebAiSideSheetLauncher.copyPromptToClipboard(
+                                    context,
+                                    "IdeaNotes Note",
+                                    noteText
+                                )
+                                inlineStatus = if (ok) {
+                                    "Note copied — paste in ${service.shortLabel}."
+                                } else {
+                                    "Could not copy note."
+                                }
+                            },
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                            modifier = Modifier.height(30.dp)
+                        ) {
+                            Text("Send", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+
                     IconButton(
                         onClick = {
                             val clipText = runCatching {
@@ -589,8 +613,57 @@ internal fun AccountAssistant(
                     }
                 }
 
-                // Live embedded WebView — fills the entire panel just like Flexcil
-                AndroidView(
+                // Embedded WebView (for ChatGPT/Claude/Perplexity). Google blocks full Gemini chat input in WebView,
+                // so default to a crisp Launch Card offering Chrome 45% Side Sheet, native Gemini split, or AI Agent mode.
+                if (service == WebAiService.GEMINI && !forceGeminiWebView) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            text = "Google Gemini",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Google disables typing inside embedded Android WebViews. Open your signed-in Gemini side-by-side or switch to the built-in AI Notes Agent to read and edit notes directly.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Button(
+                            onClick = {
+                                val launcher = onOpenSideSheet ?: open
+                                launcher(WebAiService.GEMINI, title.isNotBlank() || body.isNotBlank())
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Open Gemini Side Sheet (45%)")
+                        }
+                        if (geminiAppInstalled) {
+                            FilledTonalButton(
+                                onClick = launchNativeGemini,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Open Gemini App (50/50 Split)")
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = otherModels,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Switch to AI Notes Agent")
+                        }
+                        TextButton(onClick = { forceGeminiWebView = true }) {
+                            Text("Try embedded web view anyway", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                } else AndroidView(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     factory = { ctx ->
                         WebView(ctx).apply {

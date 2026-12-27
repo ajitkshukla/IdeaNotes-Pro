@@ -11,6 +11,7 @@ import com.ideanotes.pro.ai.LiveWebSearchClient
 import com.ideanotes.pro.ai.LocalLlmAssistantClient
 import com.ideanotes.pro.ai.LocalLlmCatalog
 import com.ideanotes.pro.ai.LocalLlmDownloadState
+import com.ideanotes.pro.ai.NotesAgentAction
 import com.ideanotes.pro.ai.LocalLlmModelManager
 import com.ideanotes.pro.ai.OpenAiCompatibleAssistantClient
 import com.ideanotes.pro.ai.RoutingAiAssistantClient
@@ -516,6 +517,82 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
         pomodoroJob?.cancel()
         pomodoroJob = null
         _pomodoroState.value = PomodoroStateMachine.reset(_pomodoroState.value)
+    }
+
+    fun setPomodoroCustomMinutes(focusMinutes: Int, breakMinutes: Int) {
+        pomodoroJob?.cancel()
+        pomodoroJob = null
+        _pomodoroState.value = PomodoroStateMachine.setCustomMinutes(
+            state = _pomodoroState.value,
+            focusMinutes = focusMinutes,
+            breakMinutes = breakMinutes
+        )
+        val updated = _pomodoroState.value
+        coordinator.showStatus("Timer set to ${updated.effectiveFocusMinutes}m focus / ${updated.effectiveBreakMinutes}m break.")
+    }
+
+    fun executeAgentAction(
+        action: NotesAgentAction,
+        onConfirmDelete: (Long) -> Unit = {}
+    ) {
+        when (action) {
+            is NotesAgentAction.AppendNote -> {
+                appendToBody(action.text)
+                showStatus("Appended AI text to note.")
+            }
+            is NotesAgentAction.ReplaceNote -> {
+                updateBody(action.text)
+                showStatus("Replaced note body from AI.")
+            }
+            is NotesAgentAction.CreateNote -> {
+                viewModelScope.launch {
+                    if (!flushAutosaveInternal()) return@launch
+                    coordinator.tryEditorOperation("Could not create note from AI.") {
+                        coordinator.createNewNote(
+                            initialTitle = action.title,
+                            initialBody = action.body,
+                            folder = action.folder
+                        )
+                        showStatus("Created \"${action.title.ifBlank { "Untitled" }}\".")
+                    }
+                }
+            }
+            is NotesAgentAction.RenameNote -> {
+                updateTitle(action.title)
+                showStatus("Renamed note to \"${action.title}\".")
+            }
+            is NotesAgentAction.MoveFolder -> {
+                updateNoteFolder(action.folder)
+                showStatus("Moved note to \"${action.folder}\".")
+            }
+            is NotesAgentAction.SetPinned -> {
+                val activeId = _uiState.value.activeNoteId ?: return
+                if (_uiState.value.isPinned != action.pinned) togglePinNote(activeId)
+            }
+            is NotesAgentAction.AddTasks -> {
+                val block = action.items.joinToString("\n") { "- [ ] $it" }
+                appendToBody(block)
+                showStatus("Added ${action.items.size} task${if (action.items.size == 1) "" else "s"}.")
+            }
+            is NotesAgentAction.OpenNote -> {
+                val target = action.noteId?.let { id -> notes.value.firstOrNull { it.id == id } }
+                    ?: notes.value.firstOrNull { it.title.equals(action.title, ignoreCase = true) }
+                if (target != null) {
+                    selectNote(target)
+                } else {
+                    showStatus("Note \"${action.title}\" not found.")
+                }
+            }
+            is NotesAgentAction.DeleteNote -> {
+                val target = action.noteId?.let { id -> notes.value.firstOrNull { it.id == id } }
+                    ?: notes.value.firstOrNull { it.title.equals(action.title, ignoreCase = true) }
+                if (target != null) {
+                    onConfirmDelete(target.id)
+                } else {
+                    showStatus("Note \"${action.title}\" not found.")
+                }
+            }
+        }
     }
 
     fun recordFlashcardReview(

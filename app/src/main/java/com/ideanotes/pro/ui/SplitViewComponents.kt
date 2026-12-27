@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
@@ -70,7 +71,8 @@ fun SplitReferenceNotePane(
     onSwapPanes: () -> Unit,
     onCloseSplit: () -> Unit,
     onWikiLinkClick: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onMakeEditable: (() -> Unit)? = null
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
@@ -211,14 +213,29 @@ fun SplitReferenceNotePane(
                     }
                 }
 
+                if (onMakeEditable != null) {
+                    IconButton(
+                        onClick = onMakeEditable,
+                        enabled = referenceNote != null,
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.EditNote,
+                            contentDescription = "Edit this reference note",
+                            tint = androidx.compose.material3.LocalContentColor.current,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+
                 IconButton(
                     onClick = onSwapPanes,
                     enabled = referenceNote != null,
-                    modifier = Modifier.size(48.dp)
+                    modifier = Modifier.size(44.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.SwapHoriz,
-                        contentDescription = "Swap split panes",
+                        contentDescription = "Switch left and right panes",
                         tint = androidx.compose.material3.LocalContentColor.current,
                         modifier = Modifier.size(20.dp)
                     )

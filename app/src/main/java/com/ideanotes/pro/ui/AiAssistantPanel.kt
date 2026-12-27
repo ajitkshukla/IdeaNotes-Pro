@@ -76,6 +76,8 @@ import androidx.compose.ui.unit.dp
 import com.ideanotes.pro.ai.AiQuickAction
 import com.ideanotes.pro.ai.WebAiService
 import com.ideanotes.pro.ai.LocalLlmCatalog
+import com.ideanotes.pro.ai.NotesAgentAction
+import com.ideanotes.pro.ai.NotesAgentPolicy
 import com.ideanotes.pro.cloud.AiBackendMode
 import com.ideanotes.pro.extensions.CustomAiActionExtension
 import com.ideanotes.pro.markdown.MarkdownPreviewView
@@ -165,8 +167,12 @@ fun AiAssistantPanel(
     onAccountMode: () -> Unit = {},
     selectedWebAi: WebAiService = WebAiService.GEMINI,
     onSelectWebAi: (WebAiService) -> Unit = {},
-    onLaunchWebAiSideSheet: (WebAiService, Boolean) -> Unit = { _, _ -> }
+    onLaunchWebAiSideSheet: (WebAiService, Boolean) -> Unit = { _, _ -> },
+    onExecuteAgentAction: (NotesAgentAction) -> Unit = {}
 ) {
+    val parsedReply = remember(response) { NotesAgentPolicy.parseResponse(response) }
+    val displayResponse = parsedReply.displayText
+    val proposedActions = parsedReply.actions
     var prompt by remember(activeNoteId) { mutableStateOf("") }
     var lastAskedQuestion by remember(activeNoteId) { mutableStateOf("") }
     var actionsExpanded by remember(activeNoteId) { mutableStateOf(response.isBlank()) }
@@ -644,17 +650,17 @@ fun AiAssistantPanel(
                                 )
                             }
                         }
-                        if (response.isNotBlank()) {
+                        if (displayResponse.isNotBlank()) {
                             Spacer(Modifier.height(8.dp))
                             MarkdownPreviewView(
-                                markdown = response,
+                                markdown = displayResponse,
                                 onWikiLinkClick = {},
                                 onTagClick = {},
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
                     }
-                    response.isBlank() && aiError.isNullOrBlank() -> {
+                    displayResponse.isBlank() && aiError.isNullOrBlank() -> {
                         val formattedModel = AiPanelLayoutPolicy.formatModelLabel(activeModelLabel, aiBackendMode)
                         val modelSuffix = formattedModel
                             .takeIf { it.isNotEmpty() }
@@ -675,21 +681,67 @@ fun AiAssistantPanel(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    response.isNotBlank() -> {
+                    displayResponse.isNotBlank() -> {
                         MarkdownPreviewView(
-                            markdown = response,
+                            markdown = displayResponse,
                             onWikiLinkClick = {},
                             onTagClick = {},
                             modifier = Modifier.fillMaxWidth()
                         )
+                        if (proposedActions.isNotEmpty()) {
+                            Spacer(Modifier.height(10.dp))
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = "Proposed Actions",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    proposedActions.forEach { action ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text(
+                                                text = action.summary,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            TextButton(
+                                                onClick = { onExecuteAgentAction(action) },
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                            ) {
+                                                Text(
+                                                    text = if (action is NotesAgentAction.DeleteNote) "Review" else "Apply",
+                                                    color = if (action is NotesAgentAction.DeleteNote) {
+                                                        MaterialTheme.colorScheme.error
+                                                    } else {
+                                                        MaterialTheme.colorScheme.primary
+                                                    },
+                                                    style = MaterialTheme.typography.labelMedium
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
 
-            if (AiPanelLayoutPolicy.shouldShowAppendButton(response, isLoading, isKeyboardVisible, aiError)) {
+            if (AiPanelLayoutPolicy.shouldShowAppendButton(displayResponse, isLoading, isKeyboardVisible, aiError)) {
                 Spacer(Modifier.height(6.dp))
                 Surface(
-                    onClick = { onInsertIntoNote(response) },
+                    onClick = { onInsertIntoNote(displayResponse) },
                     shape = RoundedCornerShape(17.dp),
                     color = MaterialTheme.colorScheme.secondaryContainer,
                     modifier = Modifier

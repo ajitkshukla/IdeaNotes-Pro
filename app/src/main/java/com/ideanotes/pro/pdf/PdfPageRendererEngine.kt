@@ -3,8 +3,10 @@ package com.ideanotes.pro.pdf
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Point
 import android.graphics.pdf.PdfRenderer
 import android.graphics.pdf.content.PdfPageTextContent
+import android.graphics.pdf.models.selection.SelectionBoundary
 import android.net.Uri
 import android.os.Build
 import android.os.ParcelFileDescriptor
@@ -255,6 +257,60 @@ class PdfPageRendererEngine(val pdfFile: File) : Closeable {
         }
     }
 
+    internal suspend fun selectTextInRegion(
+        pageIndex: Int,
+        startNx: Float,
+        startNy: Float,
+        endNx: Float,
+        endNy: Float
+    ): PdfTextSelectionResult? {
+        if (isClosed || pageIndex !in 0 until pageCount) return null
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return null
+
+        return withContext(Dispatchers.IO) {
+            mutex.withLock {
+                if (isClosed || pageIndex !in 0 until pageCount) return@withLock null
+                runCatching {
+                    pdfRenderer.openPage(pageIndex).use { page ->
+                        val width = page.width.toFloat()
+                        val height = page.height.toFloat()
+                        if (width <= 0f || height <= 0f) return@use null
+                        val startPt = Point(
+                            (minOf(startNx, endNx).coerceIn(0f, 1f) * width).toInt(),
+                            (minOf(startNy, endNy).coerceIn(0f, 1f) * height).toInt()
+                        )
+                        val stopPt = Point(
+                            (maxOf(startNx, endNx).coerceIn(0f, 1f) * width).toInt(),
+                            (maxOf(startNy, endNy).coerceIn(0f, 1f) * height).toInt()
+                        )
+                        val selection = page.selectContent(
+                            SelectionBoundary(startPt),
+                            SelectionBoundary(stopPt)
+                        ) ?: return@use null
+                        val contents = selection.selectedTextContents
+                        val joined = contents
+                            .map { it.text.trim() }
+                            .filter { it.isNotBlank() }
+                            .joinToString(" ")
+                            .replace(Regex("\\s+"), " ")
+                            .trim()
+                        if (joined.isBlank()) return@use null
+                        val boxes = contents.flatMap { content ->
+                            content.bounds.take(48).mapNotNull { rect ->
+                                val left = (rect.left / width).coerceIn(0f, 1f)
+                                val top = (rect.top / height).coerceIn(0f, 1f)
+                                val right = (rect.right / width).coerceIn(0f, 1f)
+                                val bottom = (rect.bottom / height).coerceIn(0f, 1f)
+                                if (right > left && bottom > top) PdfHitBox(left, top, right, bottom) else null
+                            }
+                        }
+                        PdfTextSelectionResult(text = joined, boxes = boxes)
+                    }
+                }.getOrNull()
+            }
+        }
+    }
+
     suspend fun captureRegionScreenshot(
         context: Context,
         pageIndex: Int,
@@ -394,3 +450,8 @@ class PdfPageRendererEngine(val pdfFile: File) : Closeable {
         private const val DEFAULT_ASPECT_RATIO = 0.7727f
     }
 }
+
+internal data class PdfTextSelectionResult(
+    val text: String,
+    val boxes: List<PdfHitBox>
+)
