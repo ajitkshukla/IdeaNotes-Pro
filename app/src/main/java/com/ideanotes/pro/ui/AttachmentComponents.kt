@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -73,6 +74,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -91,6 +94,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -1247,20 +1251,25 @@ fun DraggableResizableTextBoxCard(
         else -> Color(0xFFF3EFE2)
     }
     val textColor = when {
-        isEInkMode -> MaterialTheme.colorScheme.onSurface
-        isDarkPaper -> Color(0xFFF1F3F5)
+        isDarkPaper -> Color(0xFFE6E6EA)
+        isEInkMode -> Color(0xFF141414)
         else -> Color(0xFF1A1C1E)
     }
     val placeholderColor = textColor.copy(alpha = 0.45f)
-    val headerContentColor = textColor.copy(alpha = 0.72f)
-    val borderWidth = if (isSelected || moveMode) 2.dp else 1.dp
-    val borderColor = canvasCardSelectionBorderColor(
-        isSelected = isSelected || moveMode,
-        isDarkPaper = isDarkPaper,
-        isEInkMode = isEInkMode,
-        primaryColor = MaterialTheme.colorScheme.primary,
-        outlineColor = MaterialTheme.colorScheme.outline
-    )
+    val headerContentColor = MaterialTheme.colorScheme.onSecondaryContainer
+    var hasFieldFocus by remember(item.id) { mutableStateOf(false) }
+    val showChrome = isSelected || editingByTap || hasFieldFocus || moveMode || text.isEmpty()
+    val borderWidth = if (showChrome) 1.dp else 0.dp
+    val borderColor = if (showChrome) {
+        MaterialTheme.colorScheme.primary.copy(alpha = if (isSelected || editingByTap || hasFieldFocus) 0.7f else 0.45f)
+    } else {
+        Color.Transparent
+    }
+    val textFillColor = if (showChrome && !isEInkMode) {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.04f)
+    } else {
+        Color.Transparent
+    }
 
     fun applyStepResize(deltaDp: Float) {
         val (clampedW, clampedH) = ImageCardInteractionHelper.computeStepResizedSizeDp(
@@ -1281,40 +1290,138 @@ fun DraggableResizableTextBoxCard(
         )
     }
 
+    val boxFocus = remember(item.id) { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(editingByTap) {
+        if (editingByTap) {
+            boxFocus.requestFocus()
+            keyboard?.show()
+        }
+    }
+
+    val pillBelow = currentY < with(density) { 48.dp.toPx() }
+
+    // Root container positioned at the exact (posX, posY) paper coordinate.
+    // Resting state has ZERO box fill, border, header bar, or resize handle so
+    // text looks written directly on the ruled paper. Controls float outside the
+    // text bounds only while selected, editing, empty, or in Move mode.
     Box(
         modifier = modifier
             .offset { IntOffset(currentX.roundToInt(), currentY.roundToInt()) }
-            .size(currentWidthDp.dp, currentHeightDp.dp)
-            .onGloballyPositioned { coords ->
-                cardCoords = coords
-                val pos = coords.positionInParent()
-                latestOnBoundsChanged(
-                    latestItem.id,
-                    Rect(
-                        offset = pos,
-                        size = Size(coords.size.width.toFloat(), coords.size.height.toFloat())
-                    )
-                )
-            }
-            .clip(RoundedCornerShape(12.dp))
-            .border(borderWidth, borderColor, RoundedCornerShape(12.dp))
-            .background(cardBackground)
+            .zIndex(if (showChrome) 5f else 0f)
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            // Top header drag bar (32dp height) with drag handle + quick size (- / +), return to note, and delete (X)
-            Row(
+        Box(
+            modifier = Modifier
+                .width(currentWidthDp.dp)
+                .heightIn(min = 30.dp)
+                .onGloballyPositioned { coords ->
+                    cardCoords = coords
+                    val pos = coords.positionInParent()
+                    val parentOffset = coords.parentLayoutCoordinates?.positionInParent() ?: Offset.Zero
+                    latestOnBoundsChanged(
+                        latestItem.id,
+                        Rect(
+                            offset = Offset(parentOffset.x + pos.x, parentOffset.y + pos.y),
+                            size = Size(coords.size.width.toFloat(), coords.size.height.toFloat())
+                        )
+                    )
+                }
+                .clip(RoundedCornerShape(6.dp))
+                .then(
+                    if (showChrome) Modifier.border(borderWidth, borderColor, RoundedCornerShape(6.dp))
+                    else Modifier
+                )
+                .background(textFillColor)
+        ) {
+            // Bare paper-native editable text matching main note typography
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(32.dp)
-                    .background(headerBackground)
-                    .padding(start = 6.dp, end = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .then(
+                        if (onTapToEdit != null && !editingByTap)
+                            Modifier.clickable(onClickLabel = "Edit floating text", onClick = onTapToEdit)
+                        else Modifier
+                    )
+                    .padding(horizontal = 4.dp, vertical = 2.dp)
             ) {
-                Row(
+                BasicTextField(
+                    value = text,
+                    enabled = textEditingEnabled,
+                    onValueChange = { updated ->
+                        text = updated
+                        lastEmittedText = updated
+                        pendingEmits.addLast(updated)
+                        if (pendingEmits.size > 32) pendingEmits.removeFirst()
+                        latestOnUpdate(
+                            latestItem.copy(
+                                uriOrUrl = updated,
+                                posX = currentX,
+                                posY = currentY,
+                                widthDp = currentWidthDp,
+                                heightDp = currentHeightDp
+                            )
+                        )
+                    },
+                    textStyle = TextStyle(
+                        color = textColor,
+                        fontSize = 18.sp,
+                        lineHeight = 28.sp,
+                        fontFamily = if (isEInkMode) FontFamily.Serif else MaterialTheme.typography.bodyLarge.fontFamily
+                    ),
+                    cursorBrush = SolidColor(
+                        if (isDarkPaper) Color(0xFF8AB4F8)
+                        else if (isEInkMode) MaterialTheme.colorScheme.onSurface
+                        else MaterialTheme.colorScheme.primary
+                    ),
                     modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .onGloballyPositioned { headerCoords = it }
+                        .fillMaxWidth()
+                        .focusRequester(boxFocus)
+                        .onFocusChanged { hasFieldFocus = it.isFocused }
+                        .defaultMinSize(minHeight = 28.dp),
+                    decorationBox = { innerTextField ->
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 28.dp)
+                        ) {
+                            if (text.isEmpty()) {
+                                Text(
+                                    text = if (onTapToEdit != null && !editingByTap) "Tap to type…" else "Type here...",
+                                    style = TextStyle(
+                                        color = placeholderColor,
+                                        fontSize = 18.sp,
+                                        lineHeight = 28.sp,
+                                        fontFamily = if (isEInkMode) FontFamily.Serif else MaterialTheme.typography.bodyLarge.fontFamily
+                                    )
+                                )
+                            }
+                            innerTextField()
+                        }
+                    }
+                )
+            }
+
+            if (moveMode) {
+                // Drag straight on the text anywhere on the page in Move mode.
+                CardDragSurface(
+                    item.id, currentX, currentY, latestCanvasZoom, latestCanvasWidthPx,
+                    onStart = {},
+                    onPreview = { x, y -> currentX = x; currentY = y },
+                    onCommit = { x, y ->
+                        latestOnUpdate(latestItem.copy(posX = x, posY = y, uriOrUrl = text))
+                    },
+                    description = "Drag floating text to move"
+                )
+            }
+
+            // Subtle width-resize corner grip only while selected/editing/moving
+            if (showChrome) {
+                Box(
+                    contentAlignment = Alignment.BottomEnd,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .size(28.dp)
+                        .onGloballyPositioned { handleCoords = it }
                         .pointerInput(item.id) {
                             awaitEachGesture {
                                 val down = awaitFirstDown(
@@ -1322,12 +1429,10 @@ fun DraggableResizableTextBoxCard(
                                     pass = PointerEventPass.Initial
                                 )
                                 down.consume()
-                                val startWindowPos = headerCoords?.localToWindow(down.position)
-                                    ?: cardCoords?.localToWindow(down.position)
-                                    ?: down.position
-                                val startX = currentX
-                                val startY = currentY
-                                var moved = false
+                                val startWindowPos = handleCoords?.localToWindow(down.position) ?: down.position
+                                val startW = currentWidthDp
+                                val startH = currentHeightDp
+                                var resized = false
                                 while (true) {
                                     val event = awaitPointerEvent(PointerEventPass.Initial)
                                     val change = event.changes.firstOrNull { it.id == down.id } ?: break
@@ -1335,29 +1440,25 @@ fun DraggableResizableTextBoxCard(
                                         change.consume()
                                         break
                                     }
-                                    val currWindowPos = headerCoords?.localToWindow(change.position)
-                                        ?: cardCoords?.localToWindow(change.position)
-                                        ?: change.position
+                                    change.consume()
+                                    val currWindowPos = handleCoords?.localToWindow(change.position) ?: change.position
                                     val safeZoom = CanvasZoomHelper.clampZoom(latestCanvasZoom)
                                     val totalDxPx = (currWindowPos.x - startWindowPos.x) / safeZoom
                                     val totalDyPx = (currWindowPos.y - startWindowPos.y) / safeZoom
                                     if (kotlin.math.abs(totalDxPx) > 0.5f || kotlin.math.abs(totalDyPx) > 0.5f) {
-                                        moved = true
-                                        change.consume()
-                                        val widthPx = with(density) { currentWidthDp.dp.toPx() }
-                                        val (clampedX, clampedY) = ImageCardInteractionHelper.computeDraggedPositionPx(
-                                            startX = startX,
-                                            startY = startY,
+                                        resized = true
+                                        val (clampedW, clampedH) = ImageCardInteractionHelper.computeResizedSizeDp(
+                                            startWidthDp = startW,
+                                            startHeightDp = startH,
                                             totalDxPx = totalDxPx,
                                             totalDyPx = totalDyPx,
-                                            cardWidthPx = widthPx,
-                                            canvasWidthPx = latestCanvasWidthPx
+                                            density = density.density
                                         )
-                                        currentX = clampedX
-                                        currentY = clampedY
+                                        currentWidthDp = clampedW
+                                        currentHeightDp = clampedH
                                     }
                                 }
-                                if (moved) {
+                                if (resized) {
                                     latestOnUpdate(
                                         latestItem.copy(
                                             uriOrUrl = text,
@@ -1369,38 +1470,120 @@ fun DraggableResizableTextBoxCard(
                                     )
                                 }
                             }
-                        },
-                    verticalAlignment = Alignment.CenterVertically
+                        }
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.DragIndicator,
-                        contentDescription = "Drag text box",
-                        tint = headerContentColor,
+                    Surface(
+                        shape = RoundedCornerShape(4.dp),
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.78f),
                         modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(2.dp))
-                    Text(
-                        text = if (moveMode) "Drag to move" else "Text",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = headerContentColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.Default.OpenInFull,
+                                contentDescription = "Resize text width",
+                                tint = Color.White,
+                                modifier = Modifier.size(10.dp)
+                            )
+                        }
+                    }
                 }
+            }
+        }
 
+        // Compact floating action pill rendered ONLY while selected/editing/moving/empty.
+        // Anchored above the text (or below when near top edge) so the text itself never shifts.
+        if (showChrome) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                border = if (isEInkMode) BorderStroke(1.dp, MaterialTheme.colorScheme.outline) else null,
+                shadowElevation = if (isEInkMode) 0.dp else 4.dp,
+                modifier = Modifier
+                    .align(if (pillBelow) Alignment.BottomStart else Alignment.TopStart)
+                    .offset(y = if (pillBelow) 34.dp else (-36).dp)
+            ) {
                 Row(
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .onGloballyPositioned { headerCoords = it }
+                            .pointerInput(item.id) {
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(
+                                        requireUnconsumed = false,
+                                        pass = PointerEventPass.Initial
+                                    )
+                                    down.consume()
+                                    val startWindowPos = headerCoords?.localToWindow(down.position)
+                                        ?: cardCoords?.localToWindow(down.position)
+                                        ?: down.position
+                                    val startX = currentX
+                                    val startY = currentY
+                                    var moved = false
+                                    while (true) {
+                                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                        if (!change.pressed) {
+                                            change.consume()
+                                            break
+                                        }
+                                        val currWindowPos = headerCoords?.localToWindow(change.position)
+                                            ?: cardCoords?.localToWindow(change.position)
+                                            ?: change.position
+                                        val safeZoom = CanvasZoomHelper.clampZoom(latestCanvasZoom)
+                                        val totalDxPx = (currWindowPos.x - startWindowPos.x) / safeZoom
+                                        val totalDyPx = (currWindowPos.y - startWindowPos.y) / safeZoom
+                                        if (kotlin.math.abs(totalDxPx) > 0.5f || kotlin.math.abs(totalDyPx) > 0.5f) {
+                                            moved = true
+                                            change.consume()
+                                            val widthPx = with(density) { currentWidthDp.dp.toPx() }
+                                            val (clampedX, clampedY) = ImageCardInteractionHelper.computeDraggedPositionPx(
+                                                startX = startX,
+                                                startY = startY,
+                                                totalDxPx = totalDxPx,
+                                                totalDyPx = totalDyPx,
+                                                cardWidthPx = widthPx,
+                                                canvasWidthPx = latestCanvasWidthPx
+                                            )
+                                            currentX = clampedX
+                                            currentY = clampedY
+                                        }
+                                    }
+                                    if (moved) {
+                                        latestOnUpdate(
+                                            latestItem.copy(
+                                                uriOrUrl = text,
+                                                posX = currentX,
+                                                posY = currentY,
+                                                widthDp = currentWidthDp,
+                                                heightDp = currentHeightDp
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+                            .padding(horizontal = 4.dp, vertical = 4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.DragIndicator,
+                            contentDescription = "Drag floating text",
+                            tint = headerContentColor,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                     IconButton(
                         onClick = { applyStepResize(-ImageCardInteractionHelper.STEP_RESIZE_DP) },
                         modifier = Modifier.size(26.dp)
                     ) {
                         Icon(
                             Icons.Default.Remove,
-                            contentDescription = "Shrink text box",
+                            contentDescription = "Shrink text width",
                             tint = headerContentColor,
-                            modifier = Modifier.size(15.dp)
+                            modifier = Modifier.size(14.dp)
                         )
                     }
                     IconButton(
@@ -1409,31 +1592,36 @@ fun DraggableResizableTextBoxCard(
                     ) {
                         Icon(
                             Icons.Default.Add,
-                            contentDescription = "Enlarge text box",
+                            contentDescription = "Enlarge text width",
                             tint = headerContentColor,
-                            modifier = Modifier.size(15.dp)
+                            modifier = Modifier.size(14.dp)
                         )
                     }
-                    IconButton(
-                        onClick = {
-                            latestOnMergeToNote(
-                                latestItem.copy(
-                                    uriOrUrl = text,
-                                    posX = currentX,
-                                    posY = currentY,
-                                    widthDp = currentWidthDp,
-                                    heightDp = currentHeightDp
+                    if (text.isNotBlank()) {
+                        TextButton(
+                            onClick = {
+                                latestOnMergeToNote(
+                                    latestItem.copy(
+                                        uriOrUrl = text,
+                                        posX = currentX,
+                                        posY = currentY,
+                                        widthDp = currentWidthDp,
+                                        heightDp = currentHeightDp
+                                    )
                                 )
+                            },
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                            modifier = Modifier
+                                .height(26.dp)
+                                .semantics { contentDescription = "Move back into left-aligned note text" }
+                        ) {
+                            Text(
+                                text = "To left",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = headerContentColor,
+                                maxLines = 1
                             )
-                        },
-                        modifier = Modifier.size(26.dp)
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.KeyboardReturn,
-                            contentDescription = "Return to note text",
-                            tint = headerContentColor,
-                            modifier = Modifier.size(15.dp)
-                        )
+                        }
                     }
                     if (pageCount > 1 && latestOnMoveToPage != null) {
                         Surface(
@@ -1458,176 +1646,11 @@ fun DraggableResizableTextBoxCard(
                     ) {
                         Icon(
                             Icons.Default.Close,
-                            contentDescription = "Remove text box",
-                            tint = headerContentColor,
+                            contentDescription = "Remove floating text",
+                            tint = MaterialTheme.colorScheme.error,
                             modifier = Modifier.size(15.dp)
                         )
                     }
-                }
-            }
-
-            // Explicit card taps do not put the whole page into keyboard mode.
-            val boxFocus = remember(item.id) { FocusRequester() }
-            val keyboard = LocalSoftwareKeyboardController.current
-            LaunchedEffect(editingByTap) {
-                if (editingByTap) {
-                    boxFocus.requestFocus()
-                    keyboard?.show()
-                }
-            }
-            // Editable text body
-            val bodyMinHeightDp = (currentHeightDp - 52f).coerceAtLeast(48f).dp
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .then(
-                        if (onTapToEdit != null && !editingByTap)
-                            Modifier.clickable(onClickLabel = "Edit text box", onClick = onTapToEdit)
-                        else Modifier
-                    )
-                    .verticalScroll(rememberScrollState())
-                    .padding(10.dp)
-            ) {
-                BasicTextField(
-                    value = text,
-                    enabled = textEditingEnabled,
-                    onValueChange = { updated ->
-                        text = updated
-                        lastEmittedText = updated
-                        pendingEmits.addLast(updated)
-                        if (pendingEmits.size > 32) pendingEmits.removeFirst()
-                        latestOnUpdate(
-                            latestItem.copy(
-                                uriOrUrl = updated,
-                                posX = currentX,
-                                posY = currentY,
-                                widthDp = currentWidthDp,
-                                heightDp = currentHeightDp
-                            )
-                        )
-                    },
-                    textStyle = TextStyle(
-                        color = textColor,
-                        fontSize = 15.sp,
-                        lineHeight = 21.sp
-                    ),
-                    cursorBrush = SolidColor(
-                        if (isDarkPaper) Color(0xFF8AB4F8)
-                        else if (isEInkMode) MaterialTheme.colorScheme.onSurface
-                        else MaterialTheme.colorScheme.primary
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .focusRequester(boxFocus)
-                        .defaultMinSize(minHeight = bodyMinHeightDp),
-                    decorationBox = { innerTextField ->
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = bodyMinHeightDp)
-                        ) {
-                            if (text.isEmpty()) {
-                                Text(
-                                    text = if (onTapToEdit != null && !editingByTap) "Tap to type…" else "Type note here...",
-                                    style = TextStyle(
-                                        color = placeholderColor,
-                                        fontSize = 15.sp,
-                                        lineHeight = 21.sp
-                                    )
-                                )
-                            }
-                            innerTextField()
-                        }
-                    }
-                )
-            }
-        }
-
-        if (moveMode) {
-            // Above the scrollable text body, below the corner grip. The header
-            // remains available for resizing, merging and moving between pages.
-            CardDragSurface(
-                item.id, currentX, currentY, latestCanvasZoom, latestCanvasWidthPx,
-                onStart = {},
-                onPreview = { x, y -> currentX = x; currentY = y },
-                onCommit = { x, y ->
-                    latestOnUpdate(latestItem.copy(posX = x, posY = y, uriOrUrl = text))
-                },
-                description = "Drag text box to move",
-                modifier = Modifier.padding(top = 32.dp)
-            )
-        }
-
-        // Bottom-right corner resize grip (46dp touch target, window-space 1-to-1 total delta)
-        Box(
-            contentAlignment = Alignment.BottomEnd,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .size(46.dp)
-                .onGloballyPositioned { handleCoords = it }
-                .pointerInput(item.id) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(
-                            requireUnconsumed = false,
-                            pass = PointerEventPass.Initial
-                        )
-                        down.consume()
-                        val startWindowPos = handleCoords?.localToWindow(down.position) ?: down.position
-                        val startW = currentWidthDp
-                        val startH = currentHeightDp
-                        var resized = false
-                        while (true) {
-                            val event = awaitPointerEvent(PointerEventPass.Initial)
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!change.pressed) {
-                                change.consume()
-                                break
-                            }
-                            change.consume()
-                            val currWindowPos = handleCoords?.localToWindow(change.position) ?: change.position
-                            val safeZoom = CanvasZoomHelper.clampZoom(latestCanvasZoom)
-                            val totalDxPx = (currWindowPos.x - startWindowPos.x) / safeZoom
-                            val totalDyPx = (currWindowPos.y - startWindowPos.y) / safeZoom
-                            if (kotlin.math.abs(totalDxPx) > 0.5f || kotlin.math.abs(totalDyPx) > 0.5f) {
-                                resized = true
-                                val (clampedW, clampedH) = ImageCardInteractionHelper.computeResizedSizeDp(
-                                    startWidthDp = startW,
-                                    startHeightDp = startH,
-                                    totalDxPx = totalDxPx,
-                                    totalDyPx = totalDyPx,
-                                    density = density.density
-                                )
-                                currentWidthDp = clampedW
-                                currentHeightDp = clampedH
-                            }
-                        }
-                        if (resized) {
-                            latestOnUpdate(
-                                latestItem.copy(
-                                    uriOrUrl = text,
-                                    posX = currentX,
-                                    posY = currentY,
-                                    widthDp = currentWidthDp,
-                                    heightDp = currentHeightDp
-                                )
-                            )
-                        }
-                    }
-                }
-        ) {
-            Surface(
-                shape = RoundedCornerShape(topStart = 10.dp, bottomEnd = 10.dp),
-                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.9f),
-                modifier = Modifier.size(28.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        Icons.Default.OpenInFull,
-                        contentDescription = "Resize text box",
-                        tint = Color.White,
-                        modifier = Modifier.size(16.dp)
-                    )
                 }
             }
         }

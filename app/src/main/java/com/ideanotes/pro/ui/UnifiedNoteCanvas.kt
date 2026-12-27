@@ -3697,9 +3697,10 @@ fun UnifiedNoteCanvas(
                                                     defaultY = fallbackY,
                                                     canvasWidthPx = canvasWidthPx,
                                                     isDarkPaper = isDarkPaper,
+                                                    isEInkMode = latestEInkMode,
                                                     editingByTap = editingBoxId == tbItem.id,
                                                     isSelected = editingBoxId == tbItem.id,
-                                                    onTapToEdit = if (latestToolMode == InkToolMode.PEN && !editing) ({
+                                                    onTapToEdit = if (!editing && (latestToolMode == InkToolMode.PEN || latestToolMode == InkToolMode.LASSO)) ({
                                                         selectedTableId = null
                                                         selectedImageId = null
                                                         editingBoxId = tbItem.id
