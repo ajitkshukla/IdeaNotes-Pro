@@ -2652,7 +2652,6 @@ private fun SettingsDialog(
                             }
                         }
 
-                if (activeTab == "AI") {
                     Text(
                         text = selectedProvider.signupHint,
                         style = MaterialTheme.typography.bodySmall,
@@ -2719,6 +2718,7 @@ private fun SettingsDialog(
                         checked = webSearchEnabled,
                         onToggle = { webSearchEnabled = !webSearchEnabled }
                     )
+                    }
                 }
             }
         },
